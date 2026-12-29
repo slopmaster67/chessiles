@@ -74,7 +74,7 @@ export function opening(style, h, all, boards, W, H) {
   return top?.good ? top : null
 }
 
-export const ROOMS = { Openings: OPENINGS, Traps: TRAPS, 'Great games': GAMES, Today: MODERN, 'Good to know': FACTS, Life: LIFE }, CATALOG = Object.values(ROOMS).flatMap(l => l.map(r => [l === LIFE ? 'life' : 'story', ...r])) // everything, numbered. For the debug panel
+export const ROOMS = { Openings: OPENINGS, Traps: TRAPS, 'Great games': GAMES, Today: MODERN, 'Good to know': FACTS, 'Everything else': LIFE }, CATALOG = Object.values(ROOMS).flatMap(l => l.map(r => [l === LIFE ? 'life' : 'story', ...r])) // everything, numbered. For the debug panel
 export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) }
   let run = 0, open = false, star = null, show1 = null // show1: the exhibit on now, with its own clock, so it can stand still or be wound back
   const from1 = [OPENINGS, TRAPS, GAMES, MODERN, FACTS].map(l => bag(() => l)), shelf = bag(() => [0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]), life = bag(() => LIFE), show = bag(() => Object.keys(BOARDS)), pair = bag(() => PAIRS), kind = bag(() => ['story', 'story', 'story', 'story', 'board', 'board', 'pieces', 'live']), begin = bag(() => Object.keys(OPENERS)), wait = ms => new Promise(d => setTimeout(d, ms))

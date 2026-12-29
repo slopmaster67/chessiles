@@ -32,7 +32,7 @@ export function createDebug(scene, P) {
   let drawn = ''; const follow = () => { const n = P.museumNow(), on = !!n && n.entry !== undefined; box.classList.toggle('tour', on); wind.disabled = !on; if (!on) { if (drawn) { drawn = ''; cutsAt.replaceChildren(); wind.value = 0; hold.textContent = 'Pause' } return }
     entry.value = n.entry; hold.textContent = n.held ? 'Play' : 'Pause'; if (!winding) wind.value = n.k; const key = n.entry + n.shots.map(s => s.name + s.from).join(); if (key !== drawn) { drawn = key; cutsAt.replaceChildren(...n.shots.map((s, i) => button(i + 1 + ' ' + s.name, () => P.tour.seek(s.from + 0.0005)))) } [...cutsAt.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n.i)) }
   addEventListener('keydown', e => { if (box.hidden || !P.museumNow() || P.museumNow().entry === undefined) return; const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); step(by) } else if (e.key === ' ') { e.preventDefault(); hold.onclick() } })
-  keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Life', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
+  keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Else', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
   const end = part('Leave'); keys(end, button('Back to the menu', () => P.back()), button('Close', () => toggle()))
 
   const times = []; let last = 0, told = 0, running = false
