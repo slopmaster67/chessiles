@@ -204,7 +204,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (const o of late.children.slice(0, 2)) room.add(o.clone()); room.add(s.group)
     const build = to => plainly(() => { gl.setRenderTarget(to); try { return gl.compileAsync(room, cam) } finally { gl.setRenderTarget(null) } })
     build(null).then(() => { room.children.filter(o => o.isLight).forEach(o => o.removeFromParent()); return build(small) }) // their glow is drawn without lamps, which is another program
-      .then(() => { plainly(() => { gl.setRenderTarget(small); gl.render(room, cam); gl.setRenderTarget(null) }); small.dispose(); dirty = true }).catch(() => {})
+      .then(async () => { // drawn once out of sight, one part at a time: all together was a small freeze
+        const parts = []; room.traverse(o => { if (o.isMesh || o.isPoints || o.isLine || o.isSprite) { parts.push([o, o.layers.mask]); o.layers.mask = 0 } })
+        for (const [o, mask] of parts) { await pause(); o.layers.mask = mask; plainly(() => { gl.setRenderTarget(small); gl.render(room, cam); gl.setRenderTarget(null) }); o.layers.mask = 0 }
+        for (const [o, mask] of parts) o.layers.mask = mask; small.dispose(); dirty = true }).catch(() => {})
   }
   const strikes = new T.Group(); scene.add(strikes); let alive = false, lived = 0 // alive: the board moves by itself
   const chip = new T.BoxGeometry(0.075, 0.075, 0.075)
@@ -233,7 +236,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     }
     return m
   }
-  const hold = () => { for (const p of gl.info.programs) if (!p.held && p.type !== 'ShaderMaterial') { p.held = true; p.usedTimes++ } } // a program lives as long as the page: otherwise it goes when the last piece or board using it does, and the next match has to build the same one again
+  const hold = () => { for (const p of gl.info.programs) if (!p.held && p.type !== 'ShaderMaterial') { p.held = true; p.usedTimes++ }
+    if (!trip) for (const p of gl.info.programs) if (!p.known && p.isReady()) { p.known = true; p.getUniforms(); p.getAttributes(); break } } // the first question to a new program takes a moment: one per picture, before it is needed. a program lives as long as the page: otherwise it goes when the last piece or board using it does, and the next match has to build the same one again
   function reflect() {
     const back = scene.background, others = [world, splash, marks, danger, looking, arrows, signsUp, spots, outline, inside, strikes]
     others.forEach(o => o.visible = false); scene.background = null; army.scale.y = -1; upside.value = mode === 'hall' ? 1.6 : 1; const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
@@ -1294,7 +1298,7 @@ vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
     const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
     g.add(new T.Mesh(SHAPES.p, hot), new T.Mesh(SHAPES.p, candy(colors[0], fx)), new T.Mesh(SHAPES.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)))
     g.add(new T.Mesh(signs['!'][0], glaze['!']), new T.Mesh(SHAPES.p, candy('#ffffff')), new T.Mesh(SHAPES.p, candy(RAINBOW)), new T.Mesh(SHAPES.p, candy(GLOOM)), new T.Mesh(SHAPES.p, candy(RIFT)), new T.Mesh(outline.geometry, line), new T.Mesh(inside.geometry, inside.material), new T.Mesh(chip, new T.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false })))
-    both(g).then(async () => { const f = new T.Group(); for (const m of [bright, soften]) f.add(new T.Mesh(sheet.children[0].geometry, m)); gl.setRenderTarget(halos[0]); try { gl.compile(f, flatCam) } finally { gl.setRenderTarget(null) } await warm('slate') }) // the plain board too: every match can start on it
+    both(g).then(async () => { const f = new T.Group(); for (const m of [bright, soften]) f.add(new T.Mesh(sheet.children[0].geometry, m)); gl.setRenderTarget(halos[0]); try { gl.compile(f, flatCam) } finally { gl.setRenderTarget(null) } const { room, eye } = pawnRoom(DREAMY.map(c => new T.Mesh(SHAPES.p, candy(c)))); gl.compileAsync(room, eye).catch(() => {}); await warm('slate') }) // the plain board too: every match can start on it
   }
   let prepared = ''
   const any = (a, b) => a + Math.random() * (b - a)
@@ -1703,10 +1707,13 @@ vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
   }
   // a picture of our own pawn for the buttons, lit like the ones on the board
   const pawnShots = new Map()
+  function pawnRoom(things) {
+    const room = new T.Scene(), eye = new T.PerspectiveCamera(16, 144 / 174, 0.1, 30), lamp = sun.clone(); lamp.castShadow = false; lamp.position.set(-5, 9, 7); room.add(lamp, ...things); room.environment = scene.environment; room.environmentIntensity = scene.environmentIntensity
+    eye.position.set(0, 2.05, 3.6); eye.lookAt(0, 0.47, 0); return { room, eye }
+  }
   function pawnPic(color) {
     if (pawnShots.has(color)) return pawnShots.get(color)
-    const w = 144, h = 174, k = gl.getPixelRatio(), room = new T.Scene(), eye = new T.PerspectiveCamera(16, w / h, 0.1, 30), lamp = sun.clone(), m = new T.Mesh(shapes.p, candy(color)); lamp.castShadow = false; lamp.position.set(-5, 9, 7); room.add(lamp, m); room.environment = scene.environment; room.environmentIntensity = scene.environmentIntensity
-    eye.position.set(0, 2.05, 3.6); eye.lookAt(0, 0.47, 0); const flat = document.createElement('canvas'), g = flat.getContext('2d', { willReadFrequently: true }); flat.width = w; flat.height = h
+    const w = 144, h = 174, k = gl.getPixelRatio(), m = new T.Mesh(shapes.p, candy(color)), { room, eye } = pawnRoom([m]); const flat = document.createElement('canvas'), g = flat.getContext('2d', { willReadFrequently: true }); flat.width = w; flat.height = h
     const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false; gl.setScissorTest(true); gl.setViewport(0, 0, w / k, h / k); gl.setScissor(0, 0, w / k, h / k)
     const [a, b] = ['#000000', '#ffffff'].map(c => { room.background = new T.Color(c); gl.render(room, eye); g.drawImage(gl.domElement, 0, gl.domElement.height - h, w, h, 0, 0, w, h); return g.getImageData(0, 0, w, h) }) // once on black, once on white: the difference is how see-through each point is
     gl.setScissorTest(false); gl.setViewport(0, 0, gl.domElement.width / k, gl.domElement.height / k); gl.shadowMap.needsUpdate = due; dirty = true; m.material.dispose()
@@ -1715,7 +1722,13 @@ vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
   }
   let quality = 'high'
   function use(S) { Object.assign(shapes, S); for (const p of pieces.values()) p.mesh.geometry = shapes[p.k]; dirty = true }
-  function setQuality(q) { // low: no reflection, no bounce light, no cast shadows, less confetti
+  let asked = ''
+  function setQuality(q) { // the first time everything on show is made ready for it out of sight, then it changes at once
+    asked = q; if (!prepared || q === quality) return settleQuality(q)
+    const was = sun.castShadow; sun.castShadow = q === 'high'; let job; try { job = gl.compileAsync(scene, cam) } finally { sun.castShadow = was }
+    dirty = true; const done = () => { if (asked === q && quality !== q) settleQuality(q) }; job.then(done, done)
+  }
+  function settleQuality(q) { // low: no reflection, no bounce light, no cast shadows, less confetti
     quality = q; mirror.on.value = q === 'high' ? 1 : 0
     const n = q !== 'high' ? 1024 : phone ? 2048 : 4096
     sun.castShadow = q === 'high'; paint(); dirty = true // High and Low differ in effects only, never in sharpness
