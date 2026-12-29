@@ -98,6 +98,7 @@ export const MODERN = [
   ['Hikaru', 'Grandmaster at fifteen, five times champion of the United States, and millions of people watching while he plays.', 'e4 e5 Qh5 Nc6 Bc4'],
   ['The Botez Gambit', 'You lose your queen by accident and carry on as if it was the plan. Named by the viewers of Alexandra Botez.', 'e4 e5 Qh5 Nf6 Qxe5+ Be7 Qg3 O-O Qxg7+ Kxg7'],
   ['The Cow', 'Anna Cramling’s own opening. Both knights go and stand in the meadow, on b3 and g3.', 'e3 d5 d3 e5 Ne2 Nf6 Ng3 Nc6 Nd2 Be7 Nb3 O-O'],
+  ['The Cock and Balls Opening', 'Named after what it looks like. The internet is very proud of it.', '8/8/8/8/1P1PP3/P2BB2P/1Q1NN1P1/2R2RK1'],
   ['5,956 Games', 'Tyler1 starts at a rating of about 200. Less than a year and 5,956 games later he is at 1,900.', 'e3 e5 d3 d5 Ne2 Nc6 Ng3 Nf6 Nd2 Bd6 Nb3'],
   ['Danya', 'Daniel Naroditsky, 1995 to 2025. Grandmaster, and the kindest teacher on the internet.', 'e4 c6 d4 d5 exd5 cxd5 Bd3'],
   ['The Jeans', 'New York, 2024. Carlsen comes to the World Rapid in jeans, is told to change, and leaves. The jeans later bring 36,100 dollars for charity.', 'd4 d5 Nf3 Nf6'],
