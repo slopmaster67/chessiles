@@ -3,7 +3,8 @@ import { MODES, newGame, movesFrom, play, inCheck, kingOf, sight, threats, watch
 import { createScene, phone } from './scene.js'
 import { sound, getVolume, setVolume } from './sound.js'
 import { createPicker } from './picker.js'
-import { host, join, isHost, newCode } from './net.js'
+import { host, join, isHost, newCode, FRIENDS } from './net.js'
+import { climb, PLACEMENT } from './climb.js'
 import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash } from './colors.js'
 
 const SAY_MS = 6500
@@ -64,7 +65,7 @@ function look(cell, tapped, tile = -1) { // where a piece can go; for your own, 
 }
 const seen = (g, lines) => lines.map(l => nameOf(l.s) + "'s " + KIND[g.at[l.path[0]].k]).join(' and ')
 // ---------- the chaos helper: only where three or more armies share a board
-const chaos = () => !!R && R.mode !== 'pair', helping = () => chaos() && R.helper
+const chaos = () => !!R && MODES[R.mode].seats > 2 && R.mode !== 'pair', helping = () => chaos() && R.helper
 const KIND = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
 function about(g, cell, p) { // one short line, only when there is something to warn about
   if (R.you < 0 || g.over) return ''
@@ -152,14 +153,16 @@ function drawIdeas() {
 function draw() {
   const g = R.game, inLobby = R.phase === 'lobby'
   if (inLobby && R.you >= 0 && performance.now() - pickedAt < 400) tintMe(picked) // an older answer from the host must not undo my drag
-  const looks = armyColors(R)
-  if (shownMode !== R.mode) { scene.build(R.mode, looks); shownMode = R.mode; shownSeat = null; lastN = -1 } else if (shownLooks !== looks.join()) scene.recolor(looks)
-  shownLooks = looks.join()
-  if (!g || g.n !== lastN) drawDanger()
-  scene.setGame(g || newGame(R.mode), lastN < 0 || !g || g.n < lastN)
-  scene.setOwn(R.mode === 'duo' ? R.you : -1)
-  if (g?.over?.team >= 0) scene.finish(g.alive.map((_, a) => a).filter(a => MODES[R.mode].teams[a] === g.over.team), lastN < 0)
-  if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
+  if (inLobby) { drawHall(); if (lastN !== -1 || shown) drawDanger() } else {
+    const looks = armyColors(R)
+    if (shownMode !== R.mode) { arrive(); scene.build(R.mode, looks); shownMode = R.mode; shownSeat = null; lastN = -1 } else if (shownLooks !== looks.join()) scene.recolor(looks)
+    shownLooks = looks.join()
+    if (g.n !== lastN) drawDanger()
+    scene.setGame(g, lastN < 0 || g.n < lastN)
+    scene.setOwn(R.mode === 'duo' ? R.you : -1)
+    if (g.over?.team >= 0) scene.finish(g.alive.map((_, a) => a).filter(a => MODES[R.mode].teams[a] === g.over.team), lastN < 0, !!R.climb && g.over.team !== MODES[R.mode].teams[R.you])
+    if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
+  }
   if (g && lastN >= 0 && g.n > lastN) announce(g)
   if (g && shown && g.n === shown.n + 1 && g.mode === shown.mode && !g.events.some(e => e.why === 'resign' || e.why === 'time')) {
     judge(shown, g)
@@ -178,9 +181,9 @@ function draw() {
   $('home').hidden = true; $('lobby').hidden = !inLobby; $('chat').hidden = false
   $('invite').hidden = inLobby; $('resign').hidden = inLobby || R.you < 0 || !!g?.over || !g?.alive[army()]
   $('say').parentElement.hidden = R.you < 0
-  if (inLobby) drawLobby(); else picker.close()
+  drawNames(); if (inLobby) drawLobby(); else picker.close()
   const t = MODES[R.mode].teams, two = new Set(t).size < t.length // a second box for the partner only
-  $('sayTeam').hidden = !two; $('chat').className = two ? 'two' : ''; $('say').placeholder = two ? 'Everyone' : 'Say something'
+  $('sayTeam').hidden = !two; $('chat').className = R.climb ? 'solo' : two ? 'two' : ''; if (R.climb && (inLobby || g?.over)) $('chat').hidden = true; $('say').placeholder = two ? 'Everyone' : 'Say something'
   drawPlayers()
   $('versus').hidden = !g || !R.teams?.some(t => t.name)
   if (!$('versus').hidden) $('versus').replaceChildren(dye(el('b', '', teamName(R, 0)), teamColor(R, 0)), ' vs ', dye(el('b', '', teamName(R, 1)), teamColor(R, 1)))
@@ -188,7 +191,9 @@ function draw() {
   if (g?.over) {
     const t = g.over.team, won = R.seats.map((_, s) => s).filter(s => MODES[R.mode].teams[s] === t)
     $('result').textContent = t < 0 ? 'Draw' : won.includes(R.you) ? 'You win' : R.teams?.[t]?.name ? R.teams[t].name + ' win' : won.map(nameOf).join(' and ') + (won.length > 1 ? ' win' : ' wins')
-    $('again').hidden = !R.host
+    $('again').hidden = !R.host; $('again').textContent = R.climb ? 'Next' : 'Play again'
+    const c = R.climb, n = c?.scores.length; $('gain').hidden = !c
+    if (c) { $('gain').textContent = n < PLACEMENT ? n + ' of ' + PLACEMENT : n === PLACEMENT ? 'Your rating: ' + c.rating : (c.gain < 0 ? '−' : '+') + Math.abs(c.gain) + ' · ' + c.rating; $('gain').className = n <= PLACEMENT ? '' : c.gain < 0 ? 'down' : 'up' }
   }
   drawClocks()
   if (tipFor instanceof Element && (!tipFor.isConnected || !tipFor.offsetWidth)) hideTip()
@@ -224,7 +229,7 @@ function drawPlayers() {
     const now = !g.over && seatOf(g) === i, chip = $('players').children[i] || $('players').appendChild(el('div'))
     paint(chip, i).className = 'chip' + (now ? ' now' : '') + (g.alive[army(i)] ? '' : ' out')
     chip.setAttribute('role', 'listitem')
-    chip.replaceChildren(el('i'), el('span', '', i !== R.you ? nameOf(i) : s.name || (now ? 'Your turn' : 'You')))
+    chip.replaceChildren(el('i'), el('span', '', i !== R.you ? nameOf(i) + (R.climb ? ' ' + R.climb.foe.elo : '') : s.name || (now ? 'Your turn' : 'You')))
     const note = !g.alive[army(i)] ? '' : !g.over && inCheck(g, army(i)) ? 'Check' : s.taken && !s.on ? 'Away' : !s.taken ? 'Bot' : now && i === R.you && s.name ? 'Your turn' : ''
     const mate = (R.mode === 'duo' || R.mode === 'pair') && R.you >= 0 && i === (R.you + 2) % 4
     if (R.time) chip.append(el('time', ''))
@@ -237,6 +242,7 @@ const side = () => MODES[R.mode].teams[R.you], myColor = () => R.teams ? teamCol
 let sentAt = 0, sendT = 0, pickedAt = -1e9, picked = '' // the last colour I chose here, shown at once and sent on at most 20 times a second
 function tintMe(c) { // this screen first
   if (R.teams) R.teams[side()].color = c; else R.seats[R.you].color = c
+  if (R.phase === 'lobby') return drawHall()
   const looks = armyColors(R); if (looks.join() !== shownLooks) { scene.recolor(looks); shownLooks = looks.join() }
 }
 const picker = createPicker($('picker'), {
@@ -264,61 +270,65 @@ function sameName() { // the partner's letters show up in my box too, without mo
   if (i < at) at += now.length - old.length
   n.value = now; if (document.activeElement === n) n.setSelectionRange(at, at)
 }
-function drawLobby() {
-  $('link').textContent = location.href.replace(/^https?:\/\//, '')
-  const busy = $('seats').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : '', typing = busy === 'name'
-  if (!busy) $('seats').dataset.key = ''
-  const T = MODES[R.mode].teams, us = T[R.you], key = JSON.stringify([R.mode, R.you, R.seats.map((s, i) => i === R.you ? '' : [s.name, s.taken]), R.teams?.map((t, i) => i === us ? '' : t.name)])
-  if ($('seats').dataset.key !== key) {
-    const text = $('name')?.value, teamText = $('teamName')?.value
-    const cards = R.seats.map((s, i) => {
-      const e = paint(el(i === R.you ? 'label' : s.taken ? 'div' : 'button', 'seat' + (i === R.you ? ' you' : s.taken ? '' : ' free')), i)
-      e.dataset.s = i
-      if (i === R.you) {
-        const n = el('input'); n.id = 'name'; n.maxLength = 14; n.placeholder = 'Your name'; n.setAttribute('aria-label', 'Your name'); n.dataset.seat = i
-        n.value = typing ? text : s.name
-        n.oninput = () => { myName = n.value; try { localStorage.setItem('name', myName) } catch {} room.send({ t: 'name', name: myName }) }
-        n.onkeydown = k => { if (k.key === 'Enter') n.blur() }
-        e.append(n); if (typing) queueMicrotask(() => n.focus())
-      } else e.append(el('span', '', s.taken ? nameOf(i) : 'Open'))
-      if (!s.taken) { e.onclick = () => room.send({ t: 'sit', seat: i, name: myName }) }
-      return e
+function arrive() { const s = $('stage'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show') } // a soft fade between the lobby and the board
+function drawHall() { // the lobby: everyone's king on a square, side by side
+  if (shownMode !== 'hall') { if (shownMode) arrive(); shownMode = 'hall'; shownSeat = null }
+  const T = MODES[R.mode].teams, looks = [0, 1, 2, 3].map(s => s < T.length ? seatColor(R, s) : '#8d939e')
+  shownLooks = looks.join()
+  scene.hall(R.seats.map((p, s) => ({ s, group: isTeams(R.mode) ? T[s] : 0, taken: p.taken })).filter(p => p.taken).sort((a, b) => a.group - b.group || (R.climb ? (a.s === R.you ? -1 : 1) : 0)), looks)
+}
+const labels = new Map() // 's0': over a player's piece, 't1': in front of a team
+function label(key, mine, make) { // kept while it stays the same kind, so typing is never interrupted
+  let l = labels.get(key)
+  if (l && l.mine !== mine) { l.e.remove(); l = null }
+  if (!l) { l = { mine, e: el('div', 'who' + (key[0] === 't' ? ' team' : '')) }; l.box = l.e.appendChild(mine ? make() : el('span')); labels.set(key, l); $('names').append(l.e) }
+  return l
+}
+const roomy = n => { n.style.width = 'calc(' + Math.max(n.value.length, n.placeholder.length) * 0.62 + 'em + 34px)' }
+function field(id, text, max, input) {
+  const n = el('input'); n.id = id; n.maxLength = max; n.placeholder = text; n.autocomplete = 'off'; n.spellcheck = false; n.setAttribute('aria-label', text)
+  n.oninput = () => { input(n); roomy(n) }; n.onkeydown = k => { if (k.key === 'Enter') n.blur() }; return n
+}
+function drawNames() {
+  const want = new Set(), T = MODES[R.mode].teams
+  if (R.phase === 'lobby') {
+    R.seats.forEach((s, i) => {
+      if (!s.taken) return
+      const mine = i === R.you, l = label('s' + i, mine, () => { const n = field('name', 'Your name', 14, n => { myName = n.value; try { localStorage.setItem('name', myName) } catch {} room.send({ t: 'name', name: myName }) }); n.value = s.name; return n }); want.add('s' + i)
+      if (mine) roomy(l.box); else if (l.box.textContent !== nameOf(i)) l.box.textContent = nameOf(i)
+      const about = R.climb && !mine ? R.climb.foe.elo + ' · ' + R.climb.foe.style : ''; let sub = l.e.querySelector('small')
+      if (about) { sub ||= l.e.appendChild(el('small')); sub.textContent = about } else sub?.remove()
     })
-    const sides = R.teams?.map((t, i) => { // 2v2: each team's name and colour above its two players
-      const head = dye(el('label', 'teamname'), teamColor(R, i)); head.dataset.t = i
-      if (i === us) {
-        const n = el('input'); n.id = 'teamName'; n.maxLength = 20; n.placeholder = 'Name your team'; n.setAttribute('aria-label', 'Team name'); n.value = busy === 'teamName' ? teamText : t.name
-        n.dataset.was = n.value
-        n.oninput = () => { // send only what changed
-          const a = n.dataset.was, b = n.value; let i = 0, j = 0
-          while (i < a.length && i < b.length && a[i] === b[i]) i++
-          while (j < a.length - i && j < b.length - i && a.at(-1 - j) === b.at(-1 - j)) j++
-          room.send({ t: 'team', at: i === a.length ? 999 : i, del: a.length - i - j, ins: b.slice(i, b.length - j) }); n.dataset.was = b; typedAt = performance.now()
-        }; n.onkeydown = k => { if (k.key === 'Enter') n.blur() }
-        head.append(n)
-      } else head.append(el('span', '', teamName(R, i)))
-      const side = el('div', 'side'); side.append(head, ...cards.filter((_, s) => T[s] === i)); return side
+    R.teams?.forEach((t, i) => {
+      if (!R.seats.some((s, n) => s.taken && T[n] === i)) return
+      const mine = R.you >= 0 && T[R.you] === i, l = label('t' + i, mine, () => { const n = field('teamName', 'Team name', 20, n => { // send only what changed
+        const a = n.dataset.was, b = n.value; let i = 0, j = 0
+        while (i < a.length && i < b.length && a[i] === b[i]) i++
+        while (j < a.length - i && j < b.length - i && a.at(-1 - j) === b.at(-1 - j)) j++
+        room.send({ t: 'team', at: i === a.length ? 999 : i, del: a.length - i - j, ins: b.slice(i, b.length - j) }); n.dataset.was = b; typedAt = performance.now()
+      }); n.value = n.dataset.was = t.name; return n }); want.add('t' + i)
+      if (mine) roomy(l.box); else l.box.textContent = teamName(R, i)
     })
-    $('seats').className = sides ? 'teams' : ''; $('seats').replaceChildren(...(sides || cards))
-    if (busy && !typing) $(busy)?.focus()
-    $('seats').dataset.key = key
   }
-  sameName()
+  for (const [k, l] of labels) if (!want.has(k)) { l.e.remove(); labels.delete(k) }
+  sameName(); if ($('teamName')) roomy($('teamName'))
+}
+function drawLobby() {
+  const c = R.climb, free = R.seats.filter(s => !s.taken).length, T = MODES[R.mode].teams
+  $('modes').hidden = !!c; for (const b of $('modes').children) { b.setAttribute('aria-pressed', b.value === R.mode); b.disabled = !R.host }
+  $('ladder').hidden = !c
+  if (c) $('ladder').replaceChildren(...(c.scores.length < PLACEMENT ? Array.from({ length: PLACEMENT }, (_, i) => el('i', i < c.scores.length ? ['loss', 'even', 'win'][c.scores[i] * 2] : '')) : [el('span', '', c.rating)])); $('ladder').setAttribute('aria-label', c ? c.scores.length < PLACEMENT ? 'Placement game ' + (c.scores.length + 1) + ' of ' + PLACEMENT : 'Your rating ' + c.rating : '')
   const pick = $('teamPick'); pick.hidden = R.you < 0
   pick.textContent = R.teams ? 'Team color' : 'My color'
   if (pick.hidden) picker.close(); else if (!$('picker').hidden) picker.sync()
-  for (const e of $('seats').querySelectorAll('[data-s],[data-t]')) { // colours change without rebuilding, so an open picker stays open
-    const c = e.dataset.t ? teamColor(R, +e.dataset.t) : seatColor(R, +e.dataset.s); dye(e, c)
-    if (e.dataset.t && +e.dataset.t !== us) e.querySelector('span').textContent = teamName(R, +e.dataset.t)
-  }
-  const free = R.seats.filter(s => !s.taken).length
-  $('start').hidden = !R.host
-  $('start').textContent = free ? `Start with ${free} bot${free > 1 ? 's' : ''}` : 'Start'
-  $('start').className = free ? '' : 'main'; $('copy').className = free ? 'main' : ''
-  $('clock').hidden = !R.host; $('clock').textContent = R.clock ? R.clock + ' min each' : 'No timer'
-  $('helper').hidden = !R.host || !chaos(); $('helper').textContent = 'Chaos helper ' + (R.helper ? 'on' : 'off'); $('helper').setAttribute('aria-pressed', R.helper)
+  $('copy').hidden = !!c; $('copy').className = free && !c ? 'main' : ''; $('leave').hidden = !c
+  $('swap').hidden = !isTeams(R.mode) || R.you < 0 || !R.seats.some((s, i) => !s.taken && T[i] !== T[R.you])
+  $('start').hidden = !R.host; $('start').className = free ? '' : 'main'
+  $('start').textContent = c ? 'Play' : free ? `Start with ${free} bot${free > 1 ? 's' : ''}` : 'Start'
+  $('clock').hidden = !!c || !R.host; $('clock').textContent = R.clock ? R.clock + ' min' : 'No timer'
+  $('helper').hidden = !chaos() || !R.host; $('helper').textContent = 'Chaos helper ' + (R.helper ? 'on' : 'off'); $('helper').setAttribute('aria-pressed', R.helper)
   $('wait').hidden = R.host
-  $('wait').textContent = R.you < 0 ? 'The room is full. You’re watching.' : 'Waiting for the host to start · ' + (R.clock ? R.clock + ' min each' : 'no timer') + (chaos() ? ' · chaos helper ' + (R.helper ? 'on' : 'off') : '')
+  $('wait').textContent = R.you < 0 ? 'Room is full, you’re watching' : 'Waiting for ' + nameOf(R.seats.findIndex(s => s.host)) + ' · ' + (R.clock ? R.clock + ' min' : 'no timer') + (chaos() ? ' · chaos helper ' + (R.helper ? 'on' : 'off') : '')
 }
 // ---------- name tags (2v2): plain text over a piece, says who is moving it ----------
 let head = 21 // where the names and clocks at the top end
@@ -380,15 +390,17 @@ function bubble(m) {
   typing({ seat: m.seat, on: false }); const b = bubbleOf(m.seat)
   b.e.append(el('p', m.team ? 'whisper' : '', m.text)); while (b.e.childElementCount > 3) b.e.firstChild.remove()
   clearTimeout(b.t); b.t = setTimeout(() => { const d = b.e.querySelector('.dots'); if (d) return b.e.replaceChildren(d); b.e.remove(); bubbles.delete(m.seat) }, SAY_MS + m.text.length * 40)
-  sound('say', m.seat); scene.hop(army(m.seat)); placeBubbles()
+  sound('say', m.seat); scene.hop(R.phase === 'lobby' ? m.seat : army(m.seat)); placeBubbles()
 }
+const spot = s => scene.above(R.phase === 'lobby' ? s : army(s))
 function placeBubbles() {
+  for (const [k, l] of labels) { const n = +k.slice(1), at = k[0] === 's' ? scene.above(n) : scene.under(R.seats.map((s, i) => i).filter(i => R.seats[i].taken && MODES[R.mode].teams[i] === n)); if (at) l.e.style.translate = `calc(${at[0]}px - 50%) ${k[0] === 's' ? `calc(${at[1]}px - 100%)` : at[1] + 'px'}` }
   for (const [id, g] of tags) { const at = scene.top(id); if (at) g.e.style.translate = `calc(${at[0]}px - 50%) calc(${Math.max(head + 21, at[1])}px - 100%)`; else untag(id) }
   const done = []
-  for (const [s, b] of [...bubbles].map(x => [...x, scene.above(army(x[0]))]).sort((p, q) => q[2][1] - p[2][1]).map(([s, b, at]) => [s, { ...b, at }])) {
+  for (const [s, b] of [...bubbles].map(x => [...x, spot(x[0])]).sort((p, q) => q[2][1] - p[2][1]).map(([s, b, at]) => [s, { ...b, at }])) {
     const w = b.e.offsetWidth, h = b.e.offsetHeight, [kx, ky] = b.at
     const x = Math.min(innerWidth - w - 8, Math.max(8, kx - w / 2))
-    let y = Math.max(63, ky - h - 13)
+    let y = Math.max(R.phase === 'lobby' ? 13 : 63, ky - h - 13 - (labels.get('s' + s)?.e.offsetHeight || 0))
     for (const d of done) if (x < d.x + d.w && x + w > d.x && y < d.y + d.h && y + h > d.y) y = Math.max(8, d.y - h - 13)
     done.push({ x, y, w, h })
     b.e.style.translate = `${x}px ${y}px` // not transform: the pop-in scale must not move it
@@ -411,7 +423,9 @@ async function copy(e) {
   setTimeout(() => b.textContent = old === 'Copied' ? (b.id === 'copy' ? 'Copy invite link' : 'Invite') : old, 1600)
 }
 $('copy').onclick = $('invite').onclick = copy
-$('link').onclick = () => $('copy').click()
+$('swap').onclick = () => room.send({ t: 'swap' })
+$('leave').onclick = () => { location.hash = '' }
+$('modes').append(...FRIENDS.map(mode => { const b = el('button', 'mode', MODES[mode].name); b.value = mode; b.onclick = () => room.send({ t: 'mode', mode }); return b }))
 $('clock').onclick = () => room.send({ t: 'clock' })
 $('start').onclick = () => room.send({ t: 'start' })
 $('again').onclick = () => room.send({ t: 'lobby' })
@@ -442,24 +456,17 @@ const on = {
   log(lines) { $('log').replaceChildren(); lines.forEach(write) },
   status(t) { $('status').hidden = !t; $('status').textContent = t || '' },
 }
-function openRoom(code, mode) { room = mode || isHost(code) ? host(code, mode, myName, on) : join(code, () => myName, on) }
-function preview(mode) {
-  if (shownMode === mode || R) return
-  shownMode = mode; scene.build(mode, armyColors({ mode })); scene.setGame(newGame(mode), true); scene.setSeat(0, true); scene.mark({})
-}
+function openRoom(code, mine) { room = mine || isHost(code) ? host(code, myName, on) : join(code, () => myName, on) }
+function enter(hash) { history.pushState(null, '', '#' + hash); $('home').hidden = true }
 const code = location.hash.slice(1)
-if (/^[a-z0-9]{10}$/.test(code)) { preview('ffa4'); openRoom(code) } else {
-  $('home').hidden = false
-  $('modes').append(...Object.entries({ ffa4: [[50, 92], [8, 50], [50, 8], [92, 50]], duo: [[50, 92], [8, 50], [50, 8], [92, 50]], pair: [[32, 88], [32, 12], [68, 88], [68, 12]], ffa3: [[50, 88], [10, 22], [90, 22]] }).map(([mode, spots]) => {
-    const b = el('button', 'mode'), d = el('div')
-    spots.forEach(([x, y], s) => { const i = dye(el('i'), seatColor({ mode }, s)); i.style.left = x + '%'; i.style.top = y + '%'; d.append(i) })
-    b.append(d, el('span', '', MODES[mode].name))
-    b.onpointerenter = b.onfocus = () => { preview(mode); layout() }
-    b.onclick = () => { const c = newCode(); history.replaceState(null, '', '#' + c); openRoom(c, mode) }
-    return b
-  }))
-  preview('ffa4')
+if (/^[a-z0-9]{10}$/.test(code)) openRoom(code)
+else if (code === 'climb') room = climb(myName, on)
+else {
+  $('home').hidden = false; shownMode = 'hall'
+  scene.hall([0, 1, 2, 3].map(s => ({ s, k: 'p', x: s - 1.5, z: 0 })), armyColors({ mode: 'ffa4' }))
+  $('friends').onclick = () => { const c = newCode(); enter(c); openRoom(c, true) }
+  $('climb').onclick = () => { enter('climb'); room = climb(myName, on) }
 }
 layout()
-addEventListener('hashchange', () => location.reload())
+addEventListener('popstate', () => location.reload()) // back and forward, or another link pasted in
 if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, send: m => room.send(m), pick: c => picker.pick(c), movesFrom }

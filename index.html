@@ -7,20 +7,21 @@
 <meta name="description" content="Play chess with friends.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Chessiles">
-<meta property="og:description" content="Play Chess With Friends. 1v1v1v1, 2v2, 2v2 Shared, 1v1v1">
+<meta property="og:description" content="Play Chess With Friends: 1v1v1v1, 2v2, 1v1v1 or Climb solo">
 <meta property="og:url" content="https://slopmaster67.github.io/chessiles/">
-<meta property="og:image" content="https://slopmaster67.github.io/chessiles/preview.png">
+<meta property="og:image" content="https://slopmaster67.github.io/chessiles/embed.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#2f6ae8">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='10' cy='10' r='7' fill='%23d93a40'/%3E%3Ccircle cx='24' cy='10' r='7' fill='%232f6ae8'/%3E%3Ccircle cx='10' cy='24' r='7' fill='%2323845a'/%3E%3Ccircle cx='24' cy='24' r='7' fill='%23f2b01e'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
 <script src="lib/peerjs.min.js" defer></script>
 <script src="main.js" type="module"></script>
 </head>
 <body>
-<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="bubbles" aria-live="polite"></div></div>
+<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"></div><div id="bubbles" aria-live="polite"></div></div>
 
 <header id="top">
   <div id="players" role="list"></div>
@@ -41,24 +42,30 @@
 <footer id="bottom">
   <section id="home" hidden>
     <h1>Chessiles</h1>
-    <div id="modes"></div>
+    <div class="row">
+      <button id="friends" class="main">Play with friends</button>
+      <button id="climb">Climb</button>
+    </div>
   </section>
 
   <section id="lobby" hidden>
-    <div id="seats"></div>
-    <button id="link" aria-label="Copy the lobby link"></button>
+    <div id="modes" role="group" aria-label="Game"></div>
+    <div id="ladder" hidden></div>
     <div class="row">
-      <button id="copy" class="main">Copy invite link</button>
-      <button id="clock"></button>
+      <button id="copy">Copy invite link</button>
+      <button id="clock" aria-label="Time for each player"></button>
       <button id="helper" hidden></button>
       <button id="teamPick" hidden></button>
+      <button id="swap" hidden>Switch team</button>
+      <button id="leave" hidden>Home</button>
       <button id="start"></button>
+      <span id="wait" class="soft" hidden></span>
     </div>
-    <p id="wait" class="soft" hidden></p>
   </section>
 
   <section id="end" hidden>
     <h2 id="result"></h2>
+    <p id="gain" hidden></p>
     <button id="again" class="main">Play again</button>
   </section>
 

@@ -6,6 +6,7 @@ export const MODES = {
   duo: { name: '2v2', seats: 4, board: 'cross', teams: [0, 1, 0, 1], promoRank: 10 },
   pair: { name: '2v2 Shared', seats: 4, armies: 2, board: 'square', teams: [0, 1, 0, 1], promoRank: 7 }, // partners share an army and take turns moving it
   ffa3: { name: '1v1v1', seats: 3, board: 'tri', teams: [0, 1, 2], promoRank: 7 },
+  solo: { name: 'Climb', seats: 2, board: 'square', teams: [0, 1], promoRank: 7 }, // one player against the computer, see climb.js
 }
 export const armyOf = (mode, seat) => MODES[mode].armies ? seat % 2 : seat // g.turn and p.s are armies
 export const seatOf = g => MODES[g.mode].armies ? g.n % 4 : g.turn // the player to move

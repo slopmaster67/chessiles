@@ -1,6 +1,7 @@
 // Player and team colours: the defaults, and the rules for picked ones.
 import { MODES, armyOf } from './rules.js'
 const NAMED = { Red: '#d93a40', Blue: '#2f6ae8', Yellow: '#f2b01e', Green: '#23845a', Orange: '#eb7610', Aqua: '#10a9eb', Pink: '#ff7ab8', Purple: '#8a4fe0', Brown: '#8b5a2b', Black: '#1c2028', White: '#ffffff', Grey: '#8d939e', Lime: '#8ad13a' }
+export const SPARE = Object.entries(NAMED).filter(([n]) => n !== 'Grey').map(e => e[1])
 const PALETTE = ['Red', 'Blue', 'Yellow', 'Green'] // by player, or by team when there are teams
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))
 const gap = (a, b) => { const p = rgb(a), q = rgb(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) }

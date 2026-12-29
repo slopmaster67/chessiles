@@ -126,4 +126,20 @@ for (const m of Object.keys(MODES)) {
   console.log('    ', m, ends, plies + ' moves', ((performance.now() - t0) / plies).toFixed(1) + ' ms each')
 }
 function inCheckAfter(g) { return !g.alive[g.turn] }
+// climb: the computer player and the rating
+{
+  const { think, strength, STYLES } = await import('./bot.js'), { settle, rival, expected } = await import('./climb.js')
+  const eye = { depth: 2, blur: 0, style: 'Balanced' }, sq = (a, b) => b * 8 + a, one = (put, more) => empty('solo', put, more), pick = (g, how = eye) => { const m = think(g, how); return m && [m.from, m.to] }
+  ok('bot takes a free queen', pick(one([[sq(4, 7), 0, 'k'], [sq(0, 7), 0, 'r'], [sq(0, 2), 1, 'q'], [sq(7, 0), 1, 'k']])), [sq(0, 7), sq(0, 2)])
+  ok('bot does not take a guarded pawn with its queen', pick(one([[sq(4, 7), 0, 'k'], [sq(3, 7), 0, 'q'], [sq(3, 3), 1, 'p'], [sq(3, 0), 1, 'r'], [sq(7, 0), 1, 'k'], [sq(0, 6), 0, 'p'], [sq(2, 2), 1, 'p']]))?.join() !== [sq(3, 7), sq(3, 3)].join(), true)
+  { const g = one([[sq(6, 5), 0, 'k'], [sq(0, 6), 0, 'r'], [sq(1, 5), 0, 'r'], [sq(6, 0), 1, 'k'], [sq(0, 1), 0, 'r']]), m = think(g, eye); ok('bot mates in one', !!play(g, m).over, true) }
+  let legal = true; for (const style of Object.keys(STYLES)) { let g = newGame('solo'); for (let n = 0; n < 30 && !g.over; n++) { const h = play(g, think(g, { ...strength(1000), style })); if (!h) { legal = false; break } g = h } }
+  ok('every style plays legal moves', legal, true)
+  ok('stronger looks further', [strength(400, () => 0.99).depth, strength(2110, () => 0).depth], [1, 4])
+  ok('equal players: a win and a loss weigh the same', [settle(1200, 1200, 1, 9) - 1200, settle(1200, 1200, 0, 9) - 1200, settle(1200, 1200, 0.5, 9) - 1200], [16, -16, 0])
+  ok('beating a stronger one gives more', settle(1200, 1400, 1, 9) > settle(1200, 1000, 1, 9), true)
+  ok('placement moves in bigger steps', settle(1000, 1000, 1, 0) - 1000 > 100, true)
+  ok('400 above wins about 10 of 11', Math.round(expected(1400, 1000) * 11), 10)
+  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250, all styles', [foes.every(f => Math.abs(f.elo - 1200) <= 255), new Set(foes.map(f => f.style)).size], [true, 6])
+}
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)

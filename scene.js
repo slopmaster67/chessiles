@@ -48,6 +48,7 @@ function merge(list) {
   }
   return out
 }
+export { smooth, loopShape, candy }
 export async function loadShapes(file) { // made by bake.mjs: every piece is one closed skin
   const r = await fetch(new URL(file, import.meta.url)); if (!r.ok) throw Error(file + ' ' + r.status)
   const buf = await r.arrayBuffer(), S = {}; let at = 0
@@ -66,7 +67,7 @@ export async function loadShapes(file) { // made by bake.mjs: every piece is one
 }
 const LITE = await loadShapes('./pieces-lite.bin') // small, so the board shows at once; computers then get the fine set
 export const phone = matchMedia('(pointer: coarse)').matches
-const upside = { value: 0 } // 1 while the reflection is drawn
+const upside = { value: 0 } // above 0 while the reflection is drawn: how far up it reaches
 function grounded(m) { // pieces know how high they are: light bounces up from the board, and reflections fade with height
   m.customProgramCacheKey = () => 'grounded'
   m.onBeforeCompile = p => {
@@ -77,7 +78,7 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   float down = 0.5 - 0.5 * inverseTransformDirection(normal, viewMatrix).y;
   outgoingLight += diffuseColor.rgb * bounce * down * down * exp(-vHigh * 1.9) * 0.75;
   #include <opaque_fragment>`)
-      .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\n  if (upside > 0.5) { float k = clamp(1.0 - vHigh / 0.62, 0.0, 1.0); gl_FragColor *= k * k; }')
+      .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\n  if (upside > 0.5) { float k = clamp(1.0 - vHigh / (0.62 * upside), 0.0, 1.0); gl_FragColor *= k * k; }')
   }
   return m
 }
@@ -152,9 +153,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   function reflect() {
     const back = scene.background, others = [world, marks, danger, looking, arrows, signsUp, spots, outline, inside]
-    others.forEach(o => o.visible = false); scene.background = null; army.scale.y = -1; upside.value = 1; const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
+    others.forEach(o => o.visible = false); scene.background = null; const low = mode === 'hall'; army.scale.y = -1; army.position.y = low ? -0.24 : 0; upside.value = low ? 2.6 : 1; // the hall mirrors at the floor, under the squares
+    const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
     gl.setRenderTarget(glass); gl.setClearColor(0x000000, 0); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null)
-    others.forEach(o => o.visible = true); scene.background = back; army.scale.y = 1; upside.value = 0; gl.shadowMap.needsUpdate = due
+    others.forEach(o => o.visible = true); scene.background = back; army.scale.y = 1; army.position.y = 0; upside.value = 0; gl.shadowMap.needsUpdate = due
   }
   // contact shadow: one wide, soft spot under every piece
   const soft = (() => {
@@ -184,7 +186,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const pane = (c, inset, r) => polygon(c.pts.map((p, e) => c.outer?.[e] ? [...p, Math.max(BEND - inset, r)] : p), inset, r)
   function build(m, list) {
     const layout = boardFor(m), rebuilt = layout !== board
-    mode = m; board = layout; colors = list
+    mode = m; board = layout; colors = list; hallTiles.forEach(t => { t.removeFromParent(); t.material.dispose() }); hallTiles.clear(); scene.background.set(LOOK.back)
     mats.forEach(x => x.dispose())
     mats = list.map(c => candy(c)) // not map(candy): the index would arrive as fx
     for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
@@ -226,6 +228,62 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     world.add(slab, table)
   }
 
+  // ---------- the hall: everyone's piece on its own square, on a white floor that fades away ----------
+  let hallTiles = new Map(), crowd = []
+  const HALL = { gap: 1 + 1 / G, team: G, tilt: 0.3, square: 0.5 }
+  function hall(people, list) { // people: { s, k, group, x, z }: a spot of their own, or one is worked out
+    if (mode !== 'hall') {
+      world.traverse(o => o.geometry?.dispose()); world.clear(); mode = 'hall'; close = null
+      for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
+      pieces.clear(); hallTiles = new Map(); own = -1; ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0)
+      mats.forEach(x => x.dispose()); mats = list.map(c => candy(c)); colors = list; prepare(); crowd = []
+      const floor = new T.Mesh(new T.CircleGeometry(30, 64).rotateX(-Math.PI / 2).translate(0, -0.12, 0), fadeAway(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5, transparent: true })))
+      floor.receiveShadow = true; world.add(floor); scene.background.set('#ffffff'); board = { cells: [], home: [], pawns: [] }; view.turn = view.to = 0
+    } else if (colors.join() !== list.join()) recolor(list)
+    crowd = people; settle(false)
+  }
+  function settle(instant) { // works out where everyone stands; pieces that have to make room hop over
+    const slim = rect.width < rect.height * 0.8, gap = slim ? 1.2 : HALL.gap, spots = []; let at = 0
+    crowd.forEach((p, i) => { if (i && p.group !== crowd[i - 1].group) at += (HALL.team - 1) * (slim ? 0.5 : 1); spots.push(p.x !== undefined ? [p.x, p.z] : [at, 0]); at += gap }) // side by side, teams a step apart
+    if (crowd[0]?.x === undefined) { const m = (spots[0]?.[0] + spots.at(-1)?.[0]) / 2 || 0; spots.forEach(p => p[0] -= m) }
+    const r = HALL.square; board.cells = spots.map(([x, z]) => ({ mid: [x, z], pts: [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]] }))
+    const known = new Set(pieces.keys()), now = performance.now()
+    crowd.forEach((c, i) => {
+      const p = pieces.get(c.s), [x, z] = spots[i]; if (!p) return
+      p.cell = i; if (Math.hypot(p.x - x, p.z - z) < 0.01) return
+      p.x = x; p.z = z; if (instant || calm) { p.x0 = x; p.z0 = z; p.move = null; p.awake = true; p.sv += 0.01 } else jump(p, x, z, now)
+    })
+    setGame({ at: crowd.map(p => ({ id: p.s, s: p.s, k: p.k || 'k' })), alive: crowd.map(() => true).concat(true, true, true, true), last: null }, instant)
+    crowd.forEach((c, i) => {
+      const p = pieces.get(c.s); if (!known.has(c.s) && !calm && !instant) { p.y0 = 5; p.mesh.position.y = 5; p.move = { x: p.x, y: 5, z: p.z, t: now + i * 90, ms: 420, up: 0 } } // drops in
+      if (hallTiles.has(c.s)) return
+      const t = new T.Mesh(tileShape, grounded(new T.MeshPhysicalMaterial({ color: i % 2 ? LOOK.dark : LOOK.light, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.2 }))); t.castShadow = t.receiveShadow = true; t.position.set(p.x, 0, p.z); t.scale.setScalar(instant || calm ? 1 : 0.001); army.add(t); hallTiles.set(c.s, t)
+    })
+    for (const [s, t] of hallTiles) if (!pieces.has(s)) { t.removeFromParent(); t.material.dispose(); hallTiles.delete(s) }
+    crowd.forEach((c, i) => hallTiles.get(c.s).material.color.set(i % 2 ? LOOK.dark : LOOK.light))
+    fit()
+  }
+  function glide() { // squares slide along under their pieces
+    let busy = false
+    for (const [s, t] of hallTiles) {
+      const p = pieces.get(s); if (!p) continue
+      const dx = p.x - t.position.x, dz = p.z - t.position.z, ds = 1 - t.scale.x
+      if (Math.abs(dx) + Math.abs(dz) + Math.abs(ds) < 0.002) { t.position.set(p.x, 0, p.z); t.scale.setScalar(1); continue }
+      t.position.x += dx * 0.16; t.position.z += dz * 0.16; t.scale.setScalar(t.scale.x + ds * 0.2); busy = dirty = true
+    }
+    if (Math.abs(view.want - view.d) > 0.01) { view.d += (view.want - view.d) * 0.12; aim(); busy = true }
+    return busy
+  }
+  const tileShape = (() => { const r = HALL.square, e = 1 / G ** 6; return smooth(new T.ExtrudeGeometry(loopShape([[-r + e, -r + e], [r - e, -r + e], [r - e, r - e], [-r + e, r - e]], 1 / G ** 4), { depth: 0.12 - e * 2, bevelEnabled: true, bevelSize: e, bevelThickness: e, bevelSegments: 8 })).rotateX(-Math.PI / 2).translate(0, -0.12 + e, 0) })()
+  function fadeAway(m) { // the floor melts into the white page with distance
+    mirrored(m); const base = m.onBeforeCompile; m.customProgramCacheKey = () => 'fade'
+    m.onBeforeCompile = p => {
+      base(p); p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWhere;').replace('#include <project_vertex>', '#include <project_vertex>\n  vWhere = transformed.xz;')
+      p.fragmentShader = p.fragmentShader.replace('0.16 + 0.2 *', '0.5 + 0.2 *').replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\n  gl_FragColor.rgb = min(gl_FragColor.rgb * vec3(1.075, 1.095, 1.12), vec3(1.0)); // the lamp is warm, the page is white').replace('#include <common>', '#include <common>\nvarying vec2 vWhere;').replace('#include <opaque_fragment>', '  diffuseColor.a *= 1.0 - smoothstep(2.6, 11.0, length(vWhere * vec2(0.62, 1.0)));\n  #include <opaque_fragment>')
+    }
+    return m
+  }
+
   // ---------- pieces and their motion ----------
   // Every piece has springs for squash, lift and lean. Moves only push on them, so nothing starts or stops dead.
   const FEEL = {
@@ -239,7 +297,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const at = new T.Matrix4(), spot = new T.Vector3(), big = new T.Vector3()
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   const fading = [], UP = new T.Vector3(0, 1, 0), lean = new T.Quaternion(), face = new T.Quaternion(), axis = new T.Vector3()
-  const angle = s => Math.PI / 2 * { cross: s, tri: s * 4 / 3, square: s * 2 }[MODES[mode].board], facing = s => Math.PI - angle(s) // everyone looks at the enemy
+  const angle = s => mode === 'hall' ? 0 : Math.PI / 2 * { cross: s, tri: s * 4 / 3, square: s * 2 }[MODES[mode].board], facing = s => mode === 'hall' ? 0.42 : Math.PI - angle(s) // everyone looks at the enemy
   const jump = (p, x, z, now, quick) => {
     const d = Math.hypot(p.x0 - x, p.z0 - z)
     p.move = { x: p.x0, y: p.y0, z: p.z0, t: now + (quick ? 0 : FEEL.crouch), ms: quick ? 130 : FEEL.speed[p.k] + d * FEEL.perTile, up: quick ? 0 : FEEL.height[p.k] * (p.k === 'n' ? 1 : Math.min(1, 0.6 + d * 0.1)) }
@@ -248,7 +306,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   function setGame(game, instant) {
     const now = performance.now(), seen = new Set()
     instant ||= calm
-    if (!game.over && ended) { ended = false; paperShape.instanceCount = 0; for (const p of pieces.values()) { p.ghost = p.burst = 0; p.mesh.castShadow = true; p.want = 0; p.awake = true; } }
+    if (!game.over && ended) { ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0); for (const p of pieces.values()) { p.ghost = p.burst = 0; p.mesh.castShadow = true; p.want = 0; p.awake = true; } }
     let hitAt = now, mover = null
     last = game.last
     game.at.forEach((q, i) => {
@@ -287,51 +345,76 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   // ---------- the end: confetti from the winning kings, the losers burst and stay as ghosts ----------
   // flat paper squares: written once, then the graphics card alone works out where each one is at any moment
-  const MANY = 1300, tone = new T.Color(), clock = { value: 0 }, paperShape = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1)), slots = { from: 3, push: 4, when: 4, turn: 4, ink: 3 }
+  const MANY = 1300, MINIS = 90, tone = new T.Color(), clock = { value: 0 }, paperShape = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1)), slots = { from: 3, push: 4, when: 4, turn: 4, ink: 3 }
   for (const k in slots) paperShape.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(MANY * slots[k]), slots[k]))
   paperShape.instanceCount = 0
-  const paper = new T.Mesh(paperShape, new T.ShaderMaterial({ side: T.DoubleSide, toneMapped: false, uniforms: { clock }, vertexShader: `
-    attribute vec3 from, ink; attribute vec4 push, when, turn; uniform float clock; varying vec3 tint; // push: speed, drag; when: start, life, fall, flutter; turn: axis, spin
+  const ink = (near, solid) => new T.ShaderMaterial({ side: solid ? T.FrontSide : T.DoubleSide, toneMapped: false, uniforms: { clock }, defines: { ...(near && { NEAR: 1 }), ...(solid && { SOLID: 1 }) }, vertexShader: `
+    attribute vec3 from, ink; attribute vec4 push, when, turn; uniform float clock; varying vec3 tint, face, eye; // push: speed, drag; when: start, life, fall, flutter; turn: axis, spin
     void main() {
       float t = clock - when.x, k = push.w, e = (1.0 - exp(-k * t)) / k;
       vec3 at = vec3(from.x + push.x * e, from.y + (push.y + when.z / k) * e - when.z / k * t, from.z + push.z * e);
       at.x += when.w * (1.0 - cos(t * 5.0 + turn.w)) * 0.1;
-      float size = t < 0.0 || at.y < 0.02 ? 0.0 : clamp(min(t * 12.0, (when.y - t) * 3.0), 0.0, 1.0), a = abs(turn.w) * t, c = cos(a), s = sin(a);
-      vec3 u = normalize(turn.xyz), p = position * vec3(1.0, 1.5, 1.0) * length(turn.xyz) * size, n = vec3(0.0, 0.0, 1.0);
+      float floorAt = 0.02;
+      #ifdef NEAR
+      floorAt = -1e4;
+      #endif
+      float size = t < 0.0 || at.y < floorAt ? 0.0 : clamp(min(t * 12.0, (when.y - t) * 3.0), 0.0, 1.0), a = abs(turn.w) * t, c = cos(a), s = sin(a);
+      vec3 u = normalize(turn.xyz), p = position * length(turn.xyz) * size, n = vec3(0.0, 0.0, 1.0);
+      #ifdef SOLID
+      p.y -= 0.45 * length(turn.xyz) * size; n = normal;
+      #else
+      p.y *= 1.5;
+      #endif
       p = p * c + cross(u, p) * s + u * dot(u, p) * (1.0 - c); n = n * c + cross(u, n) * s + u * dot(u, n) * (1.0 - c);
       tint = ink * (0.72 + 0.34 * abs(n.y));
-      gl_Position = projectionMatrix * viewMatrix * vec4(at + p, 1.0);
-    }`, fragmentShader: `varying vec3 tint; void main() { gl_FragColor = vec4(tint, 1.0);
+      #ifdef NEAR
+      vec4 seen = vec4(at + p, 1.0); // already as the camera sees it
+      #else
+      vec4 seen = viewMatrix * vec4(at + p, 1.0);
+      #endif
+      #ifdef SOLID
+      tint = ink; face = n; eye = -seen.xyz;
+      #endif
+      gl_Position = projectionMatrix * seen;
+    }`, fragmentShader: `varying vec3 tint, face, eye; void main() { gl_FragColor = vec4(tint, 1.0);
+      #ifdef SOLID
+      vec3 n = normalize(face), v = normalize(eye), l = normalize(vec3(-0.45, 0.85, 0.5)); float up = 0.5 + 0.5 * n.y;
+      gl_FragColor.rgb = tint * (0.42 + 0.3 * up + 0.5 * max(dot(n, l), 0.0)) + vec3(0.7) * pow(max(dot(n, normalize(l + v)), 0.0), 60.0) + tint * 0.25 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
+      #endif
       #include <colorspace_fragment>
-    }` }))
-  paper.frustumCulled = false; paper.raycast = () => {}
+    }` })
+  const paper = new T.Mesh(paperShape, ink())
+  // two more layers right in front of the camera, so it falls over the whole screen: paper, and small solid pawns
+  const layer = (geo, n) => { const g = new T.InstancedBufferGeometry(); g.index = geo.index; for (const k of ['position', 'normal']) g.setAttribute(k, geo.attributes[k]); for (const k in slots) g.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(n * slots[k]), slots[k])); g.instanceCount = 0; g.most = n; return g }
+  const rain = [new T.Mesh(layer(new T.PlaneGeometry(1, 1), MANY), ink(true)), new T.Mesh(layer(LITE.p, MINIS), ink(true, true))]
+  for (const o of [paper, ...rain]) { o.frustumCulled = false; o.raycast = () => {} }
   let ended = false, endAt = 0, last = null
   let spirits = []
   function prepare() { // builds the drawing programs of captures and the finale ahead of time, so nothing stalls when they first show
     spirits.forEach(m => m.dispose())
     spirits = colors.map(c => grounded(new T.MeshPhysicalMaterial({ color: tone.set(c).clone().lerp(new T.Color('#fff'), 0.45), transparent: true, opacity: 0.36, roughness: 0.25, clearcoat: 1 })))
     const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
-    g.add(new T.Mesh(LITE.p, spirits[0]), new T.Mesh(LITE.p, candy(colors[0], fx)), new T.Mesh(LITE.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material))
+    g.add(new T.Mesh(LITE.p, spirits[0]), new T.Mesh(LITE.p, candy(colors[0], fx)), new T.Mesh(LITE.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)))
     g.add(new T.Mesh(signs['!'][0], glaze['!'])); gl.compile(g, cam, scene)
   }
   const any = (a, b) => a + Math.random() * (b - a)
-  function bit(o) { // o: x y z, vx vy vz, t (ms), life, drag, g, a (size), sway, color
-    const i = paperShape.instanceCount; if (i >= MANY) return
-    const A = paperShape.attributes, u = new T.Vector3(any(-1, 1), any(-1, 1), any(-1, 1)).setLength(o.a), c = tone.set(o.color)
+  function bit(o, shape = paperShape) { // o: x y z, vx vy vz, t (ms), life, drag, g, a (size), sway, color
+    const i = shape.instanceCount; if (i >= (shape.most || MANY)) return
+    const A = shape.attributes, u = new T.Vector3(any(-1, 1), any(-1, 1), any(-1, 1)).setLength(o.a), c = tone.set(o.color)
     A.from.setXYZ(i, o.x, o.y, o.z); A.push.setXYZW(i, o.vx, o.vy, o.vz, o.drag); A.when.setXYZW(i, (o.t - endAt) / 1000, o.life, o.g, o.sway || 0); A.turn.setXYZW(i, u.x, u.y, u.z, any(3, 12)); A.ink.setXYZ(i, c.r, c.g, c.b)
-    paperShape.instanceCount = i + 1
+    shape.instanceCount = i + 1
   }
   function haunt(p) {
     p.ghost = 1; p.burst = 0; p.stone = 0; p.want = 0.2; p.awake = true; p.phase = any(0, 6.28); p.mesh.castShadow = false
     p.mesh.material = spirits[p.s]
   }
-  function finish(winners, instant) { // armies that won
+  function finish(winners, instant, plain) { // armies that won. plain: no confetti, the computer beat you
     if (ended) return
     ended = true; endAt = performance.now()
     const from = pieces.size && last ? board.cells[last.to].mid : [0, 0]
     for (const p of pieces.values()) if (!winners.includes(p.s)) { if (instant || calm) haunt(p); else p.burst = endAt + 850 + Math.hypot(p.x - from[0], p.z - from[1]) * 70 }
     dirty = true
-    if (instant || calm) return
+    if (instant || calm || plain) return
     const inks = [...winners.map(s => colors[s]), ...winners.map(s => colors[s]), '#ffffff', '#f2b01e', '#ff7ab8', '#10a9eb'], n = quality === 'high' ? 150 : 60
     const kings = [...pieces.values()].filter(p => p.k === 'k' && winners.includes(p.s))
     for (const k of kings) for (let v = 0; v < 3; v++) for (let i = 0; i < n / Math.sqrt(kings.length); i++) { // three shots, then it flutters down
@@ -339,7 +422,15 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       bit({ x: k.x, y: 1.9, z: k.z, vx: Math.cos(u) * w - k.x * 0.35, vy: any(6, 12), vz: Math.sin(u) * w - k.z * 0.35, t: endAt + 1000 + v * 420 + any(0, 90), life: any(3.6, 5.6), drag: 1.5, g: 4.2, a: any(0.1, 0.17), sway: 1, color: inks[Math.floor(Math.random() * inks.length)] })
     }
     for (const p of pieces.values()) if (p.burst) for (let i = 0; i < (quality === 'high' ? 14 : 6); i++) { const u = any(0, 6.28), w = any(0.8, 3); bit({ x: p.x + Math.cos(u) * 0.2, y: any(0.1, TALL[p.k] * 0.8), z: p.z + Math.sin(u) * 0.2, vx: Math.cos(u) * w, vy: any(1.5, 5), vz: Math.sin(u) * w, t: p.burst, life: any(0.7, 1.2), drag: 0.6, g: 11, a: any(0.05, 0.11), color: colors[p.s] }) }
-    for (const k in slots) paperShape.attributes[k].needsUpdate = true
+    // over the whole screen: two bursts from the lower corners, then a slow fall from the top. Near ones are big and quick, far ones small and slow
+    const t = Math.tan(cam.fov * Math.PI / 360), rich = quality === 'high'
+    for (const [k, most] of [[0, rich ? 520 : 200], [1, rich ? 64 : 26]]) for (let i = 0; i < most; i++) {
+      const d = 5 + 15 * Math.random() ** 0.8, h = d * t, w = h * cam.aspect, corner = i % 5 < 2, side = i % 2 ? 1 : -1, slow = Math.sqrt(h), a = k ? any(0.26, 0.42) : any(0.09, 0.16)
+      const color = inks[Math.floor(Math.random() * inks.length)]
+      bit(corner ? { x: side * w * 1.08, y: -h * any(0.7, 1.1), z: -d, vx: -side * w * any(0.5, 2.6), vy: h * any(3.4, 6.4), vz: 0, t: endAt + 1000 + any(0, 260), life: 6, drag: 1.7, g: slow * 2.6, a, sway: 1, color }
+        : { x: w * any(-1.15, 1.15), y: h * any(1.15, 1.5), z: -d, vx: any(-0.4, 0.4), vy: -slow * any(0.3, 0.9), vz: 0, t: endAt + 1500 + any(0, 4200), life: 9, drag: 1.7, g: slow * any(1.9, 3), a, sway: 2, color }, rain[k].geometry)
+    }
+    for (const g of [paperShape, ...rain.map(r => r.geometry)]) for (const k in slots) g.attributes[k].needsUpdate = true
   }
   function finale(now) {
     for (const p of pieces.values()) if (p.burst && now >= p.burst) {
@@ -473,7 +564,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
 
   // ---------- sight lines
   const danger = new T.Group(), looking = new T.Group(), arrows = new T.Group(), signsUp = new T.Group()
-  scene.add(danger, looking, arrows, signsUp); signsUp.add(paper)
+  scene.add(danger, looking, arrows, signsUp); signsUp.add(paper, ...rain)
   const wipe = group => { group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() }); group.clear(); dirty = true }
   function tint(list, game) { // list: { s, path }. Colours the squares a piece can reach; a ring where it can take
     wipe(looking)
@@ -554,6 +645,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       cam.clearViewOffset(); cam.fov = 13; cam.aspect = rect.width / rect.height; cam.updateProjectionMatrix(); view.tilt = close.tilt; view.turn = view.to = 0
       const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / cam.aspect, close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height; view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
     }
+    if (mode === 'hall') return fitHall()
     const w = rect.width, h = rect.height, free = Math.max(h - pad.top - pad.bottom, 120), v = new T.Vector3()
     const pts = [...board.cells.flatMap(c => c.pts.map(p => [p[0] * 1.055, -0.25, p[1] * 1.055])), ...board.home.flat().map(i => [board.cells[i].mid[0], 1.7, board.cells[i].mid[1]])]
     cam.clearViewOffset(); cam.aspect = w / h; cam.updateProjectionMatrix()
@@ -562,6 +654,16 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (let i = 0; i < 18; i++) { const d = (near + far) / 2, [a, b, c, e] = box(d); if (b - a <= w - 26 && e - c <= free * 0.94) far = d; else near = d }
     const [a, b, c, e] = box(far); view.d = far; view.x = (a + b) / 2 - w / 2; view.y = (c + e) / 2 - pad.top - free / 2
     aim()
+  }
+  function fitHall() { // near enough to fill the screen, far enough for everyone, their names and the panel
+    const w = rect.width, h = rect.height, free = Math.max(h - pad.top - pad.bottom, 120), high = Math.max(...crowd.map(p => TALL[p.k || 'k']), 1), v = new T.Vector3()
+    const wide = Math.max(w > h ? 2.1 : 1.05, ...board.cells.map(c => Math.abs(c.mid[0]) + (crowd[0]?.x !== undefined ? 1.2 : 0.8))), own = crowd[0]?.x !== undefined, pts = [[-wide, 0, 0], [wide, 0, 0], [0, -0.1, 0.75], [0, high + (own ? 0.2 : 0.45), 0]]
+    view.tilt = HALL.tilt; cam.clearViewOffset(); cam.aspect = w / h; cam.updateProjectionMatrix()
+    const box = d => { place(0, view.tilt, d); let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (const p of pts) { v.set(...p).project(cam); const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y) } return [a, b, c, e] }
+    let lo = 4, hi = 60
+    for (let i = 0; i < 18; i++) { const d = (lo + hi) / 2, [a, b, c, e] = box(d); if (b - a <= w - 34 && e - c <= free * 0.9) hi = d; else lo = d }
+    const [a, b, c, e] = box(hi); view.want = hi; if (!view.d || calm || !hallTiles.size || Math.abs(view.d - hi) > 30) view.d = hi
+    view.x = (a + b) / 2 - w / 2; view.y = (c + e) / 2 - pad.top - free / 2; aim()
   }
   function aim() {
     place(view.turn + sway.x * SWAY.turn, view.tilt + sway.y * SWAY.tilt, view.d)
@@ -593,11 +695,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     gl.setSize(rect.width, rect.height, false)
     gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
   }
-  new ResizeObserver(resize).observe(canvas.parentElement)
+  new ResizeObserver(() => { resize(); if (mode === 'hall') settle(true) }).observe(canvas.parentElement)
   function setSeat(s, instant) {
     seat = Math.max(s, 0)
     const full = Math.PI * 2, goal = -angle(seat)
     view.to = view.turn + ((goal - view.turn) % full + full * 1.5) % full - full / 2
+    if (mode === 'hall') return
     view.tilt = rect.width < rect.height ? 1.16 : 0.96
     if (instant) view.turn = view.to
     fit()
@@ -660,6 +763,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const gap = view.to - view.turn
     if (Math.abs(gap) > 0.0005) { view.turn += gap * 0.12; aim() } else if (gap) { view.turn = view.to; aim() }
     if (animate(now)) dirty = stale = true
+    if (mode === 'hall' && glide()) stale = true
     if (cheers.length) cheering(now)
     if (ended && now - endAt < 14500) finale(now)
     if (!dirty) return
@@ -670,19 +774,23 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   return {
     closeUp(o) { close = o; fit() }, use,
     spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
-    build, recolor, finish, setGame, setOwn, mark, setQuality,
+    build, hall, recolor, finish, setGame, setOwn, mark, setQuality,
     danger: warn, look: tint, ideas, cheer, setSeat,
     setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { top, bottom }; fit() } },
-    hop(s) { for (const p of pieces.values()) if (p.k === 'k' && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },
+    hop(s) { for (const p of pieces.values()) if ((p.k === 'k' || mode === 'hall') && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },
     above(s) { // screen position over a king, or over that player's edge if the king is gone
-      const k = [...pieces.values()].find(p => p.k === 'k' && p.s === s), m = board.cells[board.home[s][4]].mid
-      const v = k ? k.mesh.position.clone().setY(k.mesh.position.y + 2) : new T.Vector3(m[0], 0.5, m[1])
+      const k = [...pieces.values()].find(p => p.s === s && (p.k === 'k' || mode === 'hall')), m = board.cells[board.home[s]?.[4]]?.mid || [0, 0]
+      const v = k ? k.mesh.position.clone().setY((mode === 'hall' ? Math.min(k.mesh.position.y, 0.5) : k.mesh.position.y) + (mode === 'hall' ? TALL[k.k] - 0.13 : 2)) : new T.Vector3(m[0], 0.5, m[1])
       v.project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
     },
     top(id) { // screen position just above a piece, clear of a "!" or move mark that is already there
       const p = pieces.get(id); if (!p) return null
       const up = TALL[p.k] + 0.12 + (cheers.some(c => c.p === p) ? 0.9 : danger.children.some(d => d.userData.cell === p.cell) ? 0.35 : 0)
       const v = p.mesh.position.clone(); v.y += up; v.project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
+    },
+    under(list) { // screen position on the floor in front of these players' squares
+      const at = list.map(s => hallTiles.get(s)?.position).filter(Boolean); if (!at.length) return null
+      const v = new T.Vector3(at.reduce((n, p) => n + p.x, 0) / at.length, -0.1, at.reduce((n, p) => n + p.z, 0) / at.length + 0.7).project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
     info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles }),
