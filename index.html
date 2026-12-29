@@ -42,7 +42,7 @@
 </header>
 
 <button id="back" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><span></span></button>
-<div id="exit" hidden><button id="toLobby" type="button"></button><button id="toHome" type="button">Leave this game</button></div>
+<div id="exit" hidden><span></span><button id="yes" type="button">Yes</button><button id="no" type="button">No</button></div>
 <div id="picker" role="dialog" aria-label="Pick a color" hidden></div>
 <div id="tip" class="bubble" role="tooltip" hidden></div>
 <div id="log" role="log" aria-label="Chat"></div>
@@ -81,7 +81,6 @@
     <input id="sayTeam" maxlength="120" placeholder="Team only" aria-label="Say to your partner only" enterkeyhint="send" hidden>
     <button hidden></button>
     <button type="button" id="invite">Invite</button>
-    <button type="button" id="resign">Resign</button>
   </form>
 </footer>
 </body>

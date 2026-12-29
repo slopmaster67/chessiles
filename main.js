@@ -24,6 +24,7 @@ let R = null, room = null, shownMode = null, shownLooks = '', shownSeat = null, 
 let gotAt = 0, running = -1 // when the clocks last arrived, and whose was running
 let myName = ''; try { myName = localStorage.getItem('name') || '' } catch {}
 const mine = () => R?.phase === 'play' && !R.game.over && R.you >= 0 && seatOf(R.game) === R.you
+const fighting = () => R?.phase === 'play' && R.you >= 0 && !R.game.over && !!R.game.alive[army()] // still something to lose
 const army = (s = R.you) => armyOf(R.mode, s), owns = c => R.you >= 0 && R.game.at[c]?.s === army()
 // shared 2v2: while the others move you can show your partner a move
 const waiting = () => R?.mode === 'pair' && R.phase === 'play' && !R.game.over && R.you >= 0 && !mine()
@@ -230,12 +231,12 @@ function render() {
   lastN = g ? g.n : -1
   marks(); drawIdeas()
 
-  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : 'Menu'; document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = $('shown').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
-  $('invite').hidden = inLobby; $('resign').hidden = inLobby || R.you < 0 || !!g?.over || !g?.alive[army()]
+  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : fighting() ? 'Resign' : 'Menu'; document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = $('shown').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
+  $('invite').hidden = inLobby; if (g?.over) $('exit').hidden = true
   if (R.you < 0) $('chat').hidden = true
   drawNames(); if (inLobby) drawLobby(); else picker.close()
   const t = MODES[R.mode].teams, two = new Set(t).size < t.length // a second box for the partner only
-  $('sayTeam').hidden = !two; $('chat').className = R.climb ? 'solo' : two ? 'two' : ''; if (R.climb && (inLobby || g?.over)) $('chat').hidden = true; $('say').placeholder = two ? 'Everyone' : 'Say something'
+  $('sayTeam').hidden = !two; $('chat').className = R.climb ? 'solo' : two ? 'two' : ''; if (R.climb) $('chat').hidden = true; $('say').placeholder = two ? 'Everyone' : 'Say something'
   drawPlayers()
   const X = TWISTS[g?.twist]; $('twist').hidden = !X; if (X) $('twist').replaceChildren(el('b', '', X.name), ' · ' + X.about)
   if (g && !g.n && !shown0) { meet(X); setTimeout(() => R?.game && !R.game.over && R.game.n < 2 && scene.speak(...hello()), meetOf(R.mode) + (X ? RULE : 0) + 150) } else if (inLobby || g?.n && !g.over && $('reveal').matches('.meet, .prism')) $('reveal').hidden = true // a prize is announced after the end
@@ -625,15 +626,22 @@ $('copy').onclick = $('invite').onclick = copy
 $('swap').onclick = () => room.send({ t: 'swap' })
 { const code = new URLSearchParams(location.search).get('key'); if (code) { history.replaceState(null, '', location.pathname + location.hash); openAll(code).then(yes => { if (yes) announceBig('All yours', 'Every board and effect') }) } } // taken out of the address at once, so it never ends up in an invite
 const goHome = () => { location.hash = '' }
-function toMenu() { // out of a match: straight away when nothing is lost, else it asks once
-  if (at === 'stage') return leaveStage()
-  if (R.climb) { if (R.game.over) return room.send({ t: 'lobby' }); return go('climb') } // the game waits for you there
-  if (R.host && R.game?.over) return room.send({ t: 'lobby' })
-  if (!R.host && (R.game?.over || R.you < 0)) return goHome()
+let agreed = null
+function ask(question, yes) { // the button at the top left unfolds into a question
+  agreed = yes; $('exit').firstChild.textContent = question
   $('exit').style.top = innerWidth > 1050 ? '' : $('top').getBoundingClientRect().bottom + 13 + 'px' // under the players and the settings, never on them
-  $('exit').hidden = !$('exit').hidden; $('toLobby').hidden = !R.host; $('toHome').hidden = R.host; $('toLobby').textContent = crowdOf(R) > 1 ? 'End the game for everyone' : 'End this game'
+  $('exit').hidden = !$('exit').hidden
 }
-$('toHome').onclick = goHome; $('toLobby').onclick = () => { $('exit').hidden = true; room.send({ t: 'lobby' }) }
+function toMenu() { // out of a match: straight away when nothing is lost, else it asks once
+  const friends = !R.climb && crowdOf(R) > 1
+  if (fighting()) return ask(friends && R.host ? 'Resign?' : 'Resign and return to menu?', () => { // with friends in your room you only give up your own army: going back would end the game for them
+    if (fighting()) room.send({ t: 'resign' }); if (!R.host) setTimeout(goHome, 250); else if (!friends) room.send({ t: 'lobby' }) })
+  if (at === 'stage') return leaveStage()
+  if (!R.host) return goHome()
+  if (friends && !R.game?.over) return ask('End the game for everyone?', () => room.send({ t: 'lobby' }))
+  room.send({ t: 'lobby' })
+}
+$('yes').onclick = () => { $('exit').hidden = true; agreed?.() }; $('no').onclick = () => { $('exit').hidden = true }
 addEventListener('pointerdown', e => { if (!e.target.closest('#exit, #back')) $('exit').hidden = true }, true)
 const ABOUT = { climb: 'You against stronger and stronger bots. Every win gets you a new board', duel: 'Normal chess', ffa3: 'Three armies, everyone for themselves', ffa4: 'Four armies, everyone for themselves', duo: 'Four armies, your partner sits across from you', pair: 'Two armies, partners take turns with the same one' }
 function plan(mode) { // the board from above with everyone in place, for the tip
@@ -683,10 +691,6 @@ function setQuality(q) {
 }
 $('quality').onclick = e => { if (!e.target.value) return; setQuality(e.target.value); try { localStorage.setItem('look', e.target.value) } catch {} }
 setQuality((() => { try { return localStorage.getItem('look') } catch {} })() || (phone ? 'low' : 'high'))
-$('resign').onclick = e => { // two clicks, so nobody gives up by accident
-  const b = e.currentTarget
-  if (b.className) { b.className = ''; b.textContent = 'Resign'; room.send({ t: 'resign' }) } else { b.className = 'sure'; b.textContent = 'Sure?'; setTimeout(() => { b.className = ''; b.textContent = 'Resign' }, 2500) }
-}
 
 // ---------- start ----------
 // The menu is your own room: friends who open its link join you there. Climb is a room of its own behind the same menu
