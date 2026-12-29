@@ -3,7 +3,7 @@ ice.webp: red = vein map of our own crystal lab, green = ambientCG Ice004, blue 
 pebbles.webp: our own bed of single stones (alpha = height), grain from Poly Haven Granite Tile, Dark Rock 02 and the marble and travertine here (CC0).
 layers.webp and pores.webp: "Concrete Layers" and "Gravel Concrete 03", polyhaven.com, CC0.
 waves.webp: waternormals from three.js examples, MIT.
-caustics.webp: our own, light bent through waves (caus3.py); its foam tile is "Foam 002", ambientcg.com, CC0.
+foam.webp: "Foam 002", ambientcg.com, CC0. The light on the floor of the water is worked out live in water.js.
 gravel.webp: "Gravel Embedded Concrete 02", polyhaven.com, CC0.
 plywood.webp: "Plywood", polyhaven.com, CC0.
 

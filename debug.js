@@ -35,12 +35,12 @@ export function createDebug(scene, P) {
   keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Else', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
   const end = part('Leave'); keys(end, button('Back to the menu', () => P.back()), button('Close', () => toggle()))
 
-  const times = []; let last = 0, told = 0, running = false
+  const times = [], made = []; let last = 0, told = 0, running = false
   function tick(now) {
     if (box.hidden || !open) { running = false; return } requestAnimationFrame(tick); follow()
     if (last) times.push(now - last); last = now; if (times.length > 246) times.shift(); if (now - told < 250 || times.length < 2) return; told = now
-    const lately = times.slice(-60), mean = lately.reduce((a, b) => a + b, 0) / lately.length, i = scene.info(), s = P.state(), m = performance.memory
-    const say = { 'Frames per second': Math.round(1000 / mean), 'Slowest frame': Math.max(...times).toFixed(1) + ' ms', 'Draw calls': i.calls, Triangles: short(i.triangles), Textures: i.textures, Shapes: i.geometries, Shaders: i.programs, Picture: i.width + ' × ' + i.height, Sharpness: Math.round(i.scale * 100) + ' %', Memory: m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : '–', Screen: s.screen + (s.night ? ', night' : ', day'), Board: s.board, Pieces: s.pieces, 'Graphics card': i.card.replace(/^ANGLE \([^,]*, |\s*\(0x.*$/g, '') }
+    const lately = times.slice(-60), mean = lately.reduce((a, b) => a + b, 0) / lately.length, i = scene.info(), s = P.state(), m = performance.memory; made.push([now, i.drawn]); while (now - made[0][0] > 1300) made.shift(); const fps = (i.drawn - made[0][1]) / Math.max(1, now - made[0][0]) * 1000
+    const say = { 'Frames per second': fps < 1 ? 'nothing moves' : Math.round(fps), 'Slowest frame': Math.max(...times).toFixed(1) + ' ms', 'Draw calls': i.calls, Triangles: short(i.triangles), Textures: i.textures, Shapes: i.geometries, Shaders: i.programs, Picture: i.width + ' × ' + i.height, Sharpness: Math.round(i.scale * 100) + ' %', Memory: m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : '–', Screen: s.screen + (s.night ? ', night' : ', day'), Board: s.board, Pieces: s.pieces, 'Graphics card': i.card.replace(/^ANGLE \([^,]*, |\s*\(0x.*$/g, '') }
     for (const k in say) rows[k].textContent = say[k]
     const c = graph.getContext('2d'), ink = getComputedStyle(box); c.clearRect(0, 0, 246, 55); c.fillStyle = ink.getPropertyValue('--line'); c.fillRect(0, 55 - 16.7 * 1.3, 246, 1); c.fillStyle = ink.color; times.forEach((t, x) => { const h = Math.min(55, t * 1.3); c.fillRect(x, 55 - h, 1, h) }) // the line: 60 pictures a second
   }

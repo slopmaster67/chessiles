@@ -133,7 +133,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #chat.solo { width: auto } #chat.solo input, #chat.solo #invite { display: none }
 @media (max-width: 640px) { #modes { width: 100% } #modes button { flex: 1; padding: 0 5px; font-size: 13px } .who { font-size: 13px } .who span { max-width: 23vw } .who input { font-size: 13px; height: 34px; padding: 0 5px; max-width: 24vw } .who.team input { max-width: 44vw } #wait { flex: 1 0 100%; text-align: center; font-size: 13px } }
 /* corner: dark mode. Chaos: what is different this match */
-#dark, #hide { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } .fading * { transition: none !important } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor }
+#gear { width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } #gear svg { transition: rotate .42s cubic-bezier(.3, 1.5, .5, 1) } #gear:hover svg, .setting #gear svg { rotate: 60deg } .fading * { transition: none !important }
 /* Chaos on: a purple infinity mirror, drawn by chaos.js. The plain purple below is only for browsers that cannot */
 :root { --prism: oklch(.8 .15 25), oklch(.86 .14 75), oklch(.9 .15 120), oklch(.87 .13 175), oklch(.8 .12 230), oklch(.7 .17 285), oklch(.75 .17 335) }
 #wild[aria-pressed=true] { position: relative; isolation: isolate; color: #fff; background: #0d0c12; box-shadow: inset 0 0 0 2px #7a4fd0 } #wild:has(.glass)[aria-pressed=true] { background: none; box-shadow: 0 0 13px rgb(160 96 255 / .34); text-shadow: 0 0 5px #1a0838cc, 0 1px 3px #1a0838cc }
@@ -233,6 +233,12 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
 /* days in a row, above your name */
 #streak { display: flex; align-items: end; gap: 3px; white-space: nowrap } #streak[hidden] { display: none } #streak canvas { width: 35px; height: 43px } #streak b { font-size: 13px; line-height: 1; padding-bottom: 8px; color: var(--soft) } #streak.lit b { color: #d24f08 } .dark #streak.lit b { color: #ff9a45 }
 #bottom > #looks { background: none; box-shadow: none; padding: 0 }
+/* the settings page */
+#prefs { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; overflow-y: auto; padding: 21px; background: color-mix(in srgb, var(--page) 38%, transparent); -webkit-backdrop-filter: blur(21px); backdrop-filter: blur(21px); transition: opacity .21s, display .21s allow-discrete } #prefs[hidden] { display: none; opacity: 0 } @starting-style { #prefs { opacity: 0 } }
+#prefs > div { width: min(377px, 100%); display: grid; gap: 13px; padding: 34px; border-radius: 34px; background: var(--card); box-shadow: var(--shadow); animation: grow .21s cubic-bezier(.2, 1.3, .4, 1) } #prefs h2 { font-size: 34px; line-height: 1.1; letter-spacing: -.02em; margin-bottom: 8px } #prefs h3 { font-size: 13px; font-weight: 500; color: var(--soft); margin-top: 13px }
+.pref { display: flex; align-items: center; justify-content: space-between; gap: 13px; min-height: 34px; font-weight: 600 } .pref #volume { width: 144px } .pref .seg button { font-variant-numeric: tabular-nums } .pref .pace button { padding: 0 8px; min-width: 34px }
+#hide { height: 42px; margin-top: 13px; display: flex; align-items: center; justify-content: center; gap: 8px } #done { height: 47px } @media (max-width: 640px) { #prefs > div { padding: 21px; border-radius: 21px } }
+@media (max-width: 1050px) { #settings { position: fixed !important; right: 13px !important; top: max(13px, env(safe-area-inset-top)) !important; z-index: 1 } .playing #players { margin-right: 42px } }
 /* phones and tablets: nothing zooms by accident (small letters in a text box make an iPhone zoom in), and nothing heavy over the whole screen */
 @media (pointer: coarse) {
   html, body { touch-action: pan-x pan-y } body { -webkit-touch-callout: none } button { touch-action: manipulation } input:not([type=range]) { font-size: 16px !important } .who input { max-width: 28vw } .who input::placeholder { font-size: 13px }

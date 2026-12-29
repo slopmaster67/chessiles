@@ -668,7 +668,7 @@ function leaveMuseum() { // the menu is back at once, the room behind it after a
 function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum(); else if (why === 'away' && !museum.on && !matchMedia('(prefers-reduced-motion: reduce)').matches) museum.start(only); bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest(); if (why !== 'away' && R) layout(true) }
 let restT = 0, leaveT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
-function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
+function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
   if (bare === 'away' && museum.on && (ev.target.closest?.('#debug') || ev.code === 'Backquote' || museum.browsing && ['ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code))) return
   if (bare === 'away' && museum.on) { if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (!museum.browsing && ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) { $('leave').classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(() => $('leave').classList.remove('on'), 2100) } } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
@@ -676,14 +676,22 @@ for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventList
   if (!bare) rest()
 }, { capture: true, passive: true })
 addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing()) return; if (e.key.toLowerCase() === 'h') strip(bare ? '' : 'shot'); else if (e.key === 'Escape' && bare) strip('') })
-$('hide').onclick = () => strip('shot'); rest()
+$('hide').onclick = () => { prefs(false); strip('shot') }; rest()
 $('wild').onclick = () => room.send({ t: 'wild' }); chaosGlass($('wild'))
 let night = document.documentElement.classList.contains('dark'), wasDark = null
 function lights(atOnce) { const on = night; if (on === wasDark) return; wasDark = on; const root = document.documentElement; root.classList.add('fading'); clearTimeout(lights.t); lights.t = setTimeout(() => root.classList.remove('fading'), 700); root.classList.toggle('dark', on); scene.setDark(on, atOnce); document.querySelector('meta[name=theme-color]').content = on ? '#12151c' : '#ffffff' }
-function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); $('dark').setAttribute('aria-pressed', on); lights(atOnce) }
-$('dark').onclick = () => { const on = !night, root = document.documentElement, r = $('dark').getBoundingClientRect() // the finished picture spreads softly from the button
+function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); for (const b of $('dark').children) b.setAttribute('aria-pressed', !!b.value === on); lights(atOnce) }
+$('dark').onclick = e => { const on = !!e.target.value, root = document.documentElement, r = e.target.getBoundingClientRect(); if (e.target.value === undefined || on === night) return // the finished picture spreads softly from the button
   if (melts && !document.hidden) { root.style.setProperty('--fx', r.left + r.width / 2 + 'px'); root.style.setProperty('--fy', r.top + r.height / 2 + 'px'); root.classList.add('dusk'); const v = document.startViewTransition(() => setDark(on, true)); v.ready.catch(() => {}); v.finished.catch(() => {}).then(() => root.classList.remove('dusk')) } else setDark(on); try { localStorage.setItem('dark', on ? '1' : '0') } catch {} }
 setDark(night)
+// ---------- the settings page: the gear opens it, everything behind it goes soft ----------
+const PACE = { game: 'fps', museum: 'fpsMuseum' }
+for (const k in PACE) { let v = 0; try { v = +localStorage.getItem(PACE[k]) } catch {} if (v) scene.setPace(k, v) }
+function drawPaces() { for (const box of document.querySelectorAll('.pace')) { const k = box.dataset.for, now = scene.pace(k); box.replaceChildren(...scene.paces().map(v => { const b = el('button', '', String(v)); b.type = 'button'; b.setAttribute('aria-pressed', v === now); b.onclick = () => { scene.setPace(k, v); try { localStorage.setItem(PACE[k], v) } catch {} for (const o of box.children) o.setAttribute('aria-pressed', o === b) }; return b })) } } // only steps this screen can show evenly
+function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest() } }
+$('gear').onclick = () => prefs(true); $('done').onclick = () => prefs(false)
+$('prefs').addEventListener('pointerdown', e => { if (e.target === $('prefs')) prefs(false) })
+addEventListener('keydown', e => { if ($('prefs').hidden) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return prefs(false) } if (e.key === 'Tab') { const all = [...$('prefs').querySelectorAll('button, input')], i = all.indexOf(document.activeElement), to = e.shiftKey ? i <= 0 && all.at(-1) : i === all.length - 1 && all[0]; if (to) { e.preventDefault(); to.focus() } } else if (e.key.length === 1 && e.key !== ' ') e.stopImmediatePropagation() }, true)
 $('volume').value = getVolume() * 100
 $('volume').oninput = e => { setVolume(e.target.value / 100); e.target.style.setProperty('--v', e.target.value + '%') }
 $('volume').style.setProperty('--v', getVolume() * 100 + '%')

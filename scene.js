@@ -1,6 +1,7 @@
 // The 3D board: tiles, pieces, camera, picking. Knows nothing about rooms or rules beyond the board layout.
 import { sandbox, N as SANDN } from './sand.js'
 import * as T from './lib/three.module.min.js'
+import { createLight } from './water.js'
 import { flare, FLARE, strike, isKit } from './vfx.js'
 import { falling } from './drop.js'
 import { BOARDS } from './stuff.js'
@@ -385,11 +386,11 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     let busy = false, i = 0
     for (const [s, l] of pools) {
       const p = pieces.get(s), dx = p.x - l.x, dz = p.z - l.z, dk = 1 - l.k
-      if (Math.abs(dx) + Math.abs(dz) + dk < 0.004) { l.x = p.x; l.z = p.z; l.k = 1 } else { l.x += dx * 0.12; l.z += dz * 0.12; l.k += dk * 0.07; busy = true }
+      if (Math.abs(dx) + Math.abs(dz) + dk < 0.004) { l.x = p.x; l.z = p.z; l.k = 1 } else { l.x += dx * per(0.12); l.z += dz * per(0.12); l.k += dk * per(0.07); busy = true }
       light.pool.value[i++]?.set(l.x, l.z, l.k * (trip && !trip.landed ? s === trip.f?.s ? 1 - 0.4 * trip.k : 1 - trip.k : 1))
     }
     for (; i < 4; i++) light.pool.value[i].set(0, 0, 0)
-    if (Math.abs(view.want - view.d) > 0.01) { view.d += (view.want - view.d) * 0.12; aim(); busy = true }
+    if (Math.abs(view.want - view.d) > 0.01) { view.d += (view.want - view.d) * per(0.12); aim(); busy = true }
     if (busy) dirty = true
     return busy
   }
@@ -479,11 +480,9 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const speak = (text, weight = 1) => { if (!halves.includes('helmets') || !alive) return; const now = performance.now(); if (line1 && weight < line1.weight && now - line1.t < line1.life * 1000) return
     const c = columns(text), long = Math.min(TAPE, c.length + 40); write(ticker().image.data, 1, c); tape.needsUpdate = true; line1 = { t: now, weight, life: Math.min(8.5, Math.max(4.5, 1.6 + c.length / 26)) }; tape1.value.set(idle.length, long, 0); tape2.value.set(0, 0, Math.round(c.length / 2)) }
   const talk = now => { if (!line1) return; const t = (now - line1.t) / 1000; tape1.value.z = Math.floor(Math.max(0, t - 1.6) * 13); tape2.value.x = t * 800; tape2.value.y = Math.max(0, t - line1.life) * 800; if (tape2.value.y > 1100) { line1 = null; tape2.value.set(0, 0, 0) } }
-  let net = null // light on the floor of a pool: 32 pictures of one net that changes shape, in a loop
-  const nets = () => {
-    if (net === null) { net = false; loads.net = fetch(new URL('./scans/caustics.webp', import.meta.url)).then(r => r.blob()).then(createImageBitmap).then(b => { const c = document.createElement('canvas'), n = 256, all = new Uint8Array(n * n * 33 * 4); c.width = b.width; c.height = b.height; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0)
-      for (let i = 0; i < 33; i++) all.set(g.getImageData(i % 8 * n, (i >> 3) * n, n, n).data, i * n * n * 4) // 32 moments of the light, then one picture of foam
-      const t = new T.DataArrayTexture(all, n, n, 33); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; net = t; paint() }).catch(() => {}) }
+  let net = null, light1 = null // the light on the floor of a pool and the foam on top, see water.js
+  function nets() {
+    if (net === null) { net = false; loads.net = fetch(new URL('./scans/foam.webp', import.meta.url)).then(r => r.blob()).then(createImageBitmap).then(b => { const t = new T.Texture(b); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; light1 = createLight(gl, t, phone); light1.tick(clockwork.value); net = light1.texture; paint() }).catch(() => {}) }
     return net || null
   }
   const clockwork = { value: 0 }, heat = { value: new T.Vector3() } // heat: where a flare is about to come out, and how strongly it glows
@@ -506,7 +505,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const sunk = (x, z) => (pools3[0] || pools3[1]) && Math.max(Math.abs(x), Math.abs(z)) < 4 ? 0.034 * (() => { const k = Math.min(1, Math.max(0, (z + 0.3) / 0.6)); return pools3[0] * (1 - k) + pools3[1] * k })() : 0
   function wade() {
     const here = new Set(); for (const p of pieces.values()) if (p.mesh.position.y < 0.12) here.add(p.cell)
-    let moved = false; for (let i = 0; i < 64; i++) { stood[i] += ((here.has(i) ? 1 : 0) - stood[i]) * 0.1; const v = Math.round(stood[i] * 255); if (v !== feet[i]) { feet[i] = v; moved = true } }
+    let moved = false; for (let i = 0; i < 64; i++) { stood[i] += ((here.has(i) ? 1 : 0) - stood[i]) * per(0.1); const v = Math.round(stood[i] * 255); if (v !== feet[i]) { feet[i] = v; moved = true } }
     if (moved) feetMap.needsUpdate = true
   }
   // the Disco floor: where the last three pieces came down, and how many seconds ago
@@ -1224,7 +1223,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
     scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
   }
-  function draw() { if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  function draw() { drawnAll++; if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
@@ -1233,7 +1232,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
   let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
-  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < (phone ? 30 : 45)) return; const mean = slow / count; slow = count = 0; if (mean <= (phone ? 21 : 19.5) || !document.hasFocus() || first < 0) { bad = 0; return }
+  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < (phone ? 30 : 45)) return; const mean = slow / count; slow = count = 0; if (mean <= Math.max(phone ? 21 : 19.5, 1200 / paceOf(reel ? 'museum' : 'game')) || !document.hasFocus() || first < 0) { bad = 0; return }
     if (ease === 1) { if (++bad < (phone ? 2 : 3)) return; first = mean } // one slow second is only loading
     if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
     resize(); dirty = true
@@ -1317,11 +1316,21 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   // the view leans with the mouse wherever it is in the window, also over the buttons, and rests only when it has left the window
   if (!calm) { addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !rect) return; const to = v => Math.max(-1, Math.min(1, v * 2 - 1)); sway.tx = to((e.clientX - rect.left) / rect.width); sway.ty = to((e.clientY - rect.top) / rect.height) }, { capture: true, passive: true }); document.documentElement.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 }) }
 
+  // the pace: how many pictures a second the player wants, one number for the game and one for the museum. Only whole steps of the screen's own speed run evenly, so it picks the fastest of those that is not above it
+  const wish = { game: phone ? 95 : 80, museum: phone ? 32 : 80 }, gaps = []; let hz = 60, lastRaf = 0, frozen = false, drawnAll = 0
+  const paces = () => { const l = []; for (let n = 1; hz / n >= 28; n++) if (!l.length || l.at(-1) / (hz / n) > 1.29) l.push(hz / n); return l }
+  const paceOf = what => paces().find(v => v <= wish[what] * 1.04) || paces().at(-1)
+  function clockScreen(now) { // how fast this screen is, from the time between its ticks
+    const g = now - lastRaf; lastRaf = now; if (g < 2 || g > 45) return; gaps.push(g); if (gaps.length < 90) return; const mid = gaps.sort((a, b) => a - b)[30]; gaps.length = 0
+    const got = 1000 / mid, near = [60, 75, 90, 100, 120, 144, 165, 180, 200, 240, 280, 300, 360].reduce((a, b) => Math.abs(b - got) < Math.abs(a - got) ? b : a), v = Math.abs(near - got) < near * 0.04 ? near : Math.round(got); if (v >= hz || ++clockScreen.less > 3) { hz = v; clockScreen.less = 0 } // a slow moment is not a slower screen
+  }
+  clockScreen.less = 0; let per = k => k
   let lastFrame = 0, drew = false // drew: the frame before this one made a new picture
   function frame(now) {
     requestAnimationFrame(frame)
     if (!board) return
-    if (phone && now - lastFrame < (reel && !close ? 28 : 10)) return // 60 a second is plenty on a fast phone screen, and 30 for the museum, which runs on its own for minutes
+    clockScreen(now); const each = 1000 / paceOf(reel && !close ? 'museum' : 'game'); if (now - lastFrame < each - 500 / hz) return
+    { const n = Math.min(50, now - lastFrame) * 0.18; per = k => 1 - (1 - k) ** n } // things that close in on their goal bit by bit take the same time at every pace
     hold(); if (fade) blendIn(now)
     if (gl.info.render.calls) { spent = { calls: gl.info.render.calls, triangles: gl.info.render.triangles + Math.round(gl.info.render.lines / 3) }; gl.info.reset() }
     if ((tools.wire || tools.normals) && now - toolT > 120) { toolT = now; inspect() }
@@ -1329,7 +1338,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const dx = sway.tx - sway.x, dy = sway.ty - sway.y
     if (Math.abs(dx) + Math.abs(dy) > 0.002 && !grabbed) { const k = 1 - Math.exp(-Math.min(50, now - lastFrame) / 160); sway.x += dx * k; sway.y += dy * k; aim() }
     const gap = view.to - view.turn
-    if (Math.abs(gap) > 0.0005) { view.turn += gap * 0.12; aim() } else if (gap) { view.turn = view.to; aim() }
+    if (Math.abs(gap) > 0.0005) { view.turn += gap * per(0.12); aim() } else if (gap) { view.turn = view.to; aim() }
     const dt = (now - lastFrame) / 1000; lastFrame = now; if (alive || (phone && drew && !reel)) keepUp(dt * 1000)
     if (trip) { journey(now); stale = true }
 
@@ -1342,7 +1351,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (reel) shoot(now)
     if (choice) choosing(now)
     const dreamy = quality === 'high' && !calm && mats.some(m => m.userData.rain); if (dreamy) dream.value = now / 1000 % 3600
-    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && now - lived > (phone ? 32 : 2)) { lived = now; calmFor = 16; draw(); return } }
+    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (pools3[0] || pools3[1]) light1?.tick(s); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && frozen) return; if (!dirty && (!phone || now - lived > 28)) { lived = now; calmFor = 16; draw(); return } }
     if (!dirty) { drew = false; if (calmFor < extras() && !close && !tools.wire) { refine() } return }
     dirty = false; calmFor = 0; drew = true; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); draw(); on.frame()
   }
@@ -1382,6 +1391,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
     tool(name, on) { if (name === 'loose') { tools.loose = on ? { turn: 0, tilt: 0, zoom: 1 } : null; aim() } else { tools[name] = on; inspect() } },
-    info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
+    paces: () => paces().map(v => Math.round(v)).reverse(), pace: what => Math.round(paceOf(what)), setPace(what, v) { wish[what] = v }, freeze(on) { frozen = on; dirty = true }, // freeze: nothing moves by itself, while the settings lie over it
+    info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, drawn: drawnAll, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
   }
 }
