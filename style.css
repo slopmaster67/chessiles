@@ -46,6 +46,9 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 .bubble::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -5px; width: 13px; height: 13px; margin-left: -6.5px; background: inherit; border-radius: 3px; transform: rotate(45deg) }
 .bubble { animation: grow .34s cubic-bezier(.3, 1.7, .5, 1); transform-origin: calc(50% + var(--tail, 0px)) 100% }
 @keyframes grow { from { scale: .4; opacity: 0 } }
+.bubble.gone { animation: burst .21s cubic-bezier(.4, 0, .9, .6) forwards } @keyframes burst { 38% { scale: 1.09; opacity: 1 } 100% { scale: .5; opacity: 0 } }
+/* for the partner only: solid at the top, almost gone at the bottom */
+.bubble.private { background: linear-gradient(var(--c) 8%, color-mix(in srgb, var(--c) 24%, transparent)); box-shadow: none; backdrop-filter: blur(5px); text-shadow: 0 0 5px var(--c), 0 0 3px var(--c) } .bubble.private::after { background: color-mix(in srgb, var(--c) 24%, transparent); clip-path: polygon(100% 13%, 100% 100%, 13% 100%) } .bubble.private .whisper { opacity: 1; font-style: normal }
 #bottom > section { animation: rise .42s cubic-bezier(.2, 1.3, .4, 1) }
 @keyframes rise { from { translate: 0 34px; opacity: 0 } }
 
@@ -96,6 +99,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #picker::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px) - 6.5px); bottom: -5px; width: 13px; height: 13px; background: var(--card); border-radius: 3px; transform: rotate(45deg) }
 #picker div { position: relative; cursor: pointer; touch-action: none; outline-offset: 3px } #picker .shade { height: 144px; border-radius: 13px; background: linear-gradient(transparent, #000), linear-gradient(90deg, #fff, transparent), var(--hue) } #picker .hue { height: 21px; border-radius: 13px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
 #picker i { position: absolute; width: 21px; height: 21px; margin: -10.5px; border-radius: 50%; border: 3px solid #fff; background: var(--pick); box-shadow: 0 1px 5px #1c202866; pointer-events: none } #picker .hue i { top: 50%; width: 26px; height: 26px; margin: -13px; background: var(--hue) }
+#picker .rain { height: 34px; padding: 0; border-radius: 13px; background: var(--rain); background-size: 300% 100%; animation: drift 8s linear infinite alternate } @keyframes drift { to { background-position: 100% 0 } }
 #picker p { text-align: center; font-size: 13px; font-weight: 600; color: var(--soft) }
 #versus { font-size: 13px; color: var(--soft) } #versus b { color: color-mix(in srgb, var(--c) 78%, var(--ink)) }
 #note { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: var(--card); font-size: 13px }
@@ -108,7 +112,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 /* a switch: a pawn on two squares, see main.js */
 .switch { display: inline-flex; align-items: center; gap: 8px; padding-right: 8px } .switch[aria-pressed=false] { color: var(--soft) } .hop { flex: none; overflow: visible; --p: #aeb4be }
 .switch[aria-pressed=true] .hop { --p: var(--c, #2f6ae8) } .hop .t1 { fill: color-mix(in srgb, var(--ink) 15%, var(--card)) } .hop .t2 { fill: color-mix(in srgb, var(--ink) 26%, var(--card)); transition: fill .34s .13s } .switch[aria-pressed=true] .t2 { fill: color-mix(in srgb, var(--p) 42%, var(--card)) }
-.hop stop { transition: stop-color .34s .08s } .hop .l { stop-color: color-mix(in srgb, var(--p) 62%, #fff) } .hop .m { stop-color: var(--p) } .hop .d { stop-color: color-mix(in srgb, var(--p) 66%, #0b1020) } .hop .gl { fill: #fff; opacity: .8 } .hop .rim { fill: none; stroke: #fff; stroke-opacity: .42; stroke-width: 1 } .hop .sh { fill: #0b1020; opacity: .21 }
+.hop .sh { fill: #0b1020; opacity: .21 } .hop image { transition: opacity .3s .08s } .hop .on, .switch[aria-pressed=true] .hop .off { opacity: 0 } .switch[aria-pressed=true] .hop .on { opacity: 1 }
 .hop .go { transition: translate .42s cubic-bezier(.45, 0, .3, 1) } .switch[aria-pressed=true] .go { translate: 23px } .hop .up { transform-origin: 16px 29px } .switch[aria-pressed=true] .up { animation: hop1 .5s } .switch[aria-pressed=false] .up { animation: hop0 .5s }
 @keyframes hop1 { 0% { transform: scale(1.1, .86) } 42% { transform: translateY(-10px) scale(.95, 1.06) } 80% { transform: scale(1.1, .88) } } @keyframes hop0 { 0% { transform: scale(1.1, .86) } 42% { transform: translateY(-10px) scale(.95, 1.06) } 80% { transform: scale(1.1, .88) } }
 #lobby .row { flex-wrap: wrap }
@@ -116,7 +120,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 .dots { display: flex; align-items: center; justify-content: center; gap: 5px; height: 21px } .dots b { margin-right: 3px } .dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: dot 1s infinite ease-in-out } .dots i:nth-of-type(2) { animation-delay: .146s } .dots i:nth-of-type(3) { animation-delay: .292s }
 @keyframes dot { 0%, 62%, 100% { translate: 0 0; opacity: .5 } 31% { translate: 0 -5px; opacity: 1 } }
 /* lobby: names stand over the pieces, the panel only holds choices */
-#names { position: absolute; inset: 0; overflow: hidden; pointer-events: none } #stage.show canvas { animation: arrive .55s ease-out } @keyframes arrive { from { opacity: 0 } }
+#names { position: absolute; inset: 0; overflow: hidden; pointer-events: none } 
 .who { position: absolute; left: 0; top: 0; display: grid; justify-items: center; font-weight: 700; font-size: 16px; line-height: 1.3; white-space: nowrap; animation: tagin .34s .26s cubic-bezier(.3, 1.7, .5, 1) backwards }
 .who input { pointer-events: auto; text-align: center; font-weight: 700; height: 34px; padding: 0 13px; border-radius: 13px; background: var(--hover); outline: 0; min-width: 0 } .who input:focus { box-shadow: inset 0 0 0 2px var(--ink) } .who input::placeholder { color: var(--soft); opacity: 1; font-weight: 500 }
 .who small { font-size: 13px; font-weight: 500; color: var(--soft) } .who.team { font-size: 16px } .who span { max-width: 34vw; overflow: hidden; text-overflow: ellipsis }
@@ -129,63 +133,88 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #chat.solo { width: auto } #chat.solo input, #chat.solo #invite { display: none }
 @media (max-width: 640px) { #modes { width: 100% } #modes button { flex: 1; padding: 0 5px; font-size: 13px } .who { font-size: 13px } .who span { max-width: 23vw } .who input { font-size: 13px; height: 34px; padding: 0 5px; max-width: 24vw } .who.team input { max-width: 44vw } #wait { flex: 1 0 100%; text-align: center; font-size: 13px } }
 /* corner: dark mode. Chaos: what is different this match */
-#dark, #house { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } .fading * { transition: none !important } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor }
+#dark, #hide { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } .fading * { transition: none !important } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor }
 /* Chaos on: a purple infinity mirror, drawn by chaos.js. The plain purple below is only for browsers that cannot */
 :root { --prism: oklch(.8 .15 25), oklch(.86 .14 75), oklch(.9 .15 120), oklch(.87 .13 175), oklch(.8 .12 230), oklch(.7 .17 285), oklch(.75 .17 335) }
-#wild[aria-pressed=true] { position: relative; isolation: isolate; color: #fff; background: linear-gradient(#5a2a9c, #2a1257); text-shadow: 0 0 5px #1a0838, 0 1px 3px #1a0838 } #wild:has(.glass)[aria-pressed=true] { background: none }
+#wild[aria-pressed=true] { position: relative; isolation: isolate; color: #fff; background: #0d0c12; box-shadow: inset 0 0 0 2px #7a4fd0 } #wild:has(.glass)[aria-pressed=true] { background: none; box-shadow: 0 0 8px rgb(160 96 255 / .26) }
 #wild .glass { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none } #wild[aria-pressed=false] .glass { display: none }
-#wild[aria-pressed=true] .t1 { fill: #2b1552 } #wild[aria-pressed=true] .t2 { fill: #b79bf0 }
+#wild[aria-pressed=true] .t1 { fill: #2b2a35 } #wild[aria-pressed=true] .t2 { fill: #6547a8 }
 #twist { font-size: 13px; color: var(--soft); text-align: center } #twist b { color: var(--ink) }
 #reveal { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 5px; text-align: center; padding: 21px; pointer-events: none; animation: reveal 2.6s both } #reveal b { font-size: clamp(34px, 8vw, 89px); line-height: 1; font-weight: 800; letter-spacing: -.03em } #reveal span { font-size: 21px; font-weight: 600 } #reveal b, #reveal span { paint-order: stroke; -webkit-text-stroke: 8px var(--card) }
 @keyframes reveal { 0% { scale: .5; opacity: 0 } 9% { scale: 1.06; opacity: 1 } 14% { scale: 1 } 86% { scale: 1; opacity: 1 } 100% { scale: .92; opacity: 0 } }
-/* a chaos match begins: one ring of split light opens behind the name, and the same light runs once through the letters */
-#reveal.prism { animation: hold 2.6s both } #reveal.prism b, #reveal.prism span { grid-area: auto; position: relative; -webkit-text-stroke: 0; filter: drop-shadow(0 0 5px var(--card)) drop-shadow(0 0 13px var(--card)) drop-shadow(0 0 21px var(--card)) }
-#reveal.prism b { padding: 0 .1em .1em; color: transparent; background: linear-gradient(105deg in oklch, var(--ink) 0 38%, var(--prism), var(--ink) 62% 100%) 100% 0 / 340% 100%; background-clip: text; -webkit-background-clip: text; animation: focus .55s cubic-bezier(.2, .7, .2, 1) both, through 1.5s .15s cubic-bezier(.45, 0, .2, 1) both }
-#reveal.prism span { animation: focus .55s .21s cubic-bezier(.2, .7, .2, 1) both }
-#reveal.prism::before { content: ''; position: absolute; left: 50%; top: 50%; width: 144vmax; height: 144vmax; margin: -72vmax; border-radius: 50%; background: radial-gradient(closest-side in oklch, #0000 80%, oklch(.7 .17 285 / .55) 85%, oklch(.8 .12 230 / .7) 88%, oklch(.9 .12 150 / .7) 91%, oklch(.88 .14 90 / .7) 94%, oklch(.74 .17 30 / .5) 97%, #0000); animation: ring 1.4s cubic-bezier(.15, .6, .3, 1) both }
-@keyframes focus { from { opacity: 0; filter: blur(13px); letter-spacing: .08em } } @keyframes through { from { background-position: 100% 0 } to { background-position: 0 0 } } @keyframes ring { from { scale: .02; opacity: 1 } 60% { opacity: .8 } to { scale: 1; opacity: 0 } } @keyframes hold { 0%, 86% { opacity: 1 } 100% { opacity: 0 } }
-@media (prefers-reduced-motion: reduce) { #reveal.prism::before { display: none } #reveal.prism b, #reveal.prism span { animation: none } }
+/* a match begins: the board goes out of focus, the names meet in the middle, and in chaos the rule follows with split light running once through its letters */
+#reveal.meet::before, #reveal.prism::before { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--page) 38%, transparent); -webkit-backdrop-filter: blur(13px); backdrop-filter: blur(13px); animation: veil var(--meet, 2.2s) both } #reveal.next::before { animation: veilin .34s both } #reveal.then::before { animation: veilout .42s 2.18s both }
+@keyframes veil { 0% { opacity: 0 } 14%, 82% { opacity: 1 } 100% { opacity: 0 } } @keyframes veilin { from { opacity: 0 } } @keyframes veilout { to { opacity: 0 } } @keyframes gone { to { opacity: 0; scale: .94 } }
+#reveal.meet div { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 13px 21px; max-width: 94vw } #reveal.meet i { font: 800 clamp(21px, 2.6vw, 34px)/1 'DM Sans', sans-serif; color: var(--ink); animation: focus .42s .3s cubic-bezier(.2, .7, .2, 1) both, gone .26s calc(var(--meet, 2.2s) - .28s) ease-in forwards }
+#reveal.meet b { --from: -34vw; background: var(--c); color: var(--on); -webkit-text-stroke: 0; font-size: clamp(26px, 4.6vw, 68px); letter-spacing: -.02em; text-transform: uppercase; padding: .24em .55em .28em; border-radius: .42em; max-width: 90vw; overflow-wrap: anywhere; box-shadow: var(--shadow); animation: meet .55s cubic-bezier(.2, 1.25, .35, 1) both, gone .26s calc(var(--meet, 2.2s) - .28s) ease-in forwards } #reveal.meet i ~ b { --from: 34vw } #reveal.meet.many b { font-size: clamp(21px, 3vw, 42px) }
+#reveal.meet small { display: block; font-size: max(13px, .3em); font-weight: 600; letter-spacing: 0; text-transform: none; opacity: .78; margin-top: .3em } @keyframes meet { from { translate: var(--from) 0; opacity: 0 } }
+/* two sides: both plates equally wide, so "vs" stays exactly in the middle. In a team the players come out from under its name */
+#reveal.two { --big: clamp(26px, 4.6vw, 68px) } #reveal.two > div { display: grid; grid-template-columns: 1fr auto 1fr; justify-items: stretch } #reveal.two > div:has(section) { align-items: start } #reveal.two:has(section) i { display: grid; place-items: center; height: calc(var(--big) * 1.52) } #reveal.two b { font-size: var(--big) } #reveal.two b { max-width: none; text-align: center; position: relative; z-index: 1; display: block } #reveal.two { --from: -34vw } #reveal.two section { min-width: 0 } #reveal.two i ~ section b { --from: 34vw }
+#reveal section > div { display: grid; grid-template-rows: 0fr; animation: unroll .5s .85s cubic-bezier(.3, .9, .3, 1) forwards, gone .26s calc(var(--meet) - .28s) ease-in forwards } #reveal section p { min-height: 0; overflow: hidden; display: grid; justify-items: center; gap: 21px; padding: 0 } #reveal section span { font: 700 clamp(21px, 2.6vw, 36px)/1.2 'DM Sans', sans-serif; -webkit-text-stroke: 0; color: var(--ink); animation: under .5s .9s cubic-bezier(.2, .9, .3, 1) both } #reveal section span:first-child { padding-top: 21px } #reveal section span + span { animation-delay: 1.02s }
+@keyframes unroll { to { grid-template-rows: 1fr } } @keyframes under { from { opacity: 0; translate: 0 -100% } }
+@media (max-width: 640px) { #reveal.two > div { gap: 8px } #reveal.two { --big: clamp(17px, 5.4vw, 26px) } }
+.who[data-rain]:not(.team)::before { background: oklch(.87 .13 175) }
+:root { --rain: linear-gradient(100deg in oklch, var(--prism)) } [data-rain]:is(b, .now, .bubble), [data-rain].chip i, .who[data-rain] > span, .who[data-rain] > input { background: var(--rain) !important } [data-rain].now i { background: var(--on) !important }
+#reveal.meet, #reveal.prism { animation: none } #reveal.prism b, #reveal.prism span { grid-area: auto; position: relative; -webkit-text-stroke: 0; }
+#reveal.prism b { padding: 0 .1em .1em; color: transparent; background: linear-gradient(105deg in oklch, var(--ink) 0 38%, var(--prism), var(--ink) 62% 100%) 100% 0 / 340% 100%; background-clip: text; -webkit-background-clip: text; animation: focus .55s cubic-bezier(.2, .7, .2, 1) both, through 1.5s .15s cubic-bezier(.45, 0, .2, 1) both, gone .34s 2.22s ease-in forwards }
+#reveal.prism span { animation: focus .55s .21s cubic-bezier(.2, .7, .2, 1) both, gone .34s 2.22s ease-in forwards }
+@keyframes focus { from { opacity: 0; filter: blur(13px); letter-spacing: .08em } } @keyframes through { from { background-position: 100% 0 } to { background-position: 0 0 } }
+@media (prefers-reduced-motion: reduce) { #reveal:is(.meet, .prism) * { animation: none } }
 /* the way out: always in the corner; in a running game it asks first */
-#exit { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; gap: 8px; padding: 13px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); white-space: nowrap; animation: grow .21s } #exit[hidden] { display: none }
-@media (max-width: 1050px) { #settings { position: relative; right: auto; bottom: auto } #exit { bottom: auto; top: calc(100% + 8px); right: 50%; translate: 50% } }
+#exit { position: fixed; z-index: 7; left: 21px; top: 72px; display: flex; gap: 8px; padding: 13px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); white-space: nowrap; animation: grow .21s } #exit[hidden] { display: none }
+@media (max-width: 1050px) { #settings { position: relative; right: auto; bottom: auto } #exit { left: 50%; translate: -50% } .playing #back { left: 13px; top: max(13px, env(safe-area-inset-top)); width: 34px; height: 34px; padding: 0; justify-content: center } .playing #back span { display: none } .playing #players { margin-left: 42px } }
 /* what you own: boards and capture effects */
 /* the boards: the one on show fills the screen, all of them wait below */
 #ladder small { font-size: 13px; color: var(--soft); font-weight: 600 } #mine[aria-expanded=true] { background: var(--press) }
 #tip.pic { padding: 8px 8px 13px; width: 249px; text-align: center } #tip img { display: block; border-radius: 10px; margin-bottom: 8px }
 
 #wardrobe { display: grid; gap: 13px; justify-items: center } #wardrobe h2 { font-size: 21px; line-height: 1 } #wardrobe p { margin-top: -8px; font-size: 13px; color: var(--soft) } #wardrobe > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px } #wardrobe .effects { gap: 8px }
-#wardrobe button { position: relative } #wardrobe .boards { max-width: 840px } #wardrobe .boards button { width: 76px; height: 63px; padding: 0; overflow: hidden; background: none; transition: box-shadow .21s, transform .25s cubic-bezier(.3, 1.8, .5, 1) } #wardrobe .boards button:hover { transform: translateY(-3px) } #wardrobe .boards img { display: block; width: 100%; height: 100%; object-fit: cover } #wardrobe .boards button { overflow: visible } #wardrobe .boards img { border-radius: 13px } #wardrobe .boards { gap: 8px }
-#wardrobe .boards button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px var(--ink); transform: translateY(-3px); z-index: 1 } #wardrobe .boards button[aria-pressed=true]::before { content: ''; position: absolute; z-index: 1; right: -8px; top: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--card) } #wardrobe .boards button[aria-pressed=true] i { position: absolute; z-index: 2; right: -1px; top: -2px; width: 6px; height: 10px; border: solid var(--card); border-width: 0 2.5px 2.5px 0; rotate: 42deg }
+#wardrobe button { position: relative } /* one row of flat squares; the one on show sits in the middle */
+#wardrobe .boards { --s: 68px; position: relative; flex-wrap: nowrap; justify-content: flex-start; gap: 13px; width: min(720px, 100vw - 52px); overflow-x: auto; scrollbar-width: none; padding: 8px 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 21%, #000 79%, transparent); mask-image: linear-gradient(90deg, transparent, #000 21%, #000 79%, transparent); cursor: grab } #wardrobe .boards:active { cursor: grabbing } #wardrobe .boards::-webkit-scrollbar { display: none }
+#wardrobe .boards button { flex: none; width: var(--s); height: var(--s); padding: 0; background: none; border-radius: 16px; transform: none; transition: box-shadow .21s } #wardrobe .boards img { display: block; width: 100%; height: 100%; border-radius: 15px; pointer-events: none } #wardrobe .boards button:hover { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--press) }
+#wardrobe .boards button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--ink) }
 #wardrobe .effects button { height: 34px; padding: 0 13px; font-size: 13px } #wardrobe .effects button[aria-pressed=true] { background: var(--ink); color: var(--card) }
-#wardrobe .locked img { opacity: .45 } #wardrobe .effects .locked { opacity: .5 } #wardrobe .boards .locked::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808896' stroke-width='3'%3E%3Crect x='5' y='11' width='14' height='9' rx='2'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E") center / 11px no-repeat }
+#wardrobe .locked img { opacity: .34 } #wardrobe .effects .locked { opacity: .5 } #wardrobe .boards .locked::after { content: ''; position: absolute; inset: 0; margin: auto; width: 21px; height: 21px; border-radius: 50%; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808896' stroke-width='3'%3E%3Crect x='5' y='11' width='14' height='9' rx='2'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E") center / 11px no-repeat }
 .suite #modes, .suite #lobby > .row, .suite #ladder, .suite #chat, .suite #names, .suite #log, .suite #bubbles { display: none }
 @media (min-width: 1051px) { #chat { width: min(610px, 100vw - 640px) } .suite #settings { bottom: auto; top: 21px } }
 #back { position: fixed; z-index: 7; left: 21px; top: 21px; display: flex; align-items: center; gap: 8px; padding: 0 21px 0 13px; background: var(--card); box-shadow: var(--shadow) } #back[hidden] { display: none }
-@media (max-width: 1050px) { .suite #settings { display: none } } @media (max-width: 640px) { #back { left: 13px; top: max(13px, env(safe-area-inset-top)); height: 34px; padding: 0 8px } body:not(.suite) #back span { display: none } #wardrobe .boards button { width: 55px; height: 46px } }
+@media (max-width: 1050px) { .suite #settings { display: none } } @media (max-width: 640px) { #back { left: 13px; top: max(13px, env(safe-area-inset-top)); height: 34px; padding: 0 8px } body:not(.suite) #back span { display: none } #wardrobe .boards { --s: 55px; gap: 8px } }
 /* from one screen to the next */
-.melts #lobby { animation: none } #lobby { view-transition-name: panel } #title { view-transition-name: title } #chat { view-transition-name: chat } #players { view-transition-name: players } #settings { view-transition-name: settings } #back { view-transition-name: back }
-::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .42s; animation-timing-function: cubic-bezier(.3, 0, .1, 1) }
-::view-transition-old(panel), ::view-transition-new(panel) { height: 100%; width: 100%; object-fit: none; overflow: clip } ::view-transition-old(panel) { animation-duration: .17s } ::view-transition-new(panel) { animation-delay: .1s; animation-duration: .32s }
-::view-transition-new(chat):only-child, ::view-transition-new(players):only-child, ::view-transition-new(back):only-child { animation-name: come } @keyframes come { from { opacity: 0; scale: .92 } }
 #exit, #picker, #promo, #end { transition: opacity .17s, display .17s allow-discrete } #exit[hidden], #picker[hidden], #promo[hidden], #end[hidden] { opacity: 0; pointer-events: none }
 body { transition: opacity .21s } body.leaving { opacity: 0 }
 /* night falls: one soft edge travels out from the moon */
 @property --reach { syntax: '<percentage>'; inherits: true; initial-value: 0% }
-.dusk, .dusk * { transition: none !important } .dusk #title, .dusk #lobby, .dusk #chat, .dusk #players, .dusk #settings, .dusk #back { view-transition-name: none }
+.dusk, .dusk * { transition: none !important }
 .dusk::view-transition-old(root) { animation: none } .dusk::view-transition-new(root) { mix-blend-mode: normal; animation: spread .89s cubic-bezier(.4, 0, .3, 1) both; mask: radial-gradient(circle 160vmax at var(--fx) var(--fy), #000 calc(var(--reach) - 34%), #0000 var(--reach)) }
 @keyframes spread { from { --reach: 0% } to { --reach: 134% } }
 /* the menu: the name of the game, your squad, how to play, Play */
 #title { font-size: 34px; line-height: 1.1; margin-top: 13px } #title[hidden] { display: none } #title.wide { font-size: 55px }
 @media (min-width: 900px) and (min-height: 700px) { #title { font-size: 55px; margin-top: 21px } }
-#you { position: absolute; left: 0; top: 0; z-index: 1; display: flex; gap: 5px; pointer-events: auto; animation: tagin .34s .34s cubic-bezier(.3, 1.7, .5, 1) backwards } #you[hidden] { display: none } #you button { height: 34px; padding: 0 13px; font-size: 13px; background: var(--card); box-shadow: var(--shadow) } #you button:hover { background: var(--hover) }
+#you { position: absolute; left: 0; top: 0; pointer-events: auto; animation: tagin .34s .34s cubic-bezier(.3, 1.7, .5, 1) backwards } #you[hidden], .playing #you, .playing #looks { display: none } #you { transition: opacity .17s } .moving #you { opacity: 0; pointer-events: none } #looks button { height: 34px; padding: 0 13px; font-size: 13px; background: var(--card); box-shadow: var(--shadow) } #looks button:hover { background: var(--hover) }
 .who { pointer-events: none } .who:has(.x:not([hidden])) { grid-auto-flow: column; align-items: center; gap: 5px } .x { pointer-events: auto; position: relative; min-width: 26px; height: 26px; padding: 0; border-radius: 13px; font-size: 13px; color: var(--soft) } .x:not(:empty) { padding: 0 13px; background: #c01d24; color: #fff } .x:empty::before, .x:empty::after { content: ''; position: absolute; left: 8px; top: 12px; width: 10px; height: 2px; border-radius: 1px; background: currentColor; rotate: 45deg } .x:empty::after { rotate: -45deg }
 #rules[hidden] { display: none } #go { width: 100% } #go button { height: 55px; font-size: 16px; border-radius: 16px } #copy { flex: 1 } #start { flex: 1.618; font-size: 21px !important } #start small { margin-left: 8px; font-size: 13px; font-weight: 500; opacity: .62 } #go #wait { padding: 13px }
 #modes button:disabled { opacity: .38 } #modes button:disabled[aria-pressed=true] { opacity: 1 }
 #picker::after { display: none } #picker { transform-origin: 0 50% }
-@media (max-width: 640px) { #modes { flex-wrap: wrap } #modes button { flex: 1 0 30% } #rules button { flex: 1 } #you button { padding: 0 8px } }
+@media (max-width: 640px) { #modes { flex-wrap: wrap } #modes button { flex: 1 0 30% } #rules button { flex: 1 } }
 #chat[hidden] { display: none }
 ::view-transition { pointer-events: none } /* clicks go through while one screen melts into the next */
 /* the middle row reaches both edges, like the rows above and below it */
 #rules { width: 100% } #rules button { flex: 1 1 auto; justify-content: center }
 /* while a prize is handed out there is only the board */
-.treat #top, .treat #bottom, .treat #log, .treat #names, .treat #bubbles, .treat #settings, .treat #house { visibility: hidden } .treat #reveal b { filter: drop-shadow(0 0 13px var(--card)) }
+.treat #looks, .treat #top, .treat #bottom, .treat #log, .treat #names, .treat #bubbles, .treat #settings, .treat #back { visibility: hidden } .treat #reveal b { filter: drop-shadow(0 0 13px var(--card)) }
+/* between screens the panels step aside at once and come back when the camera arrives */
+#lobby { animation: none } #looks, #lobby, #end, #chat, #title, #players, #names, #back { transition: opacity .32s .1s, translate .42s .1s cubic-bezier(.2, .7, .2, 1) }
+@starting-style { #lobby, #end, #chat, #title, #players, #back { opacity: 0; translate: 0 13px } #title, #players, #back { translate: 0 -13px } }
+.moving #looks, .moving #lobby, .moving #end, .moving #chat, .moving #title, .moving #players, .moving #names, .moving #back { opacity: 0; translate: 0 13px; transition: opacity .17s, translate .21s cubic-bezier(.5, 0, .9, .5); pointer-events: none } .moving #title, .moving #players, .moving #back { translate: 0 -13px } .moving #names { translate: none } .moving #board { pointer-events: none }
+#modes button { transition: background .21s, color .21s }
+/* only the picture: H, the button, or nobody at the menu */
+#top, #bottom, #log, #names, #bubbles, #back { visibility: visible } .bare :is(#looks, #top, #bottom, #log, #names, #bubbles, #back, #picker, #reveal, #tip) { opacity: 0; visibility: hidden; transition: opacity .55s, visibility 0s .55s } .bare { cursor: none } .bare #board { cursor: none !important }
+@media (prefers-reduced-motion: reduce) { #lobby, #end, #chat, #title, #players, #names, #back, .moving * { transition: none !important } }
+/* how you look: opposite the settings, or above the panel on a small screen */
+#looks { display: flex; gap: 5px; pointer-events: auto } #looks[hidden], .suite #looks { display: none } @media (min-width: 1051px) { #looks { position: fixed; left: 21px; bottom: 21px } } @media (max-width: 1050px) { #looks { justify-content: center; margin-bottom: 8px } }
+/* in the menu a name is a bubble in that player's colour, like the ones they talk with */
+.who:not(.team) { padding-bottom: 8px } .who:not(.team) > :is(input, span) { position: relative; height: 34px; line-height: 34px; padding: 0 13px; border-radius: 16px; background: var(--c); color: var(--on); box-shadow: 0 5px 21px #1c202833 } .who:not(.team) > input::placeholder { color: inherit; opacity: .72 } .who:not(.team) > input:focus { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--c) }
+.who:not(.team)::before { content: ''; position: absolute; left: calc(50% - 6.5px); bottom: 4px; width: 13px; height: 13px; border-radius: 3px; background: var(--c); transform: rotate(45deg) } .who small { order: -1 }
+/* days in a row, above your name */
+#streak { display: flex; align-items: end; gap: 3px; white-space: nowrap } #streak[hidden] { display: none } #streak canvas { width: 35px; height: 43px } #streak b { font-size: 13px; line-height: 1; padding-bottom: 8px; color: var(--soft) } #streak.lit b { color: #d24f08 } .dark #streak.lit b { color: #ff9a45 }
+#bottom > #looks { background: none; box-shadow: none; padding: 0 }

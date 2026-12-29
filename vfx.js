@@ -51,7 +51,7 @@ export function flare(x, z, tall = 1) {
 // ---------- where a piece is taken ----------
 export const LASTS = { hole: 2, fire: 1.5, ice: 1.4, blast: 1.2, bolt: 0.8, beam: 0.7 }
 const KITS = { // attach(piece, push x, push z): the effect takes the piece apart itself
-  hole: (x, z, big) => vortex(x, z, big * 0.81, LASTS.hole), beam: (x, z, big) => beam(x, z, big * 0.72, Math.random() * Math.PI * 2),
+  hole: (x, z, big) => vortex(x, z, big * 0.81, LASTS.hole), beam: (x, z, big, by) => beam(x, z, big * 0.72, Math.random() * Math.PI * 2, by),
   bolt: (x, z, big) => thunder(x, z, big, LASTS.bolt, Math.floor(Math.random() * 2147483647)), fire: (x, z, big) => fire(x, z, big, LASTS.fire, Math.random() * 127) }
 export const isKit = kind => Object.hasOwn(KITS, kind)
 const flatShape = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), tallShape = new T.PlaneGeometry(1, 1).translate(0, 0.5, 0)
@@ -84,8 +84,8 @@ const COLUMN = `varying vec2 p; uniform float life, seed;
     gl_FragColor = vec4(c, k);
     #include <colorspace_fragment>
   }`
-export function strike(kind, x, z, big = 1) { // { group, tick(seconds since it began) -> still going }
-  if (isKit(kind)) return KITS[kind](x, z, big)
+export function strike(kind, x, z, big = 1, by) { // { group, tick(seconds since it began) -> still going }
+  if (isKit(kind)) return KITS[kind](x, z, big, by)
   const u = { t: { value: 0 }, life: { value: 0 }, seed: { value: Math.random() * 50 }, kind: { value: SPOTS.indexOf(kind) }, size: { value: new T.Vector2(...{ hole: [0.01, 0.01], fire: [1.9, 2.9], ice: [2, 1.8], blast: [3.4, 3.4], bolt: [2.2, 7] }[kind]).multiplyScalar(big) }, low: { value: new T.Color(HUES[kind][0]) }, mid: { value: new T.Color(HUES[kind][1]) }, hot: { value: new T.Color(HUES[kind][2]) } }, group = new T.Group()
   const ground = new T.Mesh(flatShape, glowing(LIE, GROUND, u)); ground.scale.setScalar({ hole: 4.2, fire: 2.8, ice: 3.4, blast: 4.6, bolt: 3 }[kind] * big); ground.position.y = 0.012; ground.renderOrder = 3; group.add(ground)
   if (kind !== 'hole') { const column = new T.Mesh(tallShape, glowing(STAND, COLUMN, u)); column.frustumCulled = false; column.renderOrder = 7; column.position.y = 0.02; group.add(column) }

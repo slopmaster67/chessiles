@@ -1,7 +1,7 @@
 // The computer player, for every board and every chaos twist. Looks ahead by our own rules, in a worker, so the picture never waits for it.
 // With several enemies it uses best-reply search (Schadd & Winands, 2011): after each of its moves only the strongest answer of all enemies counts.
-import { fromBook } from './book.js'
-import { boardFor, allMoves, play, inCheck, stepsOf, offered, MODES } from './rules.js'
+import { fromBook, opening } from './book.js'
+import { boardFor, allMoves, play, inCheck, stepsOf, offered, stamp, MODES } from './rules.js'
 
 const KIND = 'pnbrqk', VAL = [0, 160, 310, 330, 500, 920, 900], MATE = 1e6, PART = 2 ** 24 // pawns walk five ways here, so they are worth more than in plain chess
 // how much each style likes: closing in on the king, guarding its own, swapping pieces off, pushing pawns, wandering
@@ -15,11 +15,18 @@ export const STYLES = {
 }
 // climb levels: rating, moves looked ahead, how blurry it sees, the worst slip it can make (both in hundredths of a pawn), how often it overlooks something, and its thinking time if limited. Set by counting mistakes per game against what people of that rating make.
 export const LEVELS = [[500, 1, 130, 260, 0.3], [750, 2, 120, 180, 0.24], [1000, 2, 85, 140, 0.19], [1250, 2, 60, 120, 0.14], [1500, 3, 45, 95, 0.1], [1800, 4, 20, 60, 0.05], [2100, 5, 0, 0, 0.02, 300], [2450, 14, 0, 0, 0, 1200]]
+// ordinary chess, measured on 4,400 moves of real people (Lichess, June 2025): rating, how often they forget something, how far their judgement wanders (hundredths of a pawn)
+export const PEOPLE = [[500, 0.24, 62], [800, 0.21, 58], [1000, 0.17, 52], [1200, 0.11, 42], [1500, 0.08, 34], [1800, 0.055, 24], [2100, 0.025, 9], [2450, 0, 0]]
+const between = (elo, k) => { const i = Math.min(PEOPLE.length - 2, Math.max(0, PEOPLE.findLastIndex(l => l[0] <= elo))), a = PEOPLE[i], b = PEOPLE[i + 1]; return a[k] + (b[k] - a[k]) * Math.min(1, Math.max(0, (elo - a[0]) / (b[0] - a[0]))) }
 export function strength(elo, rnd = Math.random) { // between two levels it plays like either, the nearer one more often
   const i = Math.max(0, LEVELS.findLastIndex(l => l[0] <= elo)), a = LEVELS[i], b = LEVELS[i + 1], l = b && rnd() < (elo - a[0]) / (b[0] - a[0]) ? b : a
-  return { depth: l[1], blur: l[2], slip: l[3], miss: l[4], ms: l[5] }
+  return { depth: l[1], blur: l[2], slip: l[3], miss: l[4], ms: elo > 5000 ? 2600 : l[5], know: Math.min(0.98, Math.max(0.5, 0.62 + elo / 5200)), see: Math.min(1, Math.max(0.08, (elo - 250) / 1850)), forget: between(elo, 1), wander: between(elo, 2), drop: elo < 900 ? 560 : 380 } // know: how often it remembers the next move of an opening. see: how often it sees what follows a move, further than what stands there to be taken
 }
-export const PARTY = { depth: 8, blur: 8, slip: 20, ms: 600 } // the one that fills empty seats
+// Where pieces like to stand in ordinary chess, from their own side, back row last (Michniewski's well known tables)
+const SPOT = [null, `0 0 0 0 0 0 0 0 50 50 50 50 50 50 50 50 10 10 20 30 30 20 10 10 5 5 10 25 25 10 5 5 0 0 0 20 20 0 0 0 5 -5 -10 0 0 -10 -5 5 5 10 10 -20 -20 10 10 5 0 0 0 0 0 0 0 0`, `-50 -40 -30 -30 -30 -30 -40 -50 -40 -20 0 0 0 0 -20 -40 -30 0 10 15 15 10 0 -30 -30 5 15 20 20 15 5 -30 -30 0 15 20 20 15 0 -30 -30 5 10 15 15 10 5 -30 -40 -20 0 5 5 0 -20 -40 -50 -40 -30 -30 -30 -30 -40 -50`,
+  `-20 -10 -10 -10 -10 -10 -10 -20 -10 0 0 0 0 0 0 -10 -10 0 5 10 10 5 0 -10 -10 5 5 10 10 5 5 -10 -10 0 10 10 10 10 0 -10 -10 10 10 10 10 10 10 -10 -10 5 0 0 0 0 5 -10 -20 -10 -10 -10 -10 -10 -10 -20`, `0 0 0 0 0 0 0 0 5 10 10 10 10 10 10 5 -5 0 0 0 0 0 0 -5 -5 0 0 0 0 0 0 -5 -5 0 0 0 0 0 0 -5 -5 0 0 0 0 0 0 -5 -5 0 0 0 0 0 0 -5 0 0 0 5 5 0 0 0`,
+  `-20 -10 -10 -5 -5 -10 -10 -20 -10 0 0 0 0 0 0 -10 -10 0 5 5 5 5 0 -10 -5 0 5 5 5 5 0 -5 0 0 5 5 5 5 0 -5 -10 5 5 5 5 5 0 -10 -10 0 5 0 0 0 0 -10 -20 -10 -10 -5 -5 -10 -10 -20`, `-30 -40 -40 -50 -50 -40 -40 -30 -30 -40 -40 -50 -50 -40 -40 -30 -30 -40 -40 -50 -50 -40 -40 -30 -30 -40 -40 -50 -50 -40 -40 -30 -20 -30 -30 -40 -40 -30 -30 -20 -10 -20 -20 -20 -20 -20 -20 -10 20 20 0 0 0 0 20 20 20 30 10 0 0 10 30 20`].map(t => t && t.split(' ').map(Number))
+export const PARTY = { depth: 8, blur: 8, slip: 20, ms: 600, know: 0.95 } // the one that fills empty seats
 
 const FAIR = { hunt: 0.6, guard: 0.4, swap: 0, push: 0, stray: 0 } // the judge has no taste
 const before = [] // each seat's own last move
@@ -35,11 +42,13 @@ function mapOf(mode) { // distances, centre and rows of a board, worked out once
 
 export function think(g, how, rnd = Math.random) { // how.judge: { from, to, promo } = do not choose, say how good that move is
   const { B, C, n, near, beyond, mid, rank, last } = mapOf(g.mode), T = MODES[g.mode].teams, me = g.turn, style = how.judge ? FAIR : STYLES[how.style] || STYLES.Balanced, began = performance.now()
-  let end = began + (how.ms || 1500)
-  const plain = !!MODES[g.mode].plain, steps = stepsOf(g.mode), PAWN = plain ? 100 : VAL[1]
+  let end = began + (how.ms || 1500); const human = !!MODES[g.mode].plain && how.see !== undefined && !how.judge, deepest = human ? Math.max(3, how.depth) : how.depth
+  if (!how.judge && rnd() < (how.know || 0)) { const m = opening(g, how.style || 'Balanced', rnd); if (m) return { from: m.from, to: m.to, promo: undefined } }
+  const plain = !!MODES[g.mode].plain, homely = plain && !how.judge, steps = stepsOf(g.mode), PAWN = plain ? 100 : VAL[1]
   const K = new Int8Array(n), O = new Int8Array(n).fill(-1), sides = g.alive.length, live = g.alive.map((a, s) => a ? s : -1).filter(s => s >= 0), foes = live.filter(s => T[s] !== T[me]), duel = new Set(foes.map(s => T[s])).size === 1, jump = g.twist === 'jump', hooves = g.twist === 'hooves', eat = g.twist === 'eat', crown = g.twist === 'crown'
   const fresh = g.at.map(p => p?.k === 'p' && !p.m), weigh = foes.length < 2 ? 1 : duel ? 0.8 : foes.length === 2 ? 0.55 : 0.4
   const load = at => at.forEach((p, i) => { K[i] = p ? KIND.indexOf(p.k) + 1 : 0; O[i] = p ? p.s : -1 })
+  const front = [new Int8Array(8), new Int8Array(8)] // the last pawn of each side on every file
   const sum = new Float64Array(sides), big = new Float64Array(sides), king = new Int16Array(sides)
   function value() { // good for me, bad for the others
     sum.fill(0); big.fill(0); king.fill(-1); for (let i = 0; i < n; i++) if (K[i] === 6) king[O[i]] = i
@@ -48,13 +57,18 @@ export function think(g, how, rnd = Math.random) { // how.judge: { from, to, pro
       const t = K[i], s = O[i]; if (!t || !g.alive[s]) continue
       if (t === 6) { sum[s] += VAL[6]; continue }
       sum[s] += t === 1 ? PAWN : VAL[t]; const r = rank[s][i]
-      if (t === 1) { sum[s] += r * r * 2.6 + mid[i] * 5; if (s === me) push += r } else {
-        big[s] += VAL[t]; all += VAL[t]; sum[s] += mid[i] * (t === 2 ? 13 : t === 3 ? 8 : 3); if (t < 4 && r < 1) sum[s] -= 13
+      if (homely) sum[s] += SPOT[t][(7 - r) * 8 + (i & 7)]
+      if (t === 1) { sum[s] += homely ? r * r * 0.8 : r * r * 2.6 + mid[i] * 5; if (s === me) push += r } else {
+        big[s] += VAL[t]; all += VAL[t]; if (!homely) { sum[s] += mid[i] * (t === 2 ? 13 : t === 3 ? 8 : 3); if (t < 4 && r < 1) sum[s] -= 13 }
         if (s === me) { let h = 0; for (const f of foes) if (king[f] >= 0) h = Math.max(h, near[i * n + king[f]]); hunt += h }
       }
       if (s === me && king[me] >= 0) guard += near[i * n + king[me]]
     }
-    for (const s of live) { const k = king[s]; if (k < 0) continue; let other = 0; for (const f of live) if (T[f] !== T[s]) other = Math.max(other, big[f]); sum[s] += other > 1100 ? -rank[s][k] * 21 - mid[k] * 8 : mid[k] * 8 }
+    for (const s of live) { const k = king[s]; if (k < 0) continue; let other = 0; for (const f of live) if (T[f] !== T[s]) other = Math.max(other, big[f]); sum[s] += other > 1100 ? homely ? SPOT[6][(7 - rank[s][k]) * 8 + (k & 7)] : -rank[s][k] * 21 - mid[k] * 8 : mid[k] * 8 }
+    if (homely) { // a pawn nobody can stop any more is worth more with every step, most of all when few pieces are left
+      front[0].fill(9); front[1].fill(9); for (let i = 0; i < n; i++) if (K[i] === 1) { const s = O[i], r = rank[s][i], f = i & 7; if (r < front[s][f]) front[s][f] = r }
+      for (let i = 0; i < n; i++) if (K[i] === 1) { const s = O[i], r = rank[s][i], f = i & 7, e = front[1 - s]; let open = true; for (let x = Math.max(0, f - 1); x <= Math.min(7, f + 1); x++) if (e[x] < 9 && e[x] < 7 - r) open = false; if (open) sum[s] += r * r * (all < 2600 ? 3.4 : 1.4) }
+    }
     let v = 0; for (const s of live) v += T[s] === T[me] ? sum[s] * (s === me ? 1 : 0.9) : -sum[s] * weigh
     if (foes.length === 1 && big[foes[0]] < 1100 && sum[me] > sum[foes[0]] + 300 && king[foes[0]] >= 0 && king[me] >= 0) v += near[king[me] * n + king[foes[0]]] * 8 - mid[king[foes[0]]] * 21 // ahead: go and finish it
     return v + style.hunt * hunt * 3 + style.guard * guard * 1.6 + style.push * push * 4 - style.swap * all * 0.03
@@ -112,11 +126,21 @@ export function think(g, how, rnd = Math.random) { // how.judge: { from, to, pro
     }
     return best
   }
+  const threats = new Set(); let alarm = false // alarm: the piece that just moved attacks something of ours. Everybody sees that
+  if (homely && (human || g.n < 24)) for (const m of allMoves({ ...g, turn: 1 - g.turn })) { threats.add(m.to); if (m.from === g.last?.to && g.at[m.to] && g.at[m.to].k !== 'p') alarm = true }
+  const threatened = i => threats.has(i)
   const root = allMoves(g).map(m => { // legal moves only; one that ends the game or beats a player is found at once
     const at = g.at.slice(), p = at[m.from], over = m.ep ?? m.to, took = at[over]; at[m.from] = null; at[over] = null
     let k = p.k; if (took && k !== 'k') { if (crown) k = 'q'; else if (eat && took.k !== 'k') k = took.k }
     at[m.to] = { ...p, k: m.promo || (k === 'p' && last[p.s][m.to] ? 'q' : k) }; if (m.rook) { at[m.rook[1]] = at[m.rook[0]]; at[m.rook[0]] = null }
     let bonus = 0; const p0 = !how.judge && before[me]; if (p0 && p0.from === m.to && p0.to === m.from) bonus = -30 // no walking back and forth
+    if (!how.judge && m.rook) bonus += human ? 55 : 34 // a king in safety and a rook in play
+    if (homely && g.n < 24 && !took) { // what everyone learns first: bring the pieces out, one after the other, and keep the king able to castle
+      const r = rank[me][m.to], file = m.from & 7, hit = p.k !== 'k' && p.k !== 'p' && threatened(m.from)
+      if (p.k === 'k' && !m.rook) bonus -= 55; if (p.k === 'r' && !p.m) bonus -= 24; if (p.k === 'q' && g.n < 14 && !hit) bonus -= 24
+      if (p.k === 'p' && (file < 1 || file > 6)) bonus -= 22; if (p.k === 'p' && file === 5 && g.n < 12) bonus -= 14
+      if ('nb'.includes(p.k) && !hit) { if (p.m) bonus -= 24; if (r < 1) bonus -= 30; if (p.k === 'n' && ((m.to & 7) < 1 || (m.to & 7) > 6)) bonus -= 14 }
+    }
     if (foes.some(f => inCheck({ ...g, at }, f))) { const next = play(g, m); bonus = next.over ? (next.over.team === T[me] ? MATE : 0) : next.events.some(e => e.why === 'mate' && T[e.seat] !== T[me]) ? 900 : how.judge ? 0 : bonus + 12 + 14 * style.hunt } // likes to give check
     return { m, at, bonus, v: 0 }
   })
@@ -146,13 +170,32 @@ export function think(g, how, rnd = Math.random) { // how.judge: { from, to, pro
     }
     return a === b ? a || null : a?.[0] === '?' && b?.[0] === '?' ? '?' : a?.[0] === '!' && b?.[0] === '!' ? '!' : null // both last looks have to agree
   }
-  const slack = how.blur * 3 + (how.slip || 0)
-  for (let depth = 1; depth <= how.depth; depth++) {
+  const slack = human ? 420 : how.blur * 3 + (how.slip || 0), been = human ? g.past || [] : []
+  for (let depth = 1; depth <= deepest; depth++) {
     let best = -Infinity; const now = []
     for (const r of root) { load(r.at); fresh[r.m.to] = false; const was = fresh[r.m.from]; fresh[r.m.from] = false; const v = r.bonus >= MATE ? MATE : r.bonus - search(false, depth - 1, -MATE * 2, -(best - slack - r.bonus - 1), 1); fresh[r.m.from] = was; if (late) break; now.push(v); if (v > best) best = v }
     if (late && depth > 1) { if (now.length) { now.forEach((v, i) => { root[i].deep = v }); const top = root.slice(0, now.length).sort((a, b) => b.deep - a.deep)[0]; if (top.deep >= root[0].v - 60) root.forEach(r => { if (r === top) r.v = Math.max(r.v, root[0].v) + 1 }) } break }
-    root.forEach((r, i) => { r.v = now[i] ?? r.v }); root.sort((a, b) => b.v - a.v)
+    root.forEach((r, i) => { r.v = now[i] ?? r.v; if (depth === 1) r.plain = r.v }); root.sort((a, b) => b.v - a.v)
     if (best >= MATE - 20 || performance.now() > end - (how.ms || 0) * 0.55) break
+  }
+  if (human) { // what stands there to be taken is plain to see, for both sides. What comes after that is seen now and then, more often by better players: that is where the mistakes come from
+    const top = root[0].v, calm = root.reduce((a, b) => a.plain > b.plain ? a : b).plain, sd = how.wander ?? 0
+    for (const r of root) {
+      const past = been.filter(x => x === stamp({ at: r.at, turn: 1 - me })).length, deeper = Math.max(-900, Math.min(900, r.v - r.plain))
+      r.seems = r.v >= MATE - 20 && (r.bonus >= MATE || rnd() < 0.35 + how.see * 0.65) ? r.v : Math.min(r.plain, 5000) + deeper * (rnd() < how.see ? 1 : rnd() * 0.3) + sd * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2832 * rnd()) + rnd() * 3
+      if (past) r.seems = top < -200 ? past > 1 ? 0 : r.seems * 0.4 : r.seems - (top > 80 ? 90 : 12) // the same position again: a way out when losing, a waste when winning
+      else if (top < -250 && r.bonus > 0 && r.v > top - 120) r.seems += 45 // losing: keep giving check
+    }
+    let field = root; if (rnd() < (how.forget || 0) && top < MATE - 20) { // and sometimes it forgets, the way people do. At every rating a third of real mistakes leave a threat unseen that was there already, a quarter put a piece where it can be taken, the rest miss something a few moves deep or a gift
+      const odds = v => 1 / (1 + Math.exp(-0.0037 * v)), now = root.find(r => r.plain === calm).m, gift = g.at[now.ep ?? now.to] && now.to !== g.last?.to, back = g.at[now.to] && now.to === g.last?.to
+      const thrown = r => 'rq'.includes(g.at[r.m.from].k) && threatened(r.m.to) && !g.at[r.m.to] // nobody forgets so badly that a rook or a queen is put where it can simply be taken
+      const costs = root.filter(r => !thrown(r) && calm - r.plain < how.drop && odds(calm) - odds(r.plain) > 0.07), quiet = r => !g.at[r.m.ep ?? r.m.to] || VAL[KIND.indexOf(g.at[r.m.from].k) + 1] < 400
+      const deep = root.filter(r => !thrown(r) && odds(calm) - odds(r.plain) < 0.05 && odds(top) - odds(r.v) > 0.07 && top - r.v < 950)
+      const kinds = alarm || back ? [[1, deep]] : gift ? [[0.3, costs.filter(quiet)], [0.7, deep]] : [[0.33, costs.filter(r => !threatened(r.m.to) && !threatened(r.m.from) && quiet(r))], [0.25, costs.filter(r => threatened(r.m.to) && quiet(r))], [0.42, deep]]
+      let k = rnd() * kinds.reduce((n, x) => n + (x[1].length ? x[0] : 0), 0); for (const [w, l] of kinds) if (l.length && (k -= w) <= 0) { field = l; break }
+      if (field !== root) for (const r of field) { load(r.at); r.seems = value() + r.bonus + rnd() * 50 } // the one that looks best at first glance
+    }
+    const m = field.reduce((a, b) => b.seems > a.seems ? b : a).m; before[me] = { from: m.from, to: m.to }; return { from: m.from, to: m.to, promo: m.promo }
   }
   if (rnd() < (how.miss || 0) && root[0].v < MATE - 20) { // overlooks something, like people do: a sensible looking move that loses a little or a piece, never the queen, never a silly capture
     const v = root[0].v, slips = root.filter(r => r.v <= v - 80 && r.v >= v - 360 && !g.at[r.m.ep ?? r.m.to] && g.at[r.m.from].k !== 'k')

@@ -1,9 +1,13 @@
 import * as T from './lib/three.module.min.js'
+import { RAINBOW } from './colors.js'
 
 // One shared geometry per layer. All positions are in board squares.
 const disk = new T.PlaneGeometry(4.6,4.6).rotateX(-Math.PI/2)
 const sprite = new T.PlaneGeometry(2,2)
 const common = 'uniform float age,phase,fade; varying vec2 v;\n'
+// The beam was painted in crimson. This turns its red into the colour of whoever strikes: only the hue, always at full strength; whites stay white
+const DYE='uniform vec3 tint;uniform float many;vec3 dyed(vec3 c,float at){vec3 t=many>.5?.55+.5*cos(6.28318*(at+vec3(0.,.67,.33))):tint;float w=min(c.g,c.b);return vec3(w)+max(c.r-w,0.)*t;}\n'
+function vivid(hex){const c=new T.Color(hex||'#ff0000'),h=c.getHSL({},T.SRGBColorSpace);return h.s<.14?new T.Color(1,.02,.06):new T.Color().setHSL(h.h,1,.5+.1*Math.max(0,Math.cos((h.h-.66)*6.283)),T.SRGBColorSpace)}
 const brush=`
 float rnd(vec2 p){vec3 h=fract(p.xyx*vec3(.1031,.11369,.13787));h+=dot(h,h.yzx+19.19);return fract((h.x+h.y)*h.z);}
 float grain(vec2 p){
@@ -17,7 +21,7 @@ function layer(group, geometry, count, order, uniforms, vertex, fragment) {
     uniforms, transparent:true, depthWrite:false, toneMapped:false,
     side:T.DoubleSide, forceSinglePass:true, blending:T.CustomBlending,
     blendSrc:T.OneFactor, blendDst:T.OneMinusSrcAlphaFactor,
-    vertexShader:common+vertex, fragmentShader:common+brush+fragment
+    vertexShader:common+vertex, fragmentShader:common+DYE+brush+fragment.replace(/gl_FragColor=([^;]+);/g,'gl_FragColor=$1;gl_FragColor.rgb=dyed(gl_FragColor.rgb,v.y*.3+age*.35+phase);')
   })
   const mesh = count ? new T.InstancedMesh(geometry,mat,count) : new T.Mesh(geometry,mat)
   mesh.frustumCulled=false
@@ -36,9 +40,9 @@ vec3 overlay(vec3 base,vec3 paint){
 }
 `
 export const BEAM_TIME=.7
-export function beam(x=0,z=0,big=1,seed=1.23){
+export function beam(x=0,z=0,big=1,seed=1.23,by=''){
  const group=new T.Group()
- const u={age:{value:0},phase:{value:seed},fade:{value:1},power:{value:0},spin:{value:0},widthK:{value:1}}
+ const u={age:{value:0},phase:{value:seed},fade:{value:1},power:{value:0},spin:{value:0},widthK:{value:1},tint:{value:vivid(by)},many:{value:by===RAINBOW?1:0}}
  group.position.set(x,.019,z);group.scale.setScalar(big)
  const add=(name,shape,count,order,vs,fs)=>{
    layer(group,shape,count,order,u,'uniform float power,spin,widthK;\n'+vs,'uniform float power,spin,widthK;\n'+extra+fs)
@@ -230,7 +234,7 @@ export function beam(x=0,z=0,big=1,seed=1.23){
  void main(){gl_FragColor=vec4(1.,.957,.868,1.);
  }`)
 
- const bloom=makeBloom(group)
+ const bloom=makeBloom(group,u)
  const sat=n=>Math.min(1,Math.max(0,n))
  const ramp=n=>sat(n)**2*(3-2*sat(n))
  return {group,kind:'beam',tick(seconds){
@@ -251,7 +255,7 @@ export function beam(x=0,z=0,big=1,seed=1.23){
 
 // Selective screen-space bloom. Re-render just the luminous effect to a
 // transparent target, then apply a soft threshold and downsample at four scales.
-function makeBloom(group){
+function makeBloom(group,u){
  const cam=new T.OrthographicCamera(-1,1,1,-1,.1,10)
  cam.position.z=1
  const emission=new T.Scene(), quadScene=new T.Scene()
@@ -266,7 +270,7 @@ function makeBloom(group){
  varying vec2 uv0;uniform sampler2D src;uniform vec2 pixel;uniform float first;
  vec3 tap(vec2 o){
   vec3 c=texture2D(src,uv0+o*pixel).rgb;
-  float brightness=c.r*.46+c.g*.45+c.b*.09;
+  float brightness=max(c.r,max(c.g,c.b))*.6+min(c.r,min(c.g,c.b))*.4;
   return c*mix(1.,smoothstep(.39,.83,brightness),first);
  }
  void main(){
@@ -276,13 +280,13 @@ function makeBloom(group){
   gl_FragColor=vec4(c,1.);
  }`})
  quadScene.add(new T.Mesh(sprite,filter))
- const uniforms=Object.fromEntries(targets.slice(1).map((rt,i)=>['tex'+i,{value:rt.texture}]))
+ const uniforms={tint:u.tint,many:u.many,...Object.fromEntries(targets.slice(1).map((rt,i)=>['tex'+i,{value:rt.texture}]))}
  const final=new T.ShaderMaterial({vertexShader,uniforms,transparent:true,depthTest:false,depthWrite:false,
   blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor,fragmentShader:`
-  varying vec2 uv0;uniform sampler2D tex0,tex1,tex2,tex3;
+  ${DYE}varying vec2 uv0;uniform sampler2D tex0,tex1,tex2,tex3;
   void main(){
     vec3 g=.21*texture2D(tex0,uv0).rgb+.24*texture2D(tex1,uv0).rgb+.34*texture2D(tex2,uv0).rgb+.54*texture2D(tex3,uv0).rgb;
-    gl_FragColor=vec4(g*vec3(.74,.29,.25),0.);
+    vec3 t=many>.5?vec3(1.):tint;gl_FragColor=vec4(g*(.25+.49*t),0.);
   }`})
  const pass=new T.Mesh(sprite,final)
  pass.frustumCulled=false;pass.raycast=()=>{};pass.renderOrder=90;pass.name='Bloom'

@@ -1,5 +1,6 @@
 // Player and team colours: the defaults, and the rules for picked ones.
 import { MODES, armyOf } from './rules.js'
+export const RAINBOW = '#fe4f9f' // not a paint but a sign: pieces and chips of this colour show all of them
 const NAMED = { Red: '#d93a40', Blue: '#2f6ae8', Yellow: '#ffcf24', Green: '#12b168', Orange: '#eb7610', Aqua: '#10a9eb', Pink: '#ff7ab8', Purple: '#8a4fe0', Brown: '#8b5a2b', Black: '#1c2028', White: '#ffffff', Grey: '#8d939e', Lime: '#8ad13a' }
 const NICE = ['#d93a40', '#2f6ae8', '#ffcf24', '#12b168', '#eb7610', '#10a9eb', '#ff7ab8', '#8a4fe0', '#12b5a5', '#e2447f', '#6a7bf2', '#8ad13a', '#b98aff', '#ff8f6b'] // what the computer players wear
 const PALETTE = ['Blue', 'Red', 'Yellow', 'Green'] // you blue, the other side red. By player, or by team when there are teams

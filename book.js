@@ -79,7 +79,13 @@ const key = g => g.turn % 2 + g.at.map(p => p ? (p.s ? p.k : p.k.toUpperCase()) 
 let known = null
 function learn() { // position -> [{ from, to, name }]
   known = new Map()
-  for (const l of LINES) { let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known.has(key(g))) known.set(key(g), []); known.get(key(g)).push({ from: m.from, to: m.to, name: l.name }); g = play(g, m) }) }
+  for (const l of LINES) { let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known.has(key(g))) known.set(key(g), []); known.get(key(g)).push({ from: m.from, to: m.to, name: l.name, who: l.who }); g = play(g, m) }) }
+}
+export function opening(g, style, rnd = Math.random) { // a known move for this position, mostly one this style of player likes, or null
+  if (g.twist || !MODES[g.mode].plain || g.n > 18) return null
+  if (!known) learn()
+  const all = known.get(key(g)); if (!all) return null
+  const w = all.map(k => k.who.includes(style[0]) ? 4 : 1); let r = rnd() * w.reduce((a, b) => a + b, 0); return all[Math.max(0, w.findIndex(x => (r -= x) < 0))]
 }
 export function fromBook(g, m) { // is this a known opening move here?
   if (g.twist || !MODES[g.mode].plain || g.n > 18) return false

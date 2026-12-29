@@ -1,5 +1,5 @@
 // Rooms. The host's browser runs the room and checks every move; friends connect straight to it (WebRTC through PeerJS).
-import { MODES, newGame, play, resign, botMove, armyOf, seatOf, twistFor } from './rules.js'
+import { MODES, newGame, play, resign, botMove, armyOf, seatOf, twistFor, meetOf, RULE } from './rules.js'
 import { ask, PARTY, STYLES } from './bot.js'
 import { tidy } from './stuff.js'
 import { clash, isColor, isTeams, seatColor, teamColor, botTeam, freeColor, near } from './colors.js'
@@ -28,7 +28,7 @@ export function host(code, name, on) {
   let botAt = 0, busy = null, peer, closed = false
 
   const online = s => !!s.token && people.has(s.token)
-  const left = () => R.time[seatOf(R.game)] - (R.game.over ? 0 : Date.now() - R.since)
+  const left = () => R.time[seatOf(R.game)] - (R.game.over ? 0 : Math.max(0, Date.now() - R.since))
   const view = token => ({
     t: 'room', helper: R.helper, wild: R.wild, clock: R.clock, time: R.phase === 'play' && R.clock ? R.time.map((ms, i) => i === seatOf(R.game) ? left() : ms) : null, mode: R.mode, phase: R.phase, game: R.game, teams: isTeams(R.mode) ? R.teams : null, host: token === me, you: R.seats.findIndex(s => s.token === token),
     seats: R.seats.map(s => ({ name: s.name, color: s.color || '', on: online(s), taken: !!s.token, host: s.token === me, ...(people.get(s.token)?.setup || s.setup) })),
@@ -106,7 +106,7 @@ export function host(code, name, on) {
       people.get(R.seats[mate].token)?.send(line)
     }
     if (token !== me) return
-    if (m.t === 'start') { R.phase = 'play'; R.game = null; ideas = {}; R.time = R.seats.map(() => R.clock * 60000); R.since = Date.now(); if (R.wild) R.twist = twistFor(R.mode, R.twist); setGame(newGame(R.mode, R.wild ? R.twist : null)) }
+    if (m.t === 'start') { R.phase = 'play'; R.game = null; ideas = {}; R.time = R.seats.map(() => R.clock * 60000); if (R.wild) R.twist = twistFor(R.mode, R.twist); R.since = Date.now() + meetOf(R.mode) + (R.wild ? RULE : 0); setGame(newGame(R.mode, R.wild ? R.twist : null)) }
     if (m.t === 'mode' && R.phase === 'lobby' && FRIENDS.includes(m.mode) && m.mode !== R.mode) { choose(m.mode); share() }
     if (m.t === 'kick' && R.phase === 'lobby') {
       const t = R.seats[m.seat]?.token, q = people.get(t); if (!t || t === me) return
@@ -128,7 +128,7 @@ export function host(code, name, on) {
     if (R.clock && left() <= 0) return setGame(resign(R.game, R.game.turn, 'time'))
     const s = R.seats[seatOf(R.game)]
     if (online(s) || (s.token && now - s.left < AWAY_MS)) { botAt = 0; return }
-    if (!botAt) botAt = now + BOT_MS
+    if (!botAt) botAt = (R.game.n ? now : Math.max(now, R.since)) + BOT_MS
     else if (now >= botAt) { const idea = ideas[(seatOf(R.game) + 2) % 4], next = idea && play(R.game, idea), g = R.game // a bot follows its partner's idea
       if (next) return setGame(next)
       if (busy === g) return

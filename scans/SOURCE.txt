@@ -7,3 +7,12 @@ waves.webp: waternormals from three.js examples, MIT.
 caustics.webp: our own, light bent through waves (caus3.py); its foam tile is "Foam 002", ambientcg.com, CC0.
 gravel.webp: "Gravel Embedded Concrete 02", polyhaven.com, CC0.
 plywood.webp: "Plywood", polyhaven.com, CC0.
+
+grass.webp: Grass005 (alpha = its height), oak.webp: Wood049, scuffs.webp: Scratches002, Scratches003 and SurfaceImperfections008 (red, green, blue), ambientCG.com, CC0.
+setts.webp and flags.webp: "Cobblestone Floor 08" and "Large Grey Tiles" (alpha = height), polyhaven.com, CC0.
+
+splash.webp: SurfaceImperfections009 and SurfaceImperfections012 (red = drops, green = the same, blurred), ambientCG.com, CC0.
+
+beach.webp: Ground033 (alpha = its height), ambientCG.com, CC0. grain.webp: our own, made with code.
+
+bricks.webp: "Seaworn Sandstone Brick" (alpha = its height), polyhaven.com, CC0. granite.webp: Granite005A, ambientCG.com, CC0.

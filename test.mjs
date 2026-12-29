@@ -92,7 +92,7 @@ ok('wrong player cannot move', movesFrom(newGame('ffa4'), X.pawns[1][3]), [])
 // shared 2v2: one ordinary board, partners take turns with the same army
 const S = boardFor('pair'), sq = (a, b) => b * 8 + a
 ok('square board: rook 14, corner knight 2, white corner right', [S.cells[sq(3, 3)].rook.flat().length, S.cells[0].knight.length, S.cells[sq(7, 7)].dark], [14, 2, false])
-g = newGame('pair'); ok('34 first moves', allMoves(g).length, 34)
+g = newGame('pair'); ok('20 first moves: ordinary pawns on the ordinary board', allMoves(g).length, 20)
 { const order = [], armies = []; for (let i = 0; i < 5; i++) { order.push(seatOf(g)); armies.push(g.turn); g = play(g, allMoves(g)[0]) } ok('red, blue, orange, aqua, red', [order, armies], [[0, 1, 2, 3, 0], [0, 1, 0, 1, 0]]) }
 g = empty('pair', [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k'], [sq(7, 1), 0, 'r'], [sq(6, 2), 0, 'r']]); h = play(g, { from: sq(6, 2), to: sq(6, 0) }); ok('mate wins for the pair', h.over, { team: 0 })
 g = empty('pair', [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k'], [sq(1, 7), 0, 'r'], [sq(7, 2), 0, 'r']]); h = play(g, { from: sq(7, 2), to: sq(7, 1) }); ok('stalemate is a draw', h.over, { team: -1 })
@@ -163,8 +163,26 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('beating a stronger one gives more', settle(1200, 1400, 1, 9) > settle(1200, 1000, 1, 9), true)
   ok('placement moves in bigger steps', settle(1000, 1000, 1, 0) - 1000 > 100, true)
   ok('400 above wins about 10 of 11', Math.round(expected(1400, 1000) * 11), 10)
-  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250 or a master, all styles', [foes.every(f => f.boss ? f.elo >= 2450 : Math.abs(f.elo - 1200) <= 255), new Set(foes.map(f => f.style)).size], [true, 6])
+  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250 or a master, all styles', [foes.every(f => f.legend ? f.elo === 9999 && f.name === 'Jerome Winston' : f.boss ? f.elo >= 2450 : Math.abs(f.elo - 1200) <= 255), new Set(foes.filter(f => !f.legend).map(f => f.style)).size], [true, 6])
+  { const often = (n, ...a) => Array.from({ length: n }, () => rival(1200, ...a)).filter(f => f.legend).length, fresh = often(4000, 9), again = often(20000, 9, '', false, true); ok('Jerome Winston: about 1 in 10 until met, then about 1 in 1000, never while placing', [fresh > 320 && fresh < 480, again > 3 && again < 45, often(500, 2)], [true, true, 0]) }
   ok('masters come by, never twice in a row, never while placing', [foes.some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 9, '', true)).some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 2)).some(f => f.boss)], [true, false, false])
   ok('losing to a master costs next to nothing', [1000 - settle(1000, 2500, 0, 9), 1800 - settle(1800, 2500, 0, 9)], [0, 1])
+}
+// the ticker around Instant Check
+{
+  const { SAY, remark, praise, columns } = await import('./ticker.js'), at = n => (8 - n[1]) * 8 + 'abcdefgh'.indexOf(n[0]), lines = Object.values(SAY).flat()
+  const say = (moves, you = 0, o = {}) => { let a = null, g = newGame('duel'), r = null; for (const m of moves.split(' ')) { a = g; g = play(a, { from: at(m), to: at(m.slice(2)), promo: m[4] }); if (!g) return 'illegal ' + m; r = remark(a, g, you, { rnd: () => 0, ...o }) } return r && Object.keys(SAY).find(k => SAY[k].includes(r[0])) }
+  ok('ticker: every line can be written', lines.every(l => columns(l).length < 900), true)
+  ok('ticker: quiet after an ordinary move', [say('e2e4'), say('e2e4 e7e5 g1f3')], [null, null])
+  ok('ticker: castling', say('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1'), 'castle')
+  ok('ticker: en passant', say('e2e4 a7a6 e4e5 d7d5 e5d6'), 'passant')
+  ok('ticker: a queen falls, seen from both sides', [say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5'), say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5', 1)], ['queenWon', 'queenLost'])
+  ok('ticker: bongcloud, for either side', [say('e2e4 e7e5 e1e2'), say('e2e4 e7e5 g1f3 e8e7')], ['bongcloud', 'bongcloud'])
+  ok('ticker: London', say('d2d4 d7d5 c1f4'), 'london')
+  ok('ticker: rook to the knee', say('b2b3 g7g6 c1b2 a7a6 b2h8', 1), 'rookLost')
+  ok('ticker: scholar', say('e2e4 e7e5 f1c4 b8c6 d1h5 g8f6 h5f7'), 'scholar')
+  ok('ticker: a pawn grows up', say('a2a4 b7b5 a4b5 a7a6 b5a6 c8b7 a6b7 h7h6 b7a8q'), 'queened')
+  ok('ticker: only your own fast moves', [say('e2e4 e7e5 d2d3', 0, { fast: 4 }), say('e2e4 e7e5 d2d3', 1, { fast: 4 })], ['hikaru', null])
+  ok('ticker: great moves', [praise('!!', true, 'n', () => 0)[0], praise('!!', false, 'r', () => 0)[0], praise('?', true, 'n')], ['OKAY MAGNUS', 'AND HE SACRIFICES... THE ROOK !!!', null])
 }
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)

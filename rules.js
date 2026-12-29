@@ -5,7 +5,7 @@ export const MODES = {
   duel: { name: '1v1', seats: 2, board: 'square', teams: [0, 1], promoRank: 7, plain: true }, // ordinary chess
   ffa4: { name: '1v1v1v1', seats: 4, board: 'cross', teams: [0, 1, 2, 3], promoRank: 7 },
   duo: { name: '2v2', seats: 4, board: 'cross', teams: [0, 1, 0, 1], promoRank: 10 },
-  pair: { name: '2v2 Shared', seats: 4, armies: 2, board: 'square', teams: [0, 1, 0, 1], promoRank: 7 }, // partners share an army and take turns moving it
+  pair: { name: '2v2 Shared', seats: 4, armies: 2, board: 'square', teams: [0, 1, 0, 1], promoRank: 7, plain: true }, // partners share an army and take turns moving it
   ffa3: { name: '1v1v1', seats: 3, board: 'tri', teams: [0, 1, 2], promoRank: 7 },
   solo: { name: 'Solo', seats: 2, board: 'square', teams: [0, 1], promoRank: 7, plain: true }, // one player against the computer, see climb.js. plain: pawns as in ordinary chess
 }
@@ -16,17 +16,20 @@ const BACK = 'rnbqkbnr'
 // Chaos: one twist per match, the same for everyone. row / line: another way to set up. The others change how pieces move or take.
 export const TWISTS = {
   shuffle: { name: 'Random army', about: 'Everyone gets the same random pieces' },
-  bishops: { name: 'Holy war', about: 'Pawns are bishops', line: 'b', on: ['square', 'tri'] },
-  stables: { name: 'Switcheroo', about: 'Horses and rooks swapped places', row: 'nrbqkbrn' },
+  bishops: { name: 'Holy war', about: 'Every other pawn is a bishop', line: { square: 'pbpbbpbp', tri: 'bpbppbpb' }, on: ['square', 'tri'] }, // all eight as bishops: check on move one, and half the matches lost a king within ten rounds,
+  stables: { name: 'Switcheroo', about: 'Horses and rooks swapped places', row: 'nrbqkbrn', not: 'duo' },
   cavalry: { name: 'Stampede', about: 'Every piece is a horse', row: 'nnnnknnn' },
   front: { name: 'Pieces first', about: 'Pawns hide at the back', on: ['square'] },
   eat: { name: 'You are what you eat', about: 'Take a piece and turn into it' },
   crown: { name: 'Royal meal', about: 'Take a piece and become a queen' },
-  jump: { name: 'Checkers', about: 'Jump over a piece to take it. Horses and kings the usual way' },
+  jump: { name: 'Checkers', about: 'Jump over a piece to take it. Horses and kings the usual way', not: 'duo' },
   hooves: { name: 'Horse legs', about: 'Every big piece can also jump like a horse' },
 }
+export const MEET = 2200, RULE = 2600 // a match opens with who plays whom, and in chaos with the rule. Clocks and bots wait for that, in milliseconds
+export const meetOf = mode => new Set(MODES[mode].teams).size < MODES[mode].teams.length ? 3300 : MEET // teams first show their name, then who is in them
+export const fits = (t, mode) => (TWISTS[t].on || [MODES[mode].board]).includes(MODES[mode].board) && TWISTS[t].not !== mode // not: there one king fell too soon, and with it the team
 export function twistFor(mode, last, rnd = Math.random) { // on: only the boards where it starts fair
-  const all = Object.keys(TWISTS).filter(t => t !== last && (TWISTS[t].on || [MODES[mode].board]).includes(MODES[mode].board)); 
+  const all = Object.keys(TWISTS).filter(t => t !== last && fits(t, mode))
   return all[Math.floor(rnd() * all.length)]
 }
 const turned = (g, p, taken, m) => m.promo || (taken && p.k !== 'k' ? g.twist === 'crown' ? 'q' : g.twist === 'eat' && taken.k !== 'k' ? taken.k : p.k : p.k)
@@ -144,12 +147,12 @@ export function boardFor(mode) {
 
 // ---------- game state (plain data, sent to every player) ----------
 export function newGame(mode, twist = null, rnd = Math.random) {
-  const B = boardFor(mode), at = Array(B.cells.length).fill(null), any = 'qqrrrbbbnnn', X = TWISTS[twist] || {}
+  const B = boardFor(mode), at = Array(B.cells.length).fill(null), any = 'qqrrrbbbnnn', X = TWISTS[twist] || {}, line = X.line?.[MODES[mode].board]
   const row = twist === 'shuffle' ? [...BACK].map(k => k === 'k' ? k : any[Math.floor(rnd() * any.length)]).join('') : X.row || BACK, [back, front] = twist === 'front' ? [B.pawns, B.home] : [B.home, B.pawns]
   let id = 0
   for (let s = 0; s < B.home.length; s++) for (let f = 0; f < 8; f++) {
     at[back[s][f]] = { id: id++, s, k: row[f] }
-    at[front[s][f]] = { id: id++, s, k: X.line || 'p' }
+    at[front[s][f]] = { id: id++, s, k: line?.[f] || 'p' }
   }
   return { mode, ...(twist && { twist }), at, turn: 0, alive: Array(B.home.length).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
 }
@@ -289,6 +292,9 @@ function nextTurn(g) {
     else g.events.push({ why: 'pass', seat: g.turn })
   }
 }
+export function stamp(g) { // a short number for a position: who stands where and whose turn it is, and what may still castle
+  let h = 7 + g.turn; g.at.forEach((p, i) => { if (p) h = Math.imul(h ^ (i * 64 + p.s * 16 + 'pnbrqk'.indexOf(p.k) * 2 + ('kr'.includes(p.k) && !p.m ? 1 : 0)), 16777619) }); return h >>> 0
+}
 export function play(g, want) { // returns the next state, or null if the move is not legal
   const m = movesFrom(g, want.from).find(m => m.to === want.to)
   if (!m) return null
@@ -301,6 +307,7 @@ export function play(g, want) { // returns the next state, or null if the move i
   if (taken?.k === 'k' && g.alive[taken.s]) fall(n, taken.s, 'taken')
   if (!n.over && (n.quiet >= QUIET_ROUNDS * n.alive.filter(Boolean).length || at.every(p => !p || !n.alive[p.s] || p.k === 'k'))) n.over = { team: -1 }
   nextTurn(n)
+  if (MODES[g.mode].plain) { const id = stamp(n); n.past = pawn || taken ? [id] : [...(g.past || [stamp(g)]), id]; if (!n.over && n.past.filter(x => x === id).length > 2) n.over = { team: -1, why: 'repeat' } } // the same position for the third time is a draw
   return n
 }
 export function resign(g, seat, why = 'resign') { // also used when a clock runs out
