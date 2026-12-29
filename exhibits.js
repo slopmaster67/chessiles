@@ -88,10 +88,11 @@ export const GAMES = [
 ]
 // ---------- people and moments of today. A position with slashes is a drawing of the board, row by row from the top; # at its end: it is mate, = : stalemate ----------
 export const MODERN = [
-  ['The Queen Nobody Saw', 'PogChamps, 2026. In the final between Jynxzi and ohnePixel a queen stands there for free, and it takes a while until anybody sees it. Jynxzi wins 2–0.', 'd4 d5 Nc3 Nf6 Bf4'],
+  ['The Queen Nobody Saw', 'PogChamps, 2026. Jynxzi against ohnePixel. The two queens look straight at each other for three moves, and neither player notices. Jynxzi wins the final 2–0.', '5rk1/5ppp/Q2Np3/2pp4/3P4/2P1P1PK/Pr5P/5q2'],
+  ['The Two Worst Moves', 'Alexandra Botez plays Schlatt, and this is how he begins. Black needs exactly one more move.', 'g4 e5 f3'],
   ['Two Weeks', 'March 2026. Levy Rozman starts coaching Jynxzi live on stream. Two weeks later his student wins PogChamps.', 'e4 e5 Qh5 Nc6 Bc4 g6 Qf3'],
   ['Gotham Against Everyone', 'November 2025. More than 225,000 people play one game against Levy Rozman, together. He wins.', START],
-  ['Six Moves', 'PogChamps, 2020. xQc opens with the Scotch. MoistCr1tikal has prepared for exactly that, and it is mate on move six.', 'e4 e5 Nf3 Nc6 d4 exd4 Nxd4'],
+  ['Six Moves', 'PogChamps, 2020. xQc opens with the Scotch. MoistCr1tikal has prepared for exactly that, and it is mate on move six.', 'e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 c3 Qf6 Nxc6 Qxf2#'],
   ['Seventy-Nine Seconds', 'January 2014, on a talk show. Bill Gates has two minutes, Magnus Carlsen has thirty seconds. Nine moves are enough.', 'e4 Nc6 Nf3 d5 Bd3 Nf6 exd5 Qxd5 Nc3 Qh5 O-O Bg4 h3 Ne5 hxg4 Nfxg4 Nxe5 Qh2#'],
   ['The Last Move', 'New York, 2016. Carlsen keeps his title by giving away his queen. Take her with the king or with the pawn: both are mate.', '2R5/4bppk/1p1p3Q/5R1P/4P3/5P2/r4q1P/7K'],
   ['Hikaru', 'Grandmaster at fifteen, five times champion of the United States, and millions of people watching while he plays.', 'e4 e5 Qh5 Nc6 Bc4'],

@@ -94,7 +94,7 @@ export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) 
   async function exhibit(me, first, only) {
     const [what, ...entry] = only?.entry !== undefined ? CATALOG[only.entry] : [only?.kind || (first ? 'story' : Math.random() < 0.05 ? 'life' : kind())], rare = Math.random() < 1 / 60, colors = [...pair()]; if (Math.random() < 0.5) colors.splice(0, 2, ...PAIRS[0]); if (rare || only?.rare) colors[Math.random() < 0.5 ? 0 : 1] = RAINBOW
     const a = only?.board || show(), sides = what !== 'board' && Math.random() < 0.45 ? [a, show()] : [a, a]; let g, title = '', story = '', shots
-    if (what === 'story') { const [n, s, m] = entry.length ? entry : from1[shelf()](); title = n; story = s; g = replay(m); shots = [m.includes('/') && stand(g).length < 12 ? pick(['above', 'down']) : 'first', pick(['curve', 'portrait']), pick(['floor', 'squad', 'sweep']), pick(['curve', 'portrait', 'crane', 'top'])] }
+    if (what === 'story') { const [n, s, m] = entry.length ? entry : from1[shelf()](); title = n; story = s; g = replay(m); shots = [m.includes('/') && stand(g).length < 24 ? pick(['above', 'down']) : 'first', pick(['curve', 'portrait']), pick(['floor', 'squad', 'sweep']), pick(['curve', 'portrait', 'crane', 'top'])] }
     else if (what === 'life') { [title, story] = entry.length ? entry : life(); g = few(); shots = ['first', pick(['corner', 'tiles'])] }
     else if (what === 'board') { g = few(); shots = [pick(['tiles', 'corner']), pick(['crane', 'top']), pick(['corner', 'tiles'])] }
     else if (what === 'pieces') { g = newGame('duel'); shots = ['squad', 'curve', 'portrait', 'floor', 'curve'] }
