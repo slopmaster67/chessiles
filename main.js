@@ -668,7 +668,8 @@ let restT = 0, leaveT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
 function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
-  if (bare === 'away' && museum.on) { if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) { $('leave').classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(() => $('leave').classList.remove('on'), 2100) } } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
+  if (bare === 'away' && museum.on && (ev.target.closest?.('#debug') || ev.code === 'Backquote' || museum.browsing && ['ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code))) return
+  if (bare === 'away' && museum.on) { if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (!museum.browsing && ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) { $('leave').classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(() => $('leave').classList.remove('on'), 2100) } } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
   else if (bare === 'shot' && ev.type === 'pointerdown' && !(suite && ev.target === $('board')) && !ev.target.closest?.('#debug')) { ev.stopPropagation(); strip('') } // the first tap only brings everything back
   if (!bare) rest()
 }, { capture: true, passive: true })
@@ -744,7 +745,7 @@ const PREVIEW = {
   async prize(kind, id) { if (kind === 'board') await scene.wrap(id); const g = newGame('solo'); openStage({ game: { ...g, over: { team: 0, why: 'mate' }, n: 1 }, prize: { kind, id, name: kind === 'board' ? BOARDS[id].name : EFFECTS[id] } }) },
   effect(id) { if (at === 'stage') leaveStage(); if (R.phase !== 'lobby' || R.you < 0) return scene.hitWith(id, 0, 0, true); soon(() => !going, () => { if (!suite) showSuite(true); soon(() => !going && shownMode === 'suite', () => demo(id)) }) },
   mark(kind) { const g = suite ? table : R.game; if (!g) return this.match(), soon(() => !going && shown, () => this.mark(kind)); const own = g.at.findIndex(p => p?.k === 'q' && p.s === (suite ? 0 : army())); if (scene.cheer(own >= 0 ? own : g.at.findIndex(Boolean), kind)) ding(kind, 0.06) },
-  museum(only) { if (at === 'stage') leaveStage(); if (suite) showSuite(false); soon(() => !going && R.phase === 'lobby' && !suite, () => { if ($('debug')) $('debug').hidden = true; if (museum.on) museum.stop(); strip('away', only) }) },
+  museum(only) { if (at === 'stage') leaveStage(); if (suite) showSuite(false); soon(() => !going && R.phase === 'lobby' && !suite, () => { if ($('debug') && only?.entry === undefined) $('debug').hidden = true; if (museum.on) museum.stop(); strip('away', only) }) }, tour: museum, museumNow: () => museum.now(),
   back() { if (at === 'stage') leaveStage(); else if (suite) showSuite(false) },
   state: () => ({ screen: screenNow, board: suite || R?.seats?.map(s => s.board).join(', '), night, room: at || 'squad', pieces: (suite ? table : R?.game)?.at.filter(Boolean).length || 0 }),
 }

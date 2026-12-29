@@ -195,7 +195,9 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('ticker: great moves', [praise('!!', true, 'n', () => 0)[0], praise('!!', false, 'r', () => 0)[0], praise('?', true, 'n')], ['OKAY MAGNUS', 'AND HE SACRIFICES... THE ROOK !!!', null])
 }
 {
-  const { OPENINGS, TRAPS, GAMES } = await import('./exhibits.js'), { replay } = await import('./museum.js'), wrong = [...OPENINGS, ...TRAPS, ...GAMES].filter(([, , m]) => { try { return !!replay(m).over !== m.endsWith('#') } catch { return true } }).map(r => r[0])
+  const { OPENINGS, TRAPS, GAMES, MODERN, FACTS } = await import('./exhibits.js'), { replay } = await import('./museum.js'), shows = [...OPENINGS, ...TRAPS, ...GAMES, ...MODERN, ...FACTS], stuck = g => !allMoves({ ...g, turn: 1 }).length, held = g => inCheck(g, 1)
+  const wrong = shows.filter(([, , m]) => { try { const g = replay(m); return m.includes('/') ? m.split('/').length !== 8 || m.split('/').some(r => [...r.replace(/[#=]/, '')].reduce((n, c) => n + (+c || 1), 0) !== 8) || /[#=]$/.test(m) && !(stuck(g) && held(g) === m.endsWith('#')) : !!g.over !== /[#=]$/.test(m) } catch { return true } }).map(r => r[0])
+  ok('museum: every title is there once', shows.map(r => r[0]).filter((t, i, l) => l.indexOf(t) !== i), [])
   ok('museum: every game can be played, every mate is one', wrong, [])
 }
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)

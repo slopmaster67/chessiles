@@ -69,11 +69,11 @@ Polish|W|b4 e5 Bb2 Bxb4 Bxe5 Nf6 Nf3 O-O e3 d5`.trim().split('\n').map(l => { co
 
 const FILES = 'abcdefgh', cell = s => (8 - s[1]) * 8 + FILES.indexOf(s[0]) // our cells count from the far side
 export function read(g, text) { // 'Nbd7' -> our move, or undefined if it is not legal here
-  const t = text.replace(/[+#]/g, ''), all = allMoves(g)
+  const t = text.replace(/[+#]|=[QRBN]/g, ''), all = allMoves(g), wish = text.match(/=([QRBN])/)?.[1].toLowerCase()
   if (t[0] === 'O') return all.find(m => m.rook && (m.to & 7) === (t === 'O-O' ? 6 : 2))
   const [, k, file, rank, , to] = t.match(/^([NBRQK]?)([a-h]?)([1-8]?)(x?)([a-h][1-8])$/), kind = (k || 'P').toLowerCase()
   const fit = all.filter(m => m.to === cell(to) && g.at[m.from].k === kind && (!file || (m.from & 7) === FILES.indexOf(file)) && (!rank || m.from >> 3 === 8 - rank))
-  return fit.length === 1 ? fit[0] : undefined
+  return fit.length === 1 ? wish && fit[0].promo ? { ...fit[0], promo: wish } : fit[0] : undefined
 }
 const key = g => g.turn % 2 + g.at.map(p => p ? (p.s ? p.k : p.k.toUpperCase()) : '.').join('')
 let known = null

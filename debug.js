@@ -1,3 +1,4 @@
+import { CATALOG, ROOMS } from './museum.js'
 // The debug panel. The ` key opens it, its word unlocks it for as long as this tab is open. It only looks and plays things for show
 const WORD = 'rook'
 const el = (tag, text, more) => Object.assign(document.createElement(tag), text !== undefined && { textContent: text }, more)
@@ -24,12 +25,19 @@ export function createDebug(scene, P) {
   const odd = part('Strangers'); keys(odd, button('Nondescript', () => P.nondescript()), button('Beat him', () => P.beatNondescript()), button('Advanced AI', () => P.machine()), button('Beat it', () => P.beatMachine()))
   const prizes = part('Prizes'), boards = choice(P.boards, '', 'Board'), effects = choice(P.effects, '', 'Effect'); keys(prizes, boards, button('New board', () => P.prize('board', boards.value))); keys(prizes, effects, button('New effect', () => P.prize('effect', effects.value)))
   const hits = part('Capture effects'); keys(hits, ...Object.entries(P.effects).map(([id, name]) => button(name, () => P.effect(id))))
-  const show1 = part('Museum'); keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Life', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
+  const show1 = part('Museum'), entry = el('select'), wind = el('input', undefined, { type: 'range', min: 0, max: 1, step: 0.001, value: 0 }), cutsAt = el('div', undefined, { className: 'keys' }); wind.setAttribute('aria-label', 'Time'); entry.classList.add('wide'); entry.setAttribute('aria-label', 'Exhibit'); let number = 0; for (const [room, all] of Object.entries(ROOMS)) { const o = entry.appendChild(el('optgroup', undefined, { label: room })); for (const [title] of all) o.append(el('option', number + 1 + '. ' + title, { value: number++ })) }
+  const visit = (i, held) => { entry.value = (i + CATALOG.length) % CATALOG.length; P.museum({ entry: +entry.value, held }) }, step = by => visit(+entry.value + by, P.museumNow()?.held), hold = button('Pause', () => { const n = P.museumNow(); n && P.tour.hold(!n.held) })
+  keys(show1, entry); keys(show1, button('Previous', () => step(-1)), hold, button('Next', () => step(1)), button('Other angles', () => step(0))); show1.append(wind, cutsAt); entry.onchange = () => { visit(+entry.value, P.museumNow()?.held); entry.blur() }
+  let winding = false; wind.oninput = () => { if (!P.museumNow()) return; P.tour.hold(true); P.tour.seek(+wind.value) }; wind.onpointerdown = () => winding = true; wind.onpointerup = wind.onpointercancel = () => { winding = false; wind.blur() }
+  let drawn = ''; const follow = () => { const n = P.museumNow(), on = !!n && n.entry !== undefined; box.classList.toggle('tour', on); wind.disabled = !on; if (!on) { if (drawn) { drawn = ''; cutsAt.replaceChildren(); wind.value = 0; hold.textContent = 'Pause' } return }
+    entry.value = n.entry; hold.textContent = n.held ? 'Play' : 'Pause'; if (!winding) wind.value = n.k; const key = n.entry + n.shots.map(s => s.name + s.from).join(); if (key !== drawn) { drawn = key; cutsAt.replaceChildren(...n.shots.map((s, i) => button(i + 1 + ' ' + s.name, () => P.tour.seek(s.from + 0.0005)))) } [...cutsAt.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n.i)) }
+  addEventListener('keydown', e => { if (box.hidden || !P.museumNow() || P.museumNow().entry === undefined) return; const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); step(by) } else if (e.key === ' ') { e.preventDefault(); hold.onclick() } })
+  keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Life', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
   const end = part('Leave'); keys(end, button('Back to the menu', () => P.back()), button('Close', () => toggle()))
 
   const times = []; let last = 0, told = 0, running = false
   function tick(now) {
-    if (box.hidden || !open) { running = false; return } requestAnimationFrame(tick)
+    if (box.hidden || !open) { running = false; return } requestAnimationFrame(tick); follow()
     if (last) times.push(now - last); last = now; if (times.length > 246) times.shift(); if (now - told < 250 || times.length < 2) return; told = now
     const lately = times.slice(-60), mean = lately.reduce((a, b) => a + b, 0) / lately.length, i = scene.info(), s = P.state(), m = performance.memory
     const say = { 'Frames per second': Math.round(1000 / mean), 'Slowest frame': Math.max(...times).toFixed(1) + ' ms', 'Draw calls': i.calls, Triangles: short(i.triangles), Textures: i.textures, Shapes: i.geometries, Shaders: i.programs, Picture: i.width + ' × ' + i.height, Sharpness: Math.round(i.scale * 100) + ' %', Memory: m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : '–', Screen: s.screen + (s.night ? ', night' : ', day'), Board: s.board, Pieces: s.pieces, 'Graphics card': i.card.replace(/^ANGLE \([^,]*, |\s*\(0x.*$/g, '') }
