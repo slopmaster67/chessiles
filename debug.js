@@ -24,7 +24,7 @@ export function createDebug(scene, P) {
   const odd = part('Strangers'); keys(odd, button('Nondescript', () => P.nondescript()), button('Beat him', () => P.beatNondescript()), button('Advanced AI', () => P.machine()), button('Beat it', () => P.beatMachine()))
   const prizes = part('Prizes'), boards = choice(P.boards, '', 'Board'), effects = choice(P.effects, '', 'Effect'); keys(prizes, boards, button('New board', () => P.prize('board', boards.value))); keys(prizes, effects, button('New effect', () => P.prize('effect', effects.value)))
   const hits = part('Capture effects'); keys(hits, ...Object.entries(P.effects).map(([id, name]) => button(name, () => P.effect(id))))
-  const show1 = part('Museum'); keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
+  const show1 = part('Museum'); keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Life', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
   const end = part('Leave'); keys(end, button('Back to the menu', () => P.back()), button('Close', () => toggle()))
 
   const times = []; let last = 0, told = 0, running = false

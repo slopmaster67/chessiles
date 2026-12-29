@@ -1126,40 +1126,14 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const auto = gl.autoClear; gl.autoClear = false; pass(finishing, tex, null); gl.autoClear = auto; gl.shadowMap.needsUpdate = due // not cleared: the effects drawn next still need to know what is in front
   }
   function frames() { const { x: w, y: h } = mirror.area.value; if (shot && shot.image.width === w && shot.image.height === h) return; shot?.dispose(); sumUp?.dispose(); shot = new T.FramebufferTexture(w, h); shot.minFilter = shot.magFilter = T.LinearFilter; sumUp = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false }) }
-  // the lens of the film camera. Two layers, as in film work: what is nearer than the sharp distance is smeared out as its own see-through layer, over a background that is gathered without it. So a blurred edge has no outline left
   let reel = null, eased = 1
-  const far = new T.ShaderMaterial({ vertexShader: 'varying float vD; void main() { vec4 p = vec4(position, 1.0);\n#ifdef USE_INSTANCING\np = instanceMatrix * p;\n#endif\np = modelViewMatrix * p; vD = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying float vD; void main() { gl_FragColor = vec4(vD, 0.0, 0.0, 1.0); }', side: T.DoubleSide }), depths = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), melted = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, depthBuffer: false })
-  const LENS = 'uniform sampler2D deep; uniform vec2 px; uniform float focus1, open1; float size1(float d) { return min(abs(d - focus1) / max(d, 0.1) * open1, 1.0); } float close1(float d) { return d < focus1 ? smoothstep(0.05, 0.13, size1(d)) : 0.0; } ' // size1: how wide a point smears, 1 is the most. close1: does it belong to the front layer
-  const bokeh = quad(LENS + `void main() {
-    float d0 = texture2D(deep, at).r, s0 = size1(d0), k0 = close1(d0), turn = 6.28318 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec3 c0 = texture2D(tex, at).rgb, front = vec3(0.0), back = c0 * c0 * (0.02 * (1.0 - k0) + 1e-4); float nf = 0.0, nb = 0.02 * (1.0 - k0) + 1e-4;
-    for (int i = 0; i < 128; i++) { // denser in the middle, each sample weighs as much as the ring it stands for
-      float r = (float(i) + 0.5) / 128.0, a = float(i) * 2.39996 + turn, ring = 2.0 * r / 128.0; vec2 q = at + vec2(cos(a), sin(a)) * r * px;
-      float d = texture2D(deep, q).r, s = size1(d), k = close1(d); vec3 c = texture2D(tex, q).rgb; c *= c;
-      float w = ring * smoothstep(r - 0.04, r + 0.04, s) / max(s * s, 0.0016) * k; front += c * w; nf += w;
-      float sb = d > d0 ? min(s, mix(s0 * 2.0, 1.0, k0)) : s; w = ring * ((1.0 - k) * smoothstep(r - 0.04, r + 0.04, sb) / max(sb * sb, 0.0016) + smoothstep(0.1, 0.35, d - d0) * 0.004 * k0 / (r * r * r * r + 0.00002)); back += c * w; nb += w;
-    }
-    float over = clamp(nf, 0.0, 1.0); gl_FragColor = vec4(sqrt(mix(back / nb, front / max(nf, 1e-5), over)), over);
-  }`, { deep: { value: null }, px: { value: new T.Vector2() }, focus1: { value: 5 }, open1: { value: 1 } })
-  const melt = quad(LENS + `uniform sampler2D soft1; void main() { // the sharp picture stays where it is sharp; the outline between the two comes from the full picture
-    float s0 = size1(texture2D(deep, at).r), n = 0.0; vec4 sum = vec4(0.0);
-    for (int i = 0; i < 9; i++) { vec2 q = at + (vec2(float(i % 3), float(i / 3)) - 1.0) * px; float w = exp(-9.0 * abs(size1(texture2D(deep, q).r) - s0)); sum += texture2D(soft1, q) * w; n += w; }
-    sum /= n; gl_FragColor = vec4(mix(texture2D(tex, at).rgb, sum.rgb, max(smoothstep(0.02, 0.09, s0), smoothstep(0.0, 0.1, sum.a))), 1.0);
-  }`, { soft1: { value: null }, deep: { value: null }, px: { value: new T.Vector2() }, focus1: bokeh.uniforms.focus1, open1: bokeh.uniforms.open1 })
-  function lens(f) { // the sharp picture in, the one through the lens out
-    const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 2), b = Math.ceil(h / 2), MOST = 0.03; if (melted.width !== a || melted.height !== b) { melted.setSize(a, b); depths.setSize(w, h) }
-    const hid = [marks, splash, danger, looking, arrows, signsUp, spots, auras, strikes].filter(o => o.visible), back = scene.background, due = gl.shadowMap.needsUpdate; hid.forEach(o => o.visible = false); scene.background = null; scene.overrideMaterial = far; gl.shadowMap.needsUpdate = false
-    gl.setRenderTarget(depths); gl.setClearColor(new T.Color(90, 0, 0), 1); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null); gl.setClearColor(0x000000, 0); scene.overrideMaterial = null; scene.background = back; hid.forEach(o => o.visible = true)
-    const u = bokeh.uniforms; u.deep.value = depths.texture; u.px.value.set(MOST * h / w, MOST); u.focus1.value = f.focus; u.open1.value = 0.11 * f.lens / (2 * f.focus * Math.tan(f.fov * Math.PI / 360)) / MOST
-    pass(bokeh, shot, melted); melt.uniforms.soft1.value = melted.texture; melt.uniforms.deep.value = depths.texture; melt.uniforms.px.value.set(1 / a, 1 / b); pass(melt, shot, sumUp); gl.shadowMap.needsUpdate = due; return sumUp.texture
-  }
   function shoot(now) { const f = reel(now); if (!f) return; reel.now = f; cam.aspect = rect.width / rect.height; f.fov = Math.atan(half(f.fov) * Math.min(f.all ? 2.6 : 1.4, Math.max(1, 1.5 / cam.aspect))) * 360 / Math.PI; cam.fov = f.fov; const off = f.aside && cam.aspect > 1.3 ? -f.aside * rect.width : 0; cam.setViewOffset(rect.width, rect.height, off, 0, rect.width, rect.height); cam.updateProjectionMatrix(); cam.position.set(...f.p); cam.lookAt(...f.at); cam.updateMatrixWorld(); dirty = true }
   const solid = new T.MeshBasicMaterial({ color: '#000000', polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })
   function skeleton() { // the wire picture: everything solid black first, its lines on top, so the far side does not shine through
     const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
     scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
   }
-  function draw() { if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  function draw() { if (tools.wire) return skeleton(); gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
@@ -1281,7 +1255,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
 
   return {
     closeUp(o) { close = o; fit() }, use,
-    film(f) { if (!!f !== !!reel) { if (f) eased = ease; else if (ease !== eased) { ease = eased; resize() } } reel = f; if (!f) fit(); dirty = true }, // f(now) -> { p, at, fov, lens, focus }: somebody else holds the camera
+    film(f) { if (!!f !== !!reel) { if (f) eased = ease; else if (ease !== eased) { ease = eased; resize() } } reel = f; if (!f) fit(); dirty = true }, // f(now) -> { p, at, fov }: somebody else holds the camera
     spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
     build, hall, speak, setDark, setBoards, warm, previs, prime, travel, reskin, pawnPic, wrap, planGift(i) { const [x, z] = board.cells[i].mid, p = planGift(x, z); return [p.off, p.gap] }, hitWith, recolor, finish, setGame, setOwn, mark, setQuality,
     danger: warn, look: tint, ideas, cheer, setSeat,

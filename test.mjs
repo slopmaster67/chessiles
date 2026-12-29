@@ -194,4 +194,8 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('ticker: only your own fast moves', [say('e2e4 e7e5 d2d3', 0, { fast: 4 }), say('e2e4 e7e5 d2d3', 1, { fast: 4 })], ['hikaru', null])
   ok('ticker: great moves', [praise('!!', true, 'n', () => 0)[0], praise('!!', false, 'r', () => 0)[0], praise('?', true, 'n')], ['OKAY MAGNUS', 'AND HE SACRIFICES... THE ROOK !!!', null])
 }
+{
+  const { OPENINGS, TRAPS, GAMES } = await import('./exhibits.js'), { replay } = await import('./museum.js'), wrong = [...OPENINGS, ...TRAPS, ...GAMES].filter(([, , m]) => { try { return !!replay(m).over !== m.endsWith('#') } catch { return true } }).map(r => r[0])
+  ok('museum: every game can be played, every mate is one', wrong, [])
+}
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)
