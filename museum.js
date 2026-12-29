@@ -39,12 +39,26 @@ export const SHOTS = {
       let v = 9; for (const t of [0, 0.25, 0.5, 0.75, 1]) { const { p, at } = s.path(t), dx = at[0] - p[0], dz = at[2] - p[2], l = Math.hypot(dx, dz); for (const o of others) { const u = ((o.x - p[0]) * dx + (o.z - p[2]) * dz) / (l * l); if (u > 0 && u < 0.86) v = Math.min(v, Math.abs((o.x - p[0]) * dz - (o.z - p[2]) * dx) / l - o.w * 0.72 - 0.17 * l * u * 0.55) } }
       if (v > score) { score = v; top = s } if (v > 0.25) break }
     return top },
-  crane(h) { const a = any(-0.5, 0.5), turn = pick([-1, 1]) * any(0.25, 0.4); return { s: 10, fov: 27, path: t => { const e = glide(t), b = a + turn * (e - 0.5), up = mix(0.92, 0.7, e), r = mix(18.4, 17, e); return { p: [r * Math.cos(up) * Math.sin(b), r * Math.sin(up), r * Math.cos(up) * Math.cos(b)], at: [0, 0.1, 0.25] } } } }, // all of it, from above
+  crane(h, all, a = any(-0.5, 0.5), turn = pick([-1, 1]) * any(0.25, 0.4), away = 1) { return { s: 10, fov: 27, path: t => { const e = glide(t), b = a + turn * (e - 0.5), up = mix(0.92, 0.7, e), r = mix(18.4, 17, e) * away; return { p: [r * Math.cos(up) * Math.sin(b), r * Math.sin(up), r * Math.cos(up) * Math.cos(b)], at: [0, 0.1, 0.25] } } } }, // all of it, from above
   sweep(h, all) { let top = null, score = -9; for (let i = 0; i < 60; i++) { const s = SHOTS.sweep1(h), v = Math.min(0.3, free(s.path, h, all)) + Math.random() * 0.05; if (v > score) { score = v; top = s } } return top },
   sweep1(h) { const up = any(0.3, 0.46), a = any(0, 6.28), turn = pick([-1, 1]) * any(0.3, 0.5); return { s: 9, fov: 22, path: t => { const e = glide(t), b = a + turn * (e - 0.5), r = 11.5; return { p: [r * Math.cos(up) * Math.sin(b), r * Math.sin(up), r * Math.cos(up) * Math.cos(b)], at: [h.x * 0.8, 0.5, h.z * 0.8] } } } }, // from the side, over the whole field to one piece
   top() { const a = any(0, 1.5); return { s: 8, fov: 33, path: t => { const b = a + 0.3 * glide(t); return { p: [0.02 * Math.sin(b), 21.5 - t, 0.02 * Math.cos(b)], at: [0, 0, 0] } } } }, // straight down
   tiles(h, all) { return best(() => { const x = any(-2.6, 2.6), z = any(-2.6, 2.6), a = any(0, 6.28), run = pick([-1, 1]) * any(1, 1.7); return { s: 9, fov: 23, path: t => { const e = (glide(t) - 0.5) * run, X = x + e * Math.cos(a), Z = z - e * Math.sin(a); return { p: [X + 3.3 * Math.sin(a), 1.7, Z + 3.3 * Math.cos(a)], at: [X, 0, Z] } } } }, null, all) }, // gliding over the surface
   corner() { const sx = pick([-1, 1]), sz = pick([-1, 1]), turn = pick([-1, 1]) * 0.42; return { s: 9, fov: 23, path: t => { const b = Math.atan2(sx, sz) + turn * (glide(t) - 0.5); return { p: [sx * 3.9 + 6.2 * Math.sin(b), mix(3.1, 2.7, t), sz * 3.9 + 6.2 * Math.cos(b)], at: [sx * 3.5, 0.3, sz * 3.5] } } } }, // around the edge of the board
+}
+
+// The opening shot has a title at the bottom left. Many angles are tried, and the one is taken where the board and everything around it stays clear of the words, as big as possible
+export function titled(boards, W, H) {
+  const ring = [], skins = boards.map(b => BOARDS[b].skin), row = (x, z0, z1, y) => { for (let z = z0; z <= z1; z += 0.4) for (const s of [-1, 1]) for (const e of [-1, 1]) ring.push([s * x, y, e * z]) }
+  for (let i = -4.6; i <= 4.61; i += 0.4) for (const e of [-4.6, 4.6]) for (const y of [-0.25, 0.1]) ring.push([i, y, e], [e, y, i])
+  if (skins.includes(17)) row(4.6, 1.2, 4.4, 1.3); if (skins.includes(18)) for (const y of [0.9, 2]) row(6.5, 0.6, 4.6, y); if (skins.includes(19)) { row(4.7, 0, 4.8, 1); for (const y of [0.1, 0.9, 2]) row(6.6, 0.6, 3, y) }
+  const wide = W / H, small = W <= 700, right = small ? 1 : (55 + Math.max(288, Math.min(377, W * 0.21)) + 21) / W, high = (small ? 170 : 255) / H, k = Math.tan(27 * Math.PI / 360) * Math.min(2.6, Math.max(1, 1.5 / wide)); let top = null, score = -1e9
+  for (let n = 0; n < 260; n++) { const away = any(1, wide > 1.3 ? 1.45 : 2.2), aside = wide > 1.3 ? any(0.08, 0.22) : 0, s = SHOTS.crane(null, null, any(-0.75, 0.75), pick([-1, 1]) * any(0.16, 0.36), away); let over = 0, lost = 0
+    for (const t of [0, 0.5, 1]) { const { p, at } = s.path(t), f = at.map((v, i) => v - p[i]), l = Math.hypot(...f), F = f.map(v => v / l), e = Math.hypot(F[0], F[2]), R = [-F[2] / e, 0, F[0] / e], U = [-F[1] * R[2], F[1] * 0 + e, F[1] * R[0]]
+      for (const q of ring) { const d = q.map((v, i) => v - p[i]), z = d[0] * F[0] + d[1] * F[1] + d[2] * F[2], x = 0.5 + (d[0] * R[0] + d[2] * R[2]) / (z * k * wide) / 2 + aside, y = 0.5 + (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / (z * k) / 2
+        if (x < right && y < high) over = Math.max(over, Math.min(right - x, high - y)); lost = Math.max(lost, x - 1.03, -0.03 - y, y - 1.02) } }
+    const v = -over * 60 - lost * 9 - away * 2 + Math.random() * 0.15; if (v > score) { score = v; top = { ...s, aside, over } } }
+  return top
 }
 
 export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) }
@@ -69,7 +83,7 @@ export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) 
     for (const [i, name] of shots.entries()) {
       const all = stand(g), big = all.filter(o => o.k !== 'p'), moved = all.find(o => o.cell === g.last?.to), hero = (i < 2 && moved) || pick(big.length ? big : all) || { x: 0, z: 0, h: 0.5, w: 0.3, s: 0 }
       const kind1 = all.length || !['curve', 'portrait', 'floor', 'squad'].includes(name) ? name : 'tiles'; let next = null; for (const h of [hero, ...big.filter(o => o !== hero).sort(() => Math.random() - 0.5).slice(0, 7)]) if (next = SHOTS[kind1](star = h, all)) break // the next piece, if this one stands too much in the crowd
-      cut = next || SHOTS.sweep(star = hero, all); cut.t0 = performance.now(); cut.name = name; cut.all = name === 'crane' || name === 'top'; cut.aside = title && !i ? 0.13 : 0 // the words stand beside the board, never on it
+      if (title && !i && name === 'crane') next = titled(sides, innerWidth, innerHeight); cut = next || SHOTS.sweep(star = hero, all); cut.t0 = performance.now(); cut.name = name; cut.all = name === 'crane' || name === 'top' // aside: the words stand beside the board, never on it
       if (!i) { scene.film(film); setTimeout(() => run === me && ui.veil(false), 120); if (title) setTimeout(() => run === me && ui.text(title, story), 1300) }
       if (i) ui.text()
       for (const end = cut.t0 + cut.s * 1000; performance.now() < end && !(star.lost && performance.now() > cut.t0 + 1500);) { await wait(Math.min(200, Math.max(1, end - performance.now()))); if (run !== me) return }
