@@ -48,5 +48,10 @@ export function ding(mark, wait = 0) {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 * loud * volume * volume * 2.4, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + 0.02)
   } })
 }
+export function rise(i, loud = 1) { // one step of a promotion: a short soft note, each a step up
+  if (!volume || ctx?.state !== 'running') return
+  const f = [523.3, 659.3, 784, 1046.5, 1318.5, 1568][i % 6]; for (const [times, part, len] of [[1, 1, 0.16], [2, 0.3, 0.09], [3.93, 0.12, 0.05]]) { const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f * times
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * loud * part * volume * volume * 2.4, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + 0.02) }
+}
 export const getVolume = () => volume
 export function setVolume(v) { volume = v; try { localStorage.setItem('volume', v) } catch {} }

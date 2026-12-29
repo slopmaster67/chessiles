@@ -1,7 +1,7 @@
 // The screen: mode picker, lobby, turn chips, chat bubbles. Joins the rules, the room and the 3D board together.
 import { MODES, boardFor, newGame, movesFrom, play, inCheck, kingOf, sight, threats, watchers, armyOf, seatOf, TWISTS, meetOf, RULE } from './rules.js'
 import { createScene, phone } from './scene.js'
-import { ding, sound, pop, getVolume, setVolume } from './sound.js'
+import { ding, rise, sound, pop, getVolume, setVolume } from './sound.js'
 import { askGrade } from './bot.js'
 import { createPicker } from './picker.js'
 import { host, join, isHost, newCode, FRIENDS } from './net.js'
@@ -57,7 +57,7 @@ const scene = createScene($('board'), {
     if (other >= 0) select(other); else if (held || ![piece, tile].some(owns)) select(-1)
     held = false
   },
-  frame: placeBubbles, sound: (...a) => { if (bare !== 'away') sound(...a) }, pop: (...a) => { if (bare !== 'away') pop(...a) },
+  frame: placeBubbles, sound: (...a) => { if (bare !== 'away') sound(...a) }, pop: (...a) => { if (bare !== 'away') pop(...a) }, rise: (...a) => { if (bare !== 'away') rise(...a) },
 })
 setInterval(() => { // names of special pieces take on the light inside the piece
   for (const e of document.querySelectorAll('[data-rain]:is(.who, .now, .bubble)')) { const c = scene.glow(e.hasAttribute('data-gloom') ? GLOOM : e.hasAttribute('data-rift') ? RIFT : RAINBOW); c?.forEach((v, i) => e.style.setProperty('--q' + (i + 1), v)) }
@@ -115,7 +115,7 @@ function drawDanger() { // redrawn once the moving piece has landed
 
 function select(cell) {
   if (cell >= 0 && cell !== from) sound('lift', R.game.at[cell]?.k)
-  asking = null; $('promo').hidden = true
+  unask()
   if (cell !== from && mine() && isTeams(R.mode)) room.send({ t: 'hold', from: cell })
   moves = cell >= 0 ? options(cell) : []; from = cell; looked = -2; look(-1); marks(); layout()
 }
@@ -128,13 +128,15 @@ function tryMove(to) {
   if (!m) return false
   if (waiting()) { think(m.from, m.to); select(-1); return false } // false: a dragged piece goes back
   if (!m.promo) { send(m); return true }
-  asking = m; $('promo').hidden = false // pawn arrived: ask which piece
-  $('promo').replaceChildren(...[['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([k, text]) => {
-    const b = el('button', k === 'q' ? 'main' : '', text); b.onclick = () => { $('promo').hidden = true; send({ ...asking, promo: k }) }; return b
-  }))
-  layout()
+  asking = m; document.body.classList.add('choosing') // the pawn arrived: which piece should it be?
+  scene.choose(R.game.at[m.from].id, m.to, k => { document.body.classList.remove('choosing'); const was = asking; asking = null; if (k && was) send({ ...was, promo: k }); else select(-1) })
   return false
 }
+function unask() { if (!asking) return; asking = null; document.body.classList.remove('choosing'); scene.unchoose() }
+addEventListener('keydown', e => { // the same choice from the keyboard: the first letter or the number, Escape takes the move back
+  if (!asking || writing() || e.ctrlKey || e.metaKey || e.altKey) return; const i = ['q', 'r', 'b', 'n'].indexOf(e.key.toLowerCase()), j = i >= 0 ? i : ['1', '2', '3', '4'].indexOf(e.key)
+  if (j < 0 && e.key !== 'Escape') return; e.preventDefault(); e.stopImmediatePropagation(); scene.chosen(j >= 0 ? j : undefined)
+}, true)
 function send(m) {
   const n = R.game.n, next = play(R.game, m)
   if (!next) return
@@ -226,7 +228,7 @@ function render() {
   if (g && g.n !== lastN) {
     if (g.n > lastN && lastN >= 0) ideas.delete((g.n + 1) % 4); else ideas.clear() // used up by the move just made
     if (!(waiting() || mine()) || !owns(from)) from = -1 // a piece picked while waiting stays picked
-    moves = from >= 0 ? options(from) : []; asking = null; $('promo').hidden = true
+    moves = from >= 0 ? options(from) : []; unask()
   }
   lastN = g ? g.n : -1
   marks(); drawIdeas()
@@ -734,6 +736,7 @@ const soon = (ready, act, n = 80) => { if (ready()) act(); else if (n) setTimeou
 const PREVIEW = {
   boards: BOARDS, effects: EFFECTS, twists: TWISTS,
   match(twist, foe) { openStage({ foe, game: twist ? newGame('solo', twist) : deal(foe, 1) }) },
+  promote() { const g = newGame('solo'); for (const [a, b] of [[52, 12], [49, 9], [55, 15]]) { g.at[b] = g.at[a]; g.at[a] = null } g.at[4] = null; g.at[20] = { ...newGame('solo').at[4] }; openStage({ game: g }) }, // three pawns one step from the end: straight on, or taking
   jerome() { openStage({ foe: jerome() }) },
   win(foe) { const go1 = () => soon(() => !going && shown && R.game && !R.game.over, () => { clearTimeout(revealT); $('reveal').hidden = true; room.send({ t: 'win' }) }); if (at !== 'stage' || !R.game || R.game.over || foe) this.match('', foe); go1() },
   beatJerome() { this.win(jerome()) },

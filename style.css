@@ -37,7 +37,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #say::placeholder { color: var(--soft); opacity: 1; font-weight: 500 }
 
 #end { display: flex; align-items: center; gap: 21px; padding: 13px 13px 13px 21px } #end:has(#again[hidden]) { padding: 13px 21px }
-#promo { display: flex; gap: 5px; padding: 8px }
+#names, #bubbles, #log { transition: opacity .28s } .choosing :is(#names, #bubbles, #log) { opacity: 0 }
 #chat { display: flex; gap: 5px; padding: 5px; width: 610px; border-radius: 18px }
 #say { flex: 1; min-width: 0; height: 44px; padding: 0 13px; outline: 0 }
 #chat button { background: none; padding: 0 13px; color: var(--soft) } #chat button:hover { background: var(--hover); color: var(--ink) }
@@ -66,7 +66,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 /* chat log: plain text, no box */
 #log { position: fixed; left: 21px; bottom: 21px; width: 233px; max-height: 144px; overflow-y: auto; scrollbar-width: none; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; mask-image: linear-gradient(transparent, #000 21px); padding-top: 21px }
 #log:empty { display: none } #log b { font-weight: 700; color: color-mix(in srgb, var(--c) 72%, var(--ink)) }
-@media (max-width: 1050px) { #log { bottom: calc(var(--foot, 76px) + 8px); left: 21px; right: 21px; width: auto; max-height: 89px } body:has(#lobby:not([hidden])) #log, body:has(#end:not([hidden])) #log, body:has(#promo:not([hidden])) #log { display: none } }
+@media (max-width: 1050px) { #log { bottom: calc(var(--foot, 76px) + 8px); left: 21px; right: 21px; width: auto; max-height: 89px } body:has(#lobby:not([hidden])) #log, body:has(#end:not([hidden])) #log { display: none } }
 
 /* clocks */
 .chip time { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .75 } .chip.now time { opacity: 1 } .chip.out time { display: none }
@@ -186,7 +186,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #back { position: fixed; z-index: 7; left: 21px; top: 21px; display: flex; align-items: center; gap: 8px; padding: 0 21px 0 13px; background: var(--card); box-shadow: var(--shadow) } #back[hidden] { display: none }
 @media (max-width: 1050px) { .suite #settings { display: none } } @media (max-width: 640px) { #back { left: 13px; top: max(13px, env(safe-area-inset-top)); height: 34px; padding: 0 8px } body:not(.suite) #back span { display: none } #wardrobe .boards { --s: 55px; gap: 8px } }
 /* from one screen to the next */
-#exit, #picker, #promo, #end { transition: opacity .17s, display .17s allow-discrete } #exit[hidden], #picker[hidden], #promo[hidden], #end[hidden] { opacity: 0; pointer-events: none }
+#exit, #picker, #end { transition: opacity .17s, display .17s allow-discrete } #exit[hidden], #picker[hidden], #end[hidden] { opacity: 0; pointer-events: none }
 body { transition: opacity .21s } body.leaving { opacity: 0 }
 /* night falls: one soft edge travels out from the moon */
 @property --reach { syntax: '<percentage>'; inherits: true; initial-value: 0% }

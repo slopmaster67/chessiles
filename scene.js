@@ -273,7 +273,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     mats.forEach(x => x.dispose())
     mats = list.map(c => candy(c)) // not map(candy): the index would arrive as fx
     for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
-    own = -1; close = null; unhand()
+    own = -1; close = null; unhand(); if (choice) { choice.mat?.dispose(); choice = null }
     pieces.clear(); prepare(); if (!rebuilt) return paint()
     stash(); world.traverse(o => o.geometry?.dispose()); world.clear()
     const uses = new Map(); for (const c of board.cells) for (const k of c.keys) uses.set(k, (uses.get(k) || 0) + 1)
@@ -543,13 +543,80 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     p.move = { x: p.x0, y: p.y0, z: p.z0, t: now + (quick ? 0 : FEEL.crouch), ms: quick ? 130 : FEEL.speed[p.k] + d * FEEL.perTile, up: quick ? 0 : FEEL.height[p.k] * (p.k === 'n' ? 1 : Math.min(1, 0.6 + d * 0.1)) }
     return p.move.t + p.move.ms
   }
+  // ---------- a pawn reaches the far end: it rises and bursts, the board goes soft, four pieces pop out of it, and the one you pick flies down to the square ----------
+  const RISE = { fly: 300, wait: 40, up: 420, high: 1.35, soft: 280, pop: 380, gap: 55, drop: 320, gone: 170, step: 95, steps: 6, grow: 0.36 }
+  let choice = null
+  function choose(id, to, done) { // done(kind), or done(null) when you want to do something else with your move
+    const p = pieces.get(id); if (!p || choice) return
+    const [x, z] = board.cells[to].mid, taken = [...pieces.values()].find(o => o !== p && o.cell === to)
+    if (p === grabbed) grabbed = null
+    p.move = null; p.want = 0; p.up = { t: performance.now(), x: p.x0, y: p.y0, z: p.z0, tx: x, tz: z, high: taken ? TALL[taken.k] + 0.05 : 0 }
+    choice = { p, x, z, done, t0: 0, end: 0, pick: -1, over: -1, items: [], mat: null }; canvas.style.cursor = 'default'; dirty = true
+  }
+  function openChoice(now) {
+    const c = choice, { room, eye } = pawnRoom([]), wide = 3.75, tall = 2 * Math.tan(10 * Math.PI / 180)
+    c.room = room; c.eye = eye; c.mat = candy(colors[c.p.s]); eye.fov = 20; eye.far = 200
+    c.frame = () => { eye.aspect = rect.width / rect.height; const d = Math.max(1 / (tall * 0.3), wide / (tall * eye.aspect * 0.92)); eye.position.set(0, 0.62 + d * 0.3, d * 0.954); eye.lookAt(0, 0.62, 0); eye.updateProjectionMatrix(); eye.updateMatrixWorld() }
+    c.frame(); c.born = onto(c, c.p.x0, c.p.y0 + 0.4, c.p.z0)
+    c.items = ['q', 'r', 'b', 'n'].map((k, i) => { const m = new T.Mesh(shapes[k], c.mat); m.scale.setScalar(0.001); room.add(m); return { k, m, x: (i - 1.5) * 0.95, h: 0, spin: 0 } }); c.t0 = now
+  }
+  const onto = (c, x, y, z) => { // where a spot on the board is, seen from the four pieces
+    const v = spot.set(x, y, z).project(cam), dir = new T.Vector3(v.x, v.y, 0.5).unproject(c.eye).sub(c.eye.position).normalize(), n = c.eye.getWorldDirection(new T.Vector3()), far1 = n.dot(new T.Vector3(0, 0.62, 0).sub(c.eye.position)) / n.dot(dir); return dir.multiplyScalar(far1).add(c.eye.position)
+  }
+  function aimed(e) { // which of the four is under the pointer: the whole column counts, not only the piece
+    const c = choice; if (!c?.t0) return -1; let best = -1, near = 1e9
+    c.items.forEach((o, i) => { const v = new T.Vector3(o.x, 0, 0).project(c.eye), w = new T.Vector3(o.x + 0.475, 0, 0).project(c.eye), top = new T.Vector3(o.x, 1.75, 0).project(c.eye), X = (e.clientX - rect.left) / rect.width * 2 - 1, Y = 1 - (e.clientY - rect.top) / rect.height * 2, d = Math.abs(X - v.x); if (d < w.x - v.x && Y > v.y - 0.12 && Y < top.y && d < near) { near = d; best = i } }); return best
+  }
+  function chosen(i) { // a number: that piece. Nothing: back to where it was
+    const c = choice, now = performance.now(); if (!c || c.end) return
+    if (i >= 0) { if (!c.t0 || now - c.t0 < 200) return; c.end = now; c.pick = i; c.p.up.picked = true; on.rise?.(0); c.done(c.items[i].k) } else { unchoose(); c.done(null) }
+  }
+  function unchoose() { // the pawn stands on its old square again
+    const c = choice; if (!c || c.end) return; const now = performance.now(), p = c.p
+    if (c.t0) { c.end = now; home(p, now) } else { choice = null; p.up = null; p.spin = 0; jump(p, p.x, p.z, now, true) } dirty = true
+  }
+  const home = (p, now) => { p.up = null; p.spin = 0; p.x0 = p.x; p.z0 = p.z; p.y0 = 0; p.born = now; p.awake = true }
+  function rising(p, now) { // the way up. Returns where the pawn is, and how big
+    const u = p.up, t = now - u.t, a = Math.min(1, t / RISE.fly), b = Math.min(1, Math.max(0, (t - RISE.fly - RISE.wait) / RISE.up)), e = b * b
+    if (a === 1 && !u.down) { u.down = true; if (!u.high) { on.sound('land', 'p'); land(p) } }
+    if (b === 1 && !u.out) { u.out = true; puff(colors[p.s], u.tx, u.high + RISE.high + 0.4, u.tz, 34); on.pop?.(1); p.x0 = u.tx; p.z0 = u.tz; p.y0 = u.high + RISE.high; if (choice?.p === p) openChoice(now) }
+    p.spin = u.out ? 0 : e * 9
+    return [mix(u.x, u.tx, a), mix(u.y, u.high, a) + 4 * a * (1 - a) * 0.42 + RISE.high * e, mix(u.z, u.tz, a), u.out ? 0.001 : 1 + 0.3 * e]
+  }
+  function choosing(now) { // moves the four pieces; true while there is something to see
+    const c = choice; if (!c.t0) return
+    const dt = Math.min(0.05, (now - (c.was || now)) / 1000); c.was = now; c.frame()
+    const goal = c.pick >= 0 ? onto(c, c.x, 0, c.z) : null
+    c.items.forEach((o, i) => {
+      const u = Math.min(1, Math.max(0, (now - c.t0 - i * RISE.gap) / RISE.pop)), v = u - 1, e = calm ? 1 : 1 + 2.7 * v * v * v + 1.7 * v * v, on1 = !c.end && c.over === i
+      if (u > 0 && !o.rung) { o.rung = true; on.rise?.(i, 0.45) }
+      o.h += ((on1 || c.pick === i ? 1 : 0) - o.h) * (1 - Math.exp(-dt * 14)); if (on1) o.spin += dt * 2.4; else o.spin += (Math.round(o.spin / 6.28318) * 6.28318 - o.spin) * (1 - Math.exp(-dt * 7))
+      let s = u > 0 ? Math.max(0.001, e) * (1 + 0.16 * o.h) : 0.001; o.m.position.set(mix(c.born.x, o.x, e), mix(c.born.y, 0, e), mix(c.born.z, 0, e))
+      if (c.end) { const t = now - c.end
+        if (i !== c.pick) { const g = Math.min(1, t / RISE.gone); s *= Math.max(0.001, 1 - g * g) }
+        else { const g = Math.min(1, t / RISE.drop), f = g * g, foot = goal, head = onto(c, c.x, 1, c.z), size = head.distanceTo(foot) / 0.93; o.m.position.lerp(foot, f); o.m.position.y += 0.35 * 4 * g * (1 - g) * (1 - g); s = mix(s, size, f); if (g === 1) s = 0.001 } }
+      o.m.scale.setScalar(s); o.m.rotation.y = 0.42 + o.spin
+    })
+    if (c.end && now - c.end > RISE.drop + 20) { c.mat.dispose(); choice = null }
+    dirty = true
+  }
+  const haze = [0, 1].map(() => new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, depthBuffer: false }))
+  function chooseShot(now) { // the board out of focus, the four pieces sharp in front of it
+    const c = choice, k = Math.min(1, (now - c.t0) / RISE.soft) * (c.end ? Math.max(0, 1 - (now - c.end) / RISE.drop) : 1), due = gl.shadowMap.needsUpdate, auto = gl.autoClear
+    gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); gl.shadowMap.needsUpdate = false
+    const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 4), b = Math.ceil(h / 4), wide1 = k * h / 1000, u = soften.uniforms.px.value; if (haze[0].width !== a || haze[0].height !== b) haze.forEach(t => t.setSize(a, b))
+    let from = shot; for (const r of [0.8, 1.9]) { u.set(r * wide1 / a, 0); pass(soften, from, haze[1]); u.set(0, r * wide1 / b); pass(soften, haze[1].texture, haze[0]); from = haze[0].texture }
+    wash(shot, 1, sumUp); wash(haze[0].texture, Math.min(1, k * 4), sumUp)
+    quality === 'high' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
+    gl.autoClear = false; gl.clearDepth(); gl.render(c.room, c.eye); gl.autoClear = auto; gl.shadowMap.needsUpdate = due
+  }
   let struck = [] // effects playing now
   function hitWith(kind, x, z, big, at = performance.now(), by) { const s = strike(kind, x, z, big, by); s.at = at; s.group.visible = false; (isKit(kind) ? late : strikes).add(s.group); struck.push(s); dirty = true; return s }
   function playing(now) { for (const s of [...struck]) { const t = (now - s.at) / 1000; if (t < 0) continue; s.group.visible = true; if (!s.tick(t)) { s.end(); struck = struck.filter(x => x !== s) } dirty = true } }
   function setGame(game, instant, effect, gift) { // effect: what the player who just moved plays when taking; gift: { id, open } falls out of the taken piece
     const now = performance.now(), seen = new Set()
     instant ||= calm
-    if (!game.over && ended) { ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0); unhand(); for (const p of pieces.values()) { p.burst = p.swell = p.joy = 0; p.awake = true } }
+    if (!game.over && ended === true) { ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0); unhand(); for (const p of pieces.values()) { p.burst = p.swell = p.joy = 0; p.awake = true } }
     let hitAt = now, mover = null
     last = game.last
     game.at.forEach((q, i) => {
@@ -563,12 +630,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
         pieces.set(q.id, p); army.add(p.mesh); if (!instant && mode !== 'hall') p.born = now
       }
       const off = Math.hypot(p.x0 - x, p.z0 - z)
+      const picked = p.up?.picked; if (picked && p.cell === i) home(p, now) // the move did not count
       if (p.cell !== i) {
         p.cell = i; p.x = x; p.z = z
-        if (instant) { p.x0 = x; p.z0 = z; p.y0 = 0; p.move = null; p.warp = 0; p.awake = true } else if (game.last?.bent === 'blink' && game.last.to === i) { p.warp = now + 120; hitAt = now + 420; hitWith('hole', p.x0, p.z0, 0, now) } else { const end = jump(p, x, z, now, p === grabbed || p.dropped); if (game.last?.to === i) { hitAt = end - 45; mover = p } }
+        if (p.up) { p.up = null; p.spin = 0; p.x0 = x; p.z0 = z; p.y0 = 0; p.awake = true; if (picked) { p.hide = now + RISE.drop; if (game.last?.to === i) { hitAt = p.hide - 45; mover = null } } } else if (instant) { p.x0 = x; p.z0 = z; p.y0 = 0; p.move = null; p.warp = 0; p.awake = true } else if (game.last?.bent === 'blink' && game.last.to === i) { p.warp = now + 120; hitAt = now + 420; hitWith('hole', p.x0, p.z0, 0, now) } else { const end = jump(p, x, z, now, p === grabbed || p.dropped); if (game.last?.to === i) { hitAt = end - 45; mover = p } }
         p.dropped = false; p.want = 0
-      } else if (!p.move && !p.warp && p !== grabbed && off > 0.01) jump(p, x, z, now, true) // put back after a refused drop
-      if (p.k !== q.k) { p.k = q.k; p.swap = p.move ? p.move.t + p.move.ms : now }
+      } else if (!p.move && !p.warp && !p.up && p !== grabbed && off > 0.01) jump(p, x, z, now, true) // put back after a refused drop
+      if (p.k !== q.k) { p.k = q.k; p.grew = 0; if (instant) { p.swap = 0; p.mesh.geometry = shapes[p.k] } else p.swap = p.hide || (p.move ? p.move.t + p.move.ms : now) }
       if (p.burst) {} else if (game.alive[q.s]) { p.mesh.material = mats[q.s]; p.stone = 0 } else if (p.mesh.material !== stone && !p.stone) {
         const k = game.at.findIndex(r => r?.k === 'k' && r.s === q.s), c = board.cells[k >= 0 ? k : board.home[q.s][4]].mid
         p.stone = instant ? 1 : hitAt + 160 + Math.hypot(c[0] - x, c[1] - z) * FEEL.wave
@@ -671,8 +739,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (let i = 0; i < 55; i++) { const u = any(0, 6.28), w = any(0.6, 3.6); bit({ x, y: 1.7, z, vx: Math.cos(u) * w, vy: any(0.6, 5), vz: Math.sin(u) * w, t: endAt + 170, life: any(0.8, 1.7), drag: 1.3, g: 10, a: any(0.05, 0.13), color: inks[i % inks.length] }) }
     cannons(inks, 550, 0.236); written()
   }
+  function puff(color, x, y, z, n) { // a small burst of paper in one colour. The big finale is never touched by it
+    if (calm || ended === true) return; const now = performance.now(), inks = color === RAINBOW ? ['#ff5a5f', '#ffcf24', '#12b168', '#10a9eb', '#8a4fe0', '#ff7ab8'] : [color]
+    if (!ended || now - endAt > 2600) { paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0); endAt = now } ended = 'puff'
+    for (let i = 0; i < n; i++) { const u = any(0, 6.28), w = any(0.5, 2.6); bit({ x, y, z, vx: Math.cos(u) * w, vy: any(0.4, 3.6), vz: Math.sin(u) * w, t: now, life: any(0.5, 1.1), drag: 1.3, g: 10, a: any(0.05, 0.12), color: inks[i % inks.length] }) } written()
+  }
   function finish(winners, instant, plain) { // armies that won. plain: no confetti, the computer beat you
-    if (ended) return
+    if (ended === true) return; if (ended) { paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0) }
     ended = true; endAt = performance.now()
     const from = pieces.size && last ? board.cells[last.to].mid : [0, 0], rich = quality === 'high', far = p => Math.hypot(p.x - from[0], p.z - from[1])
     for (const p of pieces.values()) {
@@ -745,7 +818,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     let busy = false
     for (const p of pieces.values()) {
       let flat = 0, x = p.x0, y = 0, z = p.z0, ox = p.x0, oz = p.z0, active = false
-      if (p.move) {
+      let rise = 1
+      if (p.up) { active = true; [x, y, z, rise] = rising(p, now) } else if (p.move) {
         const m = p.move, t = (now - m.t) / m.ms
         active = true
         if (t < 0) { flat = -0.2; y = m.y } // wind-up
@@ -764,7 +838,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
         else if (t < 350) { const k = (t - 80) / 270; y = 4 * k * (1 - k) * 0.42; flat = 0.1 * Math.abs(1 - 2 * k) }
         else if (t < 520) { if (!p.hop2) { p.hop2 = 1; land(p) } const k = (t - 350) / 170; y = 4 * k * (1 - k) * 0.12 } else { p.hop = p.hop2 = 0; p.sv -= 1 }
       }
-      if (p.swap && now >= p.swap) { p.swap = 0; p.mesh.geometry = shapes[p.k]; p.sv += 4.5 } // promotion pops up
+      if (p.swap && now >= p.swap) { p.swap = 0; if (calm || mode === 'hall') { p.mesh.geometry = shapes[p.k]; p.sv += 4.5 } else { p.grew = now; p.old = p.mesh.geometry; p.step = -1 } }
+      if (p.grew) { active = true; const t = (now - p.grew) / RISE.step, i = Math.floor(t) // promotion: old and new by turns, each time bigger, then it settles
+        if (i < RISE.steps) { if (i !== p.step) { p.step = i; p.mesh.geometry = i % 2 ? shapes[p.k] : p.old; on.rise?.(i) } rise = 1 + RISE.grow * i / (RISE.steps - 1) }
+        else { if (p.step < RISE.steps) { p.step = RISE.steps; p.mesh.geometry = shapes[p.k]; p.sv -= 3.4; on.sound('land', p.k); if (!p.stone && p.mesh.material !== stone) puff(colors[p.s], p.x, 0.7, p.z, 26) } const k = Math.min(1, (t - RISE.steps) / 2.4); rise = 1 + RISE.grow * (1 - k) ** 2; if (k === 1) p.grew = 0 } }
       if (p.stone && now >= p.stone) { p.stone = 0; p.mesh.material = stone; p.sv -= 2.2 }
       p.sv += ((flat - p.sq) * FEEL.spring - p.sv * FEEL.damp) * dt; p.sq = Math.max(-0.42, Math.min(0.3, p.sq + p.sv * dt))
       p.lv += ((p.want - p.lift) * 380 - p.lv * 22) * dt; p.lift += p.lv * dt
@@ -772,7 +849,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       const cap = v => Math.max(-0.3, Math.min(0.3, v)), vx = cap((x - ox) / dt * 0.03), vz = cap((z - oz) / dt * 0.03), soft = Math.min(1, dt * 14)
       p.tx += (vx - p.tx) * soft; p.tz += (vz - p.tz) * soft
       p.x0 = x; p.z0 = z; p.y0 = y
-      let grow = 1
+      let grow = rise; if (p.hide) { active = true; if (now < p.hide) grow = 0.001; else p.hide = 0 }
       if (p.warp) { const t = Math.max(0, now - p.warp) / 260; grow = Math.max(0.001, 1 - t * t) }
       if (p.gone) { const t = (now - p.gone) / 170; grow = t < 0 ? 1 : Math.max(0.001, 1 - t * t); active = true }
       if (p.born) { const t = (now - p.born) / 340, u = t - 1; if (t >= 1) p.born = 0; else grow = t < 0 ? 0.001 : Math.max(0.001, 1 + 2.7 * u * u * u + 1.7 * u * u); active = true }
@@ -784,7 +861,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       p.mesh.position.set(x + shake * Math.cos(p.face), y + Math.max(0, p.lift) + wideOf(p.mesh.geometry) * Math.sin(tilt) - sunk(x, z), z - shake * Math.sin(p.face))
       p.mesh.scale.set(side, (1 + p.sq) * grow, side)
       if (p.ring) { p.ring.position.set(x, 0.01, z); p.ring.scale.setScalar(Math.max(0.5, 1 - y * 0.5)) }
-      face.setFromAxisAngle(UP, p.face)
+      face.setFromAxisAngle(UP, p.face + (p.spin || 0))
       if (tilt > 0.0001) { axis.set(p.tz / tilt, 0, -p.tx / tilt); p.mesh.quaternion.copy(lean.setFromAxisAngle(axis, tilt)).multiply(face) } else p.mesh.quaternion.copy(face)
       dirty = true
     }
@@ -1147,7 +1224,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
     scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
   }
-  function draw() { if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  function draw() { if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
@@ -1200,6 +1277,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   let start = null
   canvas.addEventListener('pointerdown', e => {
     if (!board) return
+    if (choice) { if (e.button) return; const i = aimed(e); if (i >= 0) chosen(i); else if (choice.t0 && performance.now() - choice.t0 > 200) chosen(); return }
     canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, e)
     if (tools.loose) { const a = pick(e); if (e.button || (a.piece < 0 && a.tile < 0)) { start = null; letGo(); turning1 = e; return } }
     if (down.size > 1) { start = null; letGo(); return }
@@ -1212,6 +1290,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     jump(p, p.x, p.z, performance.now(), true); dirty = true
   }
   canvas.addEventListener('pointermove', e => {
+    if (choice && !down.has(e.pointerId)) { if (e.pointerType === 'mouse') { choice.over = aimed(e); canvas.style.cursor = choice.over >= 0 && !choice.end ? 'pointer' : 'default' } return }
     if (!down.has(e.pointerId)) { if (board && e.pointerType === 'mouse') { const a = pick(e); canvas.style.cursor = on.hot(a.piece, a.tile, a) ? 'pointer' : 'default'; on.look(a.piece, false, a.tile); on.hover(a, e) } return }
     down.set(e.pointerId, e)
     if (turning1) { const l = tools.loose; if (l) { l.turn -= (e.clientX - turning1.clientX) * 0.006; l.tilt = Math.min(1.55 - view.tilt, Math.max(0.02 - view.tilt, l.tilt + (e.clientY - turning1.clientY) * 0.006)); aim() } turning1 = e; return }
@@ -1260,6 +1339,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (struck.length) playing(now)
     if (gift && handing(now, Math.min(0.05, dt))) dirty = stale = true
     if (reel) shoot(now)
+    if (choice) choosing(now)
     const dreamy = quality === 'high' && !calm && mats.some(m => m.userData.rain); if (dreamy) dream.value = now / 1000 % 3600
     if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && now - lived > (phone ? 32 : 2)) { lived = now; calmFor = 16; draw(); return } }
     if (!dirty) { if (calmFor < 16 && !close && !tools.wire) { refine() } return }
@@ -1272,6 +1352,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     film(f) { if (!!f !== !!reel) { if (f) eased = ease; else if (ease !== eased) { ease = eased; resize() } } reel = f; if (!f) fit(); dirty = true }, // f(now) -> { p, at, fov, and for a close-up lens and focus }: somebody else holds the camera
     spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
     build, hall, speak, setDark, setBoards, warm, previs, prime, travel, reskin, pawnPic, wrap, planGift(i) { const [x, z] = board.cells[i].mid, p = planGift(x, z); return [p.off, p.gap] }, hitWith, recolor, finish, setGame, setOwn, mark, setQuality,
+    choose, chosen, unchoose, get choosing() { return !!choice && !choice.end },
     danger: warn, look: tint, ideas, cheer, setSeat,
     setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { top, bottom }; fit() } },
     hop(s) { for (const p of pieces.values()) if ((p.k === 'k' || mode === 'hall') && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },
