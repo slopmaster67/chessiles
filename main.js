@@ -8,6 +8,8 @@ import { host, join, isHost, newCode, FRIENDS } from './net.js'
 import { climb, jerome, nondescript, machine, deal, PLACEMENT } from './climb.js'
 import { chaosGlass } from './chaos.js'
 import { createMuseum } from './museum.js'
+import { daily, today, tried, note as noteDay, dateOf } from './daily.js'
+import { remember } from './past.js'
 import { streakPawn } from './streak.js'
 import { hello, praise, remark } from './ticker.js'
 import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, winLook, streak, playedToday, rankOf } from './stuff.js'
@@ -33,6 +35,7 @@ const ideas = new Map() // seat -> { seat, from, to }
 const nameOf = s => seatName(R, s)
 
 const scene = createScene($('board'), {
+  smooth: (() => { try { return JSON.parse(localStorage.getItem('options') || '{}').edges !== 'off' } catch { return true } })(), // the browser wants to know this before the first picture
   hot: (piece, tile, at) => R?.phase === 'lobby' && !suite ? !!spotOf(at) : suite && !treat ? piece >= 0 : treat ? !treat.hit && !!table2 && [table2.from, table2.to].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
   grab(piece, tile) { // a piece that cannot move lets the tap through to the one behind it
     if (treat) return !treat.hit && table2 && (tile === table2.from || piece === table2.from) ? { cell: table2.from } : null
@@ -218,6 +221,9 @@ function render() {
     if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
   }
   if (g && lastN >= 0 && g.n > lastN) announce(g)
+  if (!g) trail.length = 0; else { if (trail.length && g.n < trail.at(-1).n) trail.length = 0; if (g.n !== trail.at(-1)?.n) trail.push(g); if (trail.length > 5) trail.shift() }
+  if (g?.over && shown && !shown.over && R.you >= 0 && at !== 'stage' && g.n > 10 && !g.twist && ['duel', 'solo'].includes(R.mode)) { const back1 = g.events.some(e => e.why === 'resign' || e.why === 'time') ? 1 : 3; remember(g, trail.find(x => x.n === g.n - back1), [0, 1].map(i => i === R.you ? R.seats[i].name || 'You' : nameOf(i)), armyColors(R), R.seats.map(s => s.board || 'slate'), R.you) } // hangs in the museum from now on
+  if (g && shown && R.climb?.day && g.n > shown.n) { if (!g.over) { if (!tried()) noteDay(R.climb.day.day, { ok: false }) } else if (!shown.over && !(tried()?.secs)) noteDay(R.climb.day.day, { ok: g.over.team === R.you, secs: Math.max(1, Math.round((performance.now() - dayAt) / 1000)) }) }
   if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage') playedToday()
   if (g?.over && shown && !shown.over && R.you >= 0 && g.over.team === MODES[R.mode].teams[R.you]) prize()
   if (g && shown && g.n === shown.n + 1 && g.mode === shown.mode && !g.events.some(e => e.why === 'resign' || e.why === 'time')) {
@@ -253,14 +259,16 @@ function render() {
     const t = g.over.team, won = R.seats.map((_, s) => s).filter(s => MODES[R.mode].teams[s] === t)
     $('result').textContent = t < 0 ? 'Draw' : won.includes(R.you) ? 'You win' : R.teams?.[t]?.name ? R.teams[t].name + ' win' : won.map(nameOf).join(' and ') + (won.length > 1 ? ' win' : ' wins')
     $('again').hidden = !R.host; $('again').textContent = 'Continue'
-    const c = R.climb, n = c?.scores.length; $('gain').hidden = !c || !!c.foe.unrated
-    if (c) { $('gain').textContent = n < PLACEMENT ? n + ' of ' + PLACEMENT : n === PLACEMENT ? 'Your rating: ' + c.rating : (c.gain < 0 ? '−' : '+') + Math.abs(c.gain) + ' · ' + c.rating + ' ' + rankOf(c.rating); $('gain').className = n <= PLACEMENT ? '' : c.gain < 0 ? 'down' : 'up' }
+    const c = R.climb, n = c?.scores.length; $('gain').hidden = !c || !!c.foe.unrated || c.free; $('share').hidden = !c?.day
+    if (c?.day) { const s = tried(); $('result').textContent = t === R.you ? 'Solved' : 'Not today'; $('gain').hidden = false; $('gain').className = '' ; $('gain').textContent = (t === R.you && s?.secs ? s.secs + (s.secs === 1 ? ' second' : ' seconds') + ' · ' : '') + c.day.title }
+    else if (c) { $('gain').textContent = n < PLACEMENT ? n + ' of ' + PLACEMENT : n === PLACEMENT ? 'Your rating: ' + c.rating : (c.gain < 0 ? '−' : '+') + Math.abs(c.gain) + ' · ' + c.rating + ' ' + rankOf(c.rating); $('gain').className = n <= PLACEMENT ? '' : c.gain < 0 ? 'down' : 'up' }
   }
   drawClocks()
   if (tipFor instanceof Element && (!tipFor.isConnected || !tipFor.offsetWidth)) hideTip()
   document.title = mine() ? 'Your turn · Chessiles' : 'Chessiles'
   layout()
 }
+const trail = [] // the last few positions of this match
 let shown = null, revealT = 0, fast = 0, takes = 0, myTurnAt = 0 // fast: how many of your moves in a row took under a second. takes: captures in a row
 const EXCUSE = { blink: ['Teleport enabled', 'Shortest path found', 'I live here now'], phase: ['Walls are optional', 'Collision disabled', 'I went through it'], borrow: ['Move set updated', 'It can do that now', 'I read this online'], crown: ['Early promotion', 'Upgrade installed', 'It asked nicely'] } // what Chessiles Advanced AI has to say about a move that does not exist
 function judge(before, g) { // after the piece has landed: was that a good move?
@@ -383,7 +391,7 @@ function drawNames() {
   for (const [k, l] of labels) if (!want.has(k)) { l.e.remove(); labels.delete(k) }
   sameName(); if ($('teamName')) roomy($('teamName'))
 }
-const crowdOf = v => v ? v.seats.filter(s => s.taken).length : 0
+const crowdOf = v => v ? v.seats.filter(s => s.taken).length : 0, alone = () => crowdOf(views.squad) < 2 // no friend in the squad; the bot in Solo is nobody
 function drawLobby() {
   if (R.phase !== 'lobby') return // a colour dropped just as the match began must not bring the menu back
   const c = R.climb, here = crowdOf(R), free = R.seats.length - here, T = MODES[R.mode].teams, sits = R.you >= 0
@@ -631,6 +639,7 @@ async function copy(e) {
 $('copy').onclick = $('invite').onclick = copy
 $('swap').onclick = () => room.send({ t: 'swap' })
 { const code = new URLSearchParams(location.search).get('key'); if (code) { history.replaceState(null, '', location.pathname + location.hash); openAll(code).then(yes => { if (yes) announceBig('All yours', 'Every board and effect') }) } } // taken out of the address at once, so it never ends up in an invite
+{ if (new URLSearchParams(location.search).has('day')) { history.replaceState(null, '', location.pathname + location.hash); setTimeout(() => soon(() => !going && R?.phase === 'lobby' && !!views.squad, () => { if (at) go(''); tried() ? announceBig(tried().ok ? 'Already solved' : 'You had your try', 'The next position comes tomorrow') : startDay() }), 900) } } // a shared position of the day
 const goHome = () => { location.hash = '' }
 let agreed = null
 function ask(question, yes) { // the button at the top left unfolds into a question
@@ -663,19 +672,41 @@ $('again').onclick = () => waitingPrize ? showTreat() : room.send({ t: 'lobby' }
 $('helper').onclick = () => room.send({ t: 'helper' })
 // ---------- only the picture ----------
 let bare = '' // 'shot': hidden on purpose, 'away': nobody touched the menu for a while
-const museum = createMuseum(scene, { veil: on => document.body.classList.toggle('dim', on), text(title, story) { const p = $('plaque'); p.classList.toggle('on', !!title); if (title) p.replaceChildren(el('b', '', title), el('span', '', story)) } })
+const museum = createMuseum(scene, { fresh: () => alone() && !tried(), veil: on => document.body.classList.toggle('dim', on), text(title, story) { const p = $('plaque'); p.classList.toggle('on', !!title); if (title) p.replaceChildren(el('b', '', title), el('span', '', story)); if (document.body.classList.contains('awake')) offer() } })
+// moving the mouse for a moment, or one tap, brings up the way back and the way in. Nobody touches anything: only the film
+let wokeAt = 0, awakeT = 0, movedAt = 0, movingFrom = 0
+function offer() { const p = alone() && !museum.browsing && museum.here(); $('here').hidden = !p; if (p) $('here').textContent = p.day ? 'Try it' : 'Play from here' }
+function doze() { clearTimeout(awakeT); document.body.classList.remove('awake') }
+function wake(tapped) {
+  const now = performance.now(), b = document.body.classList; if (now - movedAt > 500) movingFrom = now; movedAt = now; if (!tapped && !b.contains('awake') && now - movingFrom < 260) return
+  if (!b.contains('awake')) { wokeAt = tapped ? now : -1e9; /* the tap that brings the button up must not press it */ $('leave').textContent = tapped ? 'Tap to go back' : 'Click to go back'; b.add('awake') } offer(); clearTimeout(awakeT); awakeT = setTimeout(function gone() { if (!tapped && $('here').matches(':hover')) awakeT = setTimeout(gone, 400); else doze() }, tapped ? 5000 : 1300)
+}
+$('here').onclick = () => { const p = performance.now() - wokeAt > 350 && museum.here(); if (p) playOn(p) }
+$('visit').onclick = () => { hideTip(); if (!bare) strip('away', { asked: true }) }
+function playOn(p) { // from the museum straight into a match against a bot, with nothing at stake
+  museum.stop(); doze(); going = true; document.body.classList.add('dim')
+  setTimeout(() => { going = false; museum.close(); bare = ''; document.body.classList.remove('bare'); rest(); shownMode = null; screenNow = 'play'; startOn({ ...p, title1: p.day && daily().title }); setTimeout(() => document.body.classList.remove('dim'), 240) }, 380)
+}
+let dayAt = 0
+function startOn(p) {
+  const { past, ...g } = p.g; openStage({ game: { ...g, mode: 'solo', events: [], n: g.n || 2 }, you: p.you, free: true, ...(p.day && { tries: p.moves, day: { day: p.day, title: p.title1 }, foe: { name: 'Today', color: '', elo: 2000, tag: '', style: 'Balanced', setup: { board: 'slate', effect: '' } } }) })
+  dayAt = performance.now(); setTimeout(() => at === 'stage' && !R.game?.over && announceBig(p.day ? p.moves > 1 ? 'Mate in two' : 'Mate in one' : p.title || 'Your game now', p.day ? 'You have one try' : p.you === g.turn ? 'It is your move' : 'You answer after their move'), 500)
+}
+const startDay = () => { const d = daily(); startOn({ ...d, title1: d.title }) }
+$('share').onclick = async () => { const s = tried(), text = `Chessiles, ${dateOf(today())}. ${s?.ok ? 'I solved the position of the day in ' + s.secs + ' seconds.' : 'I didn’t get the position of the day.'}`, url = location.origin + location.pathname + '?day'
+  try { if (phone && navigator.share) return await navigator.share({ text, url }); await navigator.clipboard.writeText(text + ' ' + url); $('share').textContent = 'Copied'; setTimeout(() => $('share').textContent = 'Share', 1300) } catch {} }
 function leaveMuseum() { // the menu is back at once, the room behind it after a short blink
-  $('leave').classList.remove('on'); const was = museum.open, back = () => { museum.close(); shownMode = null; lastN = -1 }; museum.stop(); if (!was) return document.body.classList.remove('dim')
+  doze(); const was = museum.open, back = () => { museum.close(); shownMode = null; lastN = -1 }; museum.stop(); if (!was) return document.body.classList.remove('dim')
   if (R?.phase !== 'lobby') { back(); return document.body.classList.remove('dim') }
   going = true; document.body.classList.add('dim'); setTimeout(() => { going = false; back(); try { render() } finally { setTimeout(() => document.body.classList.remove('dim'), 90) } }, 380)
 }
-function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum(); else if (why === 'away' && !museum.on && !matchMedia('(prefers-reduced-motion: reduce)').matches) museum.start(only); bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest(); if (why !== 'away' && R) layout(true) }
-let restT = 0, leaveT = 0
+function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum(); else if (why === 'away' && !museum.on && (only || !matchMedia('(prefers-reduced-motion: reduce)').matches)) museum.start(only); bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest(); if (why !== 'away' && R) layout(true) }
+let restT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
 function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
   if (bare === 'away' && museum.on && (ev.target.closest?.('#debug') || ev.code === 'Backquote' || museum.browsing && ['ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code))) return
-  if (bare === 'away' && museum.on) { if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (!museum.browsing && ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) { $('leave').classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(() => $('leave').classList.remove('on'), 2100) } } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
+  if (bare === 'away' && museum.on) { if (ev.target.closest?.('#here')) return; if (ev.type === 'pointerdown' && ev.pointerType === 'touch' && !document.body.classList.contains('awake')) wake(true); else if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (!museum.browsing && ev.pointerType !== 'touch' && ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) wake() } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
   else if (bare === 'shot' && ev.type === 'pointerdown' && !(suite && ev.target === $('board')) && !ev.target.closest?.('#debug')) { ev.stopPropagation(); strip('') } // the first tap only brings everything back
   if (!bare) rest()
 }, { capture: true, passive: true })
@@ -692,7 +723,7 @@ setDark(night)
 const PACE = { game: 'fps', museum: 'fpsMuseum' }
 for (const k in PACE) { let v = 0; try { v = +localStorage.getItem(PACE[k]) } catch {} if (v) scene.setPace(k, v) }
 function drawPaces() { for (const box of document.querySelectorAll('.pace')) { const k = box.dataset.for, now = scene.pace(k); box.replaceChildren(...scene.paces().map(v => { const b = el('button', '', String(v)); b.type = 'button'; b.setAttribute('aria-pressed', v === now); b.onclick = () => { scene.setPace(k, v); try { localStorage.setItem(PACE[k], v) } catch {} for (const o of box.children) o.setAttribute('aria-pressed', o === b) }; return b })) } } // only steps this screen can show evenly
-function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); drawOptions(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest() } }
+function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); drawOptions(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest(); if (scene.smooth === (own.edges === 'off') && R?.phase === 'lobby' && at !== 'stage' && alone()) location.reload() } } // smooth edges on or off needs a fresh page. In a match it waits for the next visit
 $('gear').onclick = () => prefs(true); $('done').onclick = () => prefs(false)
 $('prefs').addEventListener('pointerdown', e => { if (e.target === $('prefs')) prefs(false) })
 addEventListener('keydown', e => { if ($('prefs').hidden) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return prefs(false) } if (e.key === 'Tab') { const all = [...$('prefs').querySelectorAll('button, input')], i = all.indexOf(document.activeElement), to = e.shiftKey ? i <= 0 && all.at(-1) : i === all.length - 1 && all[0]; if (to) { e.preventDefault(); to.focus() } } else if (e.key.length === 1 && e.key !== ' ') e.stopImmediatePropagation() }, true)
@@ -701,16 +732,18 @@ $('volume').oninput = e => { setVolume(e.target.value / 100); e.target.style.set
 $('volume').style.setProperty('--v', getVolume() * 100 + '%')
 $('volume').onchange = () => sound('land') // hear the new level
 // High and Low set everything; each line below changes one thing. Pointing at a line shows the difference
-const OPTIONS = { water: ['Water light', { live: 'Live', simple: 'Simple', off: 'Off' }], shadows: ['Shadows', { fine: 'Fine', simple: 'Simple', off: 'Off' }], mirror: ['Reflections', { on: 'On', off: 'Off' }], moving: ['Moving boards', { on: 'On', off: 'Off' }], grass: ['Grass', { thick: 'Thick', normal: 'Normal', thin: 'Thin' }], sharp: ['Sharpness', { 1: '1×', 1.5: '1.5×', 2: '2×' }] }
+const OPTIONS = { water: ['Water light', { live: 'Live', simple: 'Simple', off: 'Off' }], shadows: ['Shadows', { fine: 'Fine', simple: 'Simple', off: 'Off' }], mirror: ['Reflections', { on: 'On', off: 'Off' }], moving: ['Moving boards', { on: 'On', off: 'Off' }], grass: ['Grass', { thick: 'Thick', normal: 'Normal', thin: 'Thin' }], motion: ['Motion blur', { on: 'On', off: 'Off' }], glow: ['Glow', { on: 'On', off: 'Off' }], lens: ['Close-up blur', { on: 'On', off: 'Off' }], edges: ['Smooth edges', { fine: 'Fine', simple: 'Simple', off: 'Off' }] }
+const SAY = { motion: 'Pieces leave a soft trail while they fly', moving: 'Petals, rain and water keep moving while you think', glow: 'Soft light around the brightest spots', lens: 'In the museum, everything behind the piece goes soft' } // the lines that say it in words
 let level = phone ? 'low' : 'high', own = {}
-try { level = localStorage.getItem('look') === 'high' ? 'high' : localStorage.getItem('look') === 'low' ? 'low' : level; const o = JSON.parse(localStorage.getItem('options') || '{}'); for (const k in OPTIONS) if (o && Object.hasOwn(OPTIONS[k][1], o[k])) own[k] = k === 'sharp' ? +o[k] : o[k] } catch {}
+try { level = localStorage.getItem('look') === 'high' ? 'high' : localStorage.getItem('look') === 'low' ? 'low' : level; const o = JSON.parse(localStorage.getItem('options') || '{}'); for (const k in OPTIONS) if (o && Object.hasOwn(OPTIONS[k][1], o[k])) own[k] = o[k]; if (o?.res >= 30 && o.res <= 200) own.res = Math.round(o.res / 10) * 10 } catch {}
 function setLook() { scene.setQuality(level, own); try { localStorage.setItem('look', level); localStorage.setItem('options', JSON.stringify(own)) } catch {} drawLook() }
-function drawLook() { for (const b of $('quality').children) b.setAttribute('aria-pressed', b.value === level && !Object.keys(own).length); const now = { ...scene.options(), ...own }; for (const b of $('options').querySelectorAll('button')) b.setAttribute('aria-pressed', String(now[b.name]) === b.value) }
+function drawLook() { for (const b of $('quality').children) b.setAttribute('aria-pressed', b.value === level && !Object.keys(own).length); const now = { ...scene.options(), ...own }; for (const b of $('options').querySelectorAll('button')) b.setAttribute('aria-pressed', String(now[b.name]) === b.value); const r = $('res'); r.max = scene.topRes(); r.value = now.res; $('resNow').textContent = r.value + ' %'; r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min) * 100 + '%') }
+$('res').oninput = e => { own.res = +e.target.value; setLook() }
 function drawOptions() {
-  $('options').replaceChildren(...Object.entries(OPTIONS).map(([k, [name, all]]) => { const row = el('div', 'pref'), seg = el('div', 'seg'), able = k === 'sharp' ? scene.sharps().map(String) : Object.keys(all); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', name)
-    for (const v of able) { const b = el('button', '', all[v]); b.type = 'button'; b.name = k; b.value = v; b.onclick = () => { own[k] = k === 'sharp' ? +v : v; setLook() }; seg.append(b) }
-    if (k !== 'moving') { row.dataset.tip = Object.values(all).join('|'); row.dataset.pic = 'options/' + k + '.webp' } else row.dataset.tip = 'Petals, rain and water keep moving while you think'
-    row.append(el('span', '', name), seg); row.hidden = able.length < 2; return row })); drawLook()
+  $('options').replaceChildren(...Object.entries(OPTIONS).map(([k, [name, all]]) => { const row = el('div', 'pref'), seg = el('div', 'seg'), able = Object.keys(all); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', name)
+    for (const v of able) { const b = el('button', '', all[v]); b.type = 'button'; b.name = k; b.value = v; b.onclick = () => { own[k] = v; setLook() }; seg.append(b) }
+    if (!SAY[k]) { row.dataset.tip = Object.values(all).join('|'); row.dataset.pic = 'options/' + k + '.webp' } else row.dataset.tip = SAY[k]
+    row.append(el('span', '', name), seg); return row })); drawLook()
 }
 $('quality').onclick = e => { if (!e.target.value) return; level = e.target.value; own = {}; setLook(); setTimeout(drawLook, 600) }
 setLook()
@@ -774,6 +807,16 @@ const PREVIEW = {
 }
 let panel = null
 addEventListener('keydown', async e => { if (e.code !== 'Backquote' && e.key !== '`') return; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing() && !document.activeElement.closest('#debug')) return; e.preventDefault(); panel ||= import('./debug.js').then(m => m.createDebug(scene, PREVIEW)); (await panel).toggle() })
+const openDebug = async () => { panel ||= import('./debug.js').then(m => m.createDebug(scene, PREVIEW)); const p = await panel; if (!$('debug').hidden) return; prefs(false); p.toggle() }
+{ // two small buttons for later. Both held down together for three seconds open the debug panel
+  const both = [$('feedback'), $('support')], down = new Map(); let t = 0, held1 = 0
+  for (const b of both) {
+    b.addEventListener('pointerdown', e => { down.set(b, e.pointerId); if (down.size === 2) { clearTimeout(t); t = setTimeout(() => { held1 = performance.now(); down.clear(); openDebug() }, 3000) } })
+    b.addEventListener('contextmenu', e => e.preventDefault())
+    b.onclick = () => { if (performance.now() - held1 < 1500) return; const r = b.getBoundingClientRect(); showTip(b, 'Coming soon', r.left + r.width / 2, r.top); setTimeout(() => tipFor === b && hideTip(), 1300) }
+  }
+  for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { for (const [b, i] of down) if (i === e.pointerId) { down.delete(b); clearTimeout(t) } }, true)
+}
 const mute = f => (...a) => { if (!at) f(...a) }
 const squadOn = {
   room(v) {

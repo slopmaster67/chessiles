@@ -75,11 +75,11 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 @media (max-width: 640px) { #players { display: grid; grid-template-columns: 1fr 1fr } #players:empty { display: none } #lobby .row { flex-wrap: wrap } }
 /* corner: volume and graphics */
 #settings { position: fixed; right: 21px; bottom: 21px; display: flex; align-items: center; gap: 8px; pointer-events: auto; color: var(--soft) }
-#volume { appearance: none; width: 89px; height: 21px; background: none; cursor: pointer }
-#volume::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
-#volume::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
-#volume::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4px; border-radius: 50%; background: var(--ink) }
-#volume::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink) }
+.slide { appearance: none; width: 89px; height: 21px; background: none; cursor: pointer }
+.slide::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
+.slide::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
+.slide::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4px; border-radius: 50%; background: var(--ink) }
+.slide::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink) }
 .seg { display: flex; padding: 3px; border-radius: 13px; background: color-mix(in srgb, var(--ink) 7%, transparent) }
 .seg button { height: 28px; padding: 0 13px; border-radius: 10px; font-size: 13px; background: none; color: var(--soft) }
 .seg button[aria-pressed=true] { background: var(--ink); color: var(--card) }
@@ -218,7 +218,9 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
 /* the museum: the name of what you see and its story */
 #plaque { position: absolute; inset: 0 auto 0 0; width: max(38.2vw, 480px); padding: 0 0 55px max(55px, env(safe-area-inset-left)); display: grid; align-content: end; gap: 5px; pointer-events: none } #plaque > * { max-width: clamp(288px, 21vw, 377px); translate: 0 8px } #plaque.on > * { translate: 0 } #plaque > * { opacity: 0; transition: opacity 1s, translate 1.6s cubic-bezier(.2, .7, .2, 1) } #plaque.on > b { opacity: 1 } #plaque.on > span { opacity: .8 }
 #plaque b { font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em } #plaque span { font-size: 16px; color: var(--ink) } @media (max-width: 700px) { #plaque { inset: auto 0 0 0; width: auto; padding: 89px 21px 34px } #plaque b { font-size: 21px } }
-#leave { position: absolute; left: 50%; bottom: 21px; translate: -50% 0; padding: 5px 13px; border-radius: 13px; background: var(--card); box-shadow: var(--shadow); font-size: 13px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity .55s } .bare #leave.on { opacity: 1 }
+#linger { position: absolute; z-index: 3; left: 50%; bottom: 21px; translate: -50% 0; display: grid; justify-items: center; gap: 8px; pointer-events: none; opacity: 0; transition: opacity .34s } .awake #linger { opacity: 1 } .awake #here { pointer-events: auto } .awake.bare:not(.suite), .awake.bare:not(.suite) #board { cursor: auto !important } #here { height: 47px; padding: 0 21px; font-size: 16px; border-radius: 16px; background: var(--ink); color: var(--card); box-shadow: var(--shadow); pointer-events: none } #here[hidden] { display: none } @media (max-width: 700px) { #linger { bottom: auto; top: max(34px, env(safe-area-inset-top)) } }
+#visit { flex: none; width: 55px; padding: 0; display: grid; place-items: center } #visit svg { transition: translate .21s cubic-bezier(.3, 1.7, .5, 1) } #visit:hover svg { translate: 0 -3px } .dark #visit svg { filter: brightness(.86) }
+#leave { padding: 5px 13px; border-radius: 13px; background: var(--card); box-shadow: var(--shadow); font-size: 13px; font-weight: 600 }
 /* the debug panel */
 #debug.tour section:not(:has(input[type=range])) { display: none } #debug input[type=range] { padding: 0; margin: 8px 0; background: none; accent-color: var(--ink) } #debug select.wide { flex: 1 0 100% } body:has(#debug:not([hidden])).bare, body:has(#debug:not([hidden])).bare #board { cursor: auto !important }
 #debug { position: fixed; z-index: 20; right: 21px; top: 76px; width: 288px; max-height: calc(100vh - 97px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 13px; padding: 21px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); font-size: 13px } #debug[hidden] { display: none } #debug h3 { margin-bottom: 8px; font-size: 13px; font-weight: 700 } #debug section[hidden] { display: none }
@@ -245,3 +247,7 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
   .dusk::view-transition-new(root) { mask: none; animation: dawn .34s ease-out both } #reveal.meet::before, #reveal.prism::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: color-mix(in srgb, var(--page) 82%, transparent) }
 }
 @keyframes dawn { from { opacity: 0 } }
+.pref .slide { width: 144px } #resNow { margin-left: auto; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums } #prefs > div { gap: 3px } #help { display: flex; justify-content: center; gap: 8px; margin-top: 5px } #help button { height: 34px; padding: 0 13px; font-size: 13px; background: none; color: var(--soft); touch-action: none; -webkit-user-select: none; user-select: none } #help button:hover { color: var(--ink) }
+#debug .shut { display: none } @media (pointer: coarse) { #debug { left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 55dvh } #debug.shy { top: 21dvh; bottom: auto; left: 50%; right: auto; translate: -50% 0; width: 233px } #debug .shut { display: block; position: sticky; top: 0; z-index: 1; justify-self: end } #debug input:not([type=range]) { text-align: center } }
+@media (max-width: 640px) { #end:has(#share:not([hidden])) { display: grid; grid-template-columns: 1fr 1.618fr; gap: 13px; padding: 13px; text-align: center } #end:has(#share:not([hidden])) :is(h2, p) { grid-column: 1 / -1 } #end:has(#share:not([hidden])) p { margin-top: -8px } #end[hidden] { display: none !important } }
+#prefs { scrollbar-width: none } #prefs > div { padding-block: 21px 13px }

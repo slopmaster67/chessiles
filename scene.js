@@ -152,7 +152,7 @@ float spark(vec3 p) { vec3 c = floor(p), f = fract(p) - 0.5; vec3 h = fract(sin(
 }
 
 export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -> bool, drop(cell), frame(), sound(name, piece) }
-  const gl = new T.WebGLRenderer({ canvas, antialias: true, stencil: true }); gl.debug.checkShaderErrors = !!globalThis.SHADERCHECK // asking for errors makes the page wait for the graphics card: only in tests
+  const gl = new T.WebGLRenderer({ canvas, antialias: on.smooth !== false, stencil: true }); gl.debug.checkShaderErrors = !!globalThis.SHADERCHECK // asking for errors makes the page wait for the graphics card: only in tests
   gl.toneMapping = T.NeutralToneMapping; gl.toneMappingExposure = 1
   gl.shadowMap.enabled = true; gl.shadowMap.autoUpdate = false; gl.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(); scene.background = new T.Color(LOOK.back)
@@ -607,7 +607,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 4), b = Math.ceil(h / 4), wide1 = k * h / 1000, u = soften.uniforms.px.value; if (haze[0].width !== a || haze[0].height !== b) haze.forEach(t => t.setSize(a, b))
     let from = shot; for (const r of [0.8, 1.9]) { u.set(r * wide1 / a, 0); pass(soften, from, haze[1]); u.set(0, r * wide1 / b); pass(soften, haze[1].texture, haze[0]); from = haze[0].texture }
     wash(shot, 1, sumUp); wash(haze[0].texture, Math.min(1, k * 4), sumUp)
-    opt.glow === 'on' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
+    finished() ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     gl.autoClear = false; gl.clearDepth(); gl.render(c.room, c.eye); gl.autoClear = auto; gl.shadowMap.needsUpdate = due
   }
   let struck = [] // effects playing now
@@ -1142,7 +1142,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     g.putImageData(a, 0, 0); const url = flat.toDataURL('image/png'); if (pawnShots.size > 24) pawnShots.clear(); pawnShots.set(color, url); return url
   }
   let quality = 'high' // the choice for everything at once. opt: what the player set one by one on top of it
-  const PRESET = { high: { water: 'live', shadows: 'fine', mirror: 'on', moving: 'on', grass: phone ? 'normal' : 'thick', glow: 'on', edges: 'fine', sharp: 0 }, low: { water: 'simple', shadows: 'off', mirror: 'off', moving: 'off', grass: 'thin', glow: 'off', edges: phone ? 'simple' : 'fine', sharp: 0 } } // sharp 0: as much as suits the window
+  const PRESET = { high: { water: 'live', shadows: 'fine', mirror: 'on', moving: 'on', grass: phone ? 'normal' : 'thick', glow: 'on', motion: 'on', lens: 'on', edges: 'fine', res: 0 }, low: { water: 'simple', shadows: 'off', mirror: 'off', moving: 'off', grass: 'thin', glow: 'off', motion: 'off', lens: 'off', edges: phone ? 'simple' : 'fine', res: 0 } } // res: percent of the real dots of the screen, 0 is as much as suits the window
+  const finished = () => opt.glow === 'on' || opt.motion === 'on' // does the picture get its finish
   const opt = { ...PRESET.high }, GRASS = { thick: 1, normal: 0.65, thin: 0.45 }
   function use(S) { Object.assign(shapes, S); for (const p of pieces.values()) p.mesh.geometry = shapes[p.k]; dirty = true }
   let asked = 0
@@ -1187,7 +1188,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   function polish(tex, blur = 0) { // tex: the finished picture; the result goes to the screen
     const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 8), b = Math.ceil(h / 8), due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
     if (halos[0].width !== a || halos[0].height !== b) halos.forEach(t => t.setSize(a, b))
-    const u = finishing.uniforms; const party1 = underfoot.value[0] || underfoot.value[1]; u.glow.value = mode === 'hall' ? 0 : (0.22 + 0.08 * dusk) * (party1 ? 0.4 : 1); u.halo.value = halos[0].texture; u.flow.value = flow.texture; u.blur.value = blur; u.dusk1.value = dusk; u.wide1.value = w / h
+    const u = finishing.uniforms; const party1 = underfoot.value[0] || underfoot.value[1]; u.glow.value = mode === 'hall' || opt.glow !== 'on' ? 0 : (0.22 + 0.08 * dusk) * (party1 ? 0.4 : 1); u.halo.value = halos[0].texture; u.flow.value = flow.texture; u.blur.value = blur; u.dusk1.value = dusk; u.wide1.value = w / h
     if (u.glow.value) { bright.uniforms.px.value.set(1 / w, 1 / h); bright.uniforms.from.value = 0.92 - (party1 ? 0.1 : 0.42) * dusk ** 3; pass(bright, tex, halos[0]); soften.uniforms.px.value.set(1 / a, 0); pass(soften, halos[0].texture, halos[1]); soften.uniforms.px.value.set(0, 1 / b); pass(soften, halos[1].texture, halos[0]) }
     const auto = gl.autoClear; gl.autoClear = false; pass(finishing, tex, null); gl.autoClear = auto; gl.shadowMap.needsUpdate = due // not cleared: the effects drawn next still need to know what is in front
   }
@@ -1225,12 +1226,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
     scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
   }
-  function draw() { drawnAll++; if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && opt.glow === 'on') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (opt.glow === 'on') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  function draw() { drawnAll++; if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && opt.lens === 'on') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); const seen = lens(reel.now); finished() ? polish(seen) : wash(seen, 1, null); return lateShow() } gl.render(scene, cam); if (finished()) { frames(); gl.copyFramebufferToTexture(shot); polish(shot, opt.motion === 'on' ? race() : 0) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
     cam.setViewOffset(rect.width, rect.height, view.x + (halton(n, 2) - 0.5) / r, view.y + (halton(n, 3) - 0.5) / r, rect.width, rect.height)
-    gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); opt.glow === 'on' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
+    gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); finished() ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
   let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
@@ -1239,13 +1240,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
     resize(); dirty = true
   }
-  const dotsAt = v => devicePixelRatio >= 2 ? v : devicePixelRatio * v, sharps = () => { const area = rect.width * rect.height, max = phone ? 2e6 : 16e6; return [1, 1.5, 2].filter(v => area * dotsAt(v) ** 2 <= max || v === 1) } // the steps of sharpness this window can take
+  const topRes = () => Math.max(100, Math.min(200, Math.floor(Math.sqrt((phone ? 3.2e6 : 16e6) / (rect.width * rect.height)) / devicePixelRatio * 10) * 10)) // the most this window can take
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
     const area = rect.width * rect.height, most = (phone ? quality === 'high' ? 1.9e6 : 1.35e6 : 8.4e6) * ease // on a big window a little less than double: 8 million dots is a 4K picture
     const want = phone ? Math.min(devicePixelRatio, 2) : Math.max(2, Math.min(devicePixelRatio, 3))
-    gl.setPixelRatio(opt.sharp ? Math.min(dotsAt(opt.sharp), Math.sqrt((phone ? 2e6 : 16e6) / area)) * Math.sqrt(ease) : Math.min(want, Math.sqrt(most / area)))
+    gl.setPixelRatio(opt.res ? devicePixelRatio * Math.min(opt.res, topRes()) / 100 * Math.sqrt(ease) : Math.min(want, Math.sqrt(most / area)))
     gl.setSize(rect.width, rect.height, false)
     gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
   }
@@ -1394,7 +1395,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
     tool(name, on) { if (name === 'loose') { tools.loose = on ? { turn: 0, tilt: 0, zoom: 1 } : null; aim() } else { tools[name] = on; inspect() } },
-    options: () => ({ ...opt, sharp: opt.sharp || sharps().reduce((a, b) => Math.abs(dotsAt(b) - gl.getPixelRatio()) < Math.abs(dotsAt(a) - gl.getPixelRatio()) ? b : a) }), sharps,
+    options: () => ({ ...opt, res: Math.min(topRes(), opt.res || Math.round(gl.getPixelRatio() / devicePixelRatio * 10) * 10) }), topRes, smooth: gl.getContextAttributes().antialias,
     paces: () => paces().map(v => Math.round(v)).reverse(), pace: what => Math.round(paceOf(what)), setPace(what, v) { wish[what] = v }, freeze(on) { frozen = on; dirty = true }, // freeze: nothing moves by itself, while the settings lie over it
     info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, drawn: drawnAll, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
   }

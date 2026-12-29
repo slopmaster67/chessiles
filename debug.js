@@ -7,10 +7,12 @@ const short = n => n >= 1e6 ? (n / 1e6).toFixed(2) + ' M' : n >= 1e4 ? Math.roun
 export function createDebug(scene, P) {
   const box = document.body.appendChild(el('aside', undefined, { id: 'debug', hidden: true })); box.setAttribute('aria-label', 'Debug')
   let open = false; try { open = sessionStorage.getItem('debug') === '1' } catch {}
-  const ask = box.appendChild(el('input', undefined, { placeholder: 'Code', autocomplete: 'off', spellcheck: false })); ask.setAttribute('aria-label', 'Code')
+  const ask = box.appendChild(el('input', undefined, { placeholder: 'Code', autocomplete: 'off', autocapitalize: 'none', enterKeyHint: 'go', spellcheck: false })); ask.setAttribute('aria-label', 'Code')
+  const unlock = () => { open = true; try { sessionStorage.setItem('debug', '1') } catch {} show() }; ask.oninput = () => { if (ask.value.trim().toLowerCase() === WORD) { ask.blur(); unlock() } } // phone keyboards have no dependable Enter
   ask.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape' || e.key === '`' || e.code === 'Backquote') { e.preventDefault(); return toggle() } if (e.key !== 'Enter') return
-    if (ask.value.trim().toLowerCase() === WORD) { open = true; try { sessionStorage.setItem('debug', '1') } catch {} show() } else { ask.value = ''; ask.classList.remove('no'); void ask.offsetWidth; ask.classList.add('no') } }
+    if (ask.value.trim().toLowerCase() === WORD) unlock(); else { ask.value = ''; ask.classList.remove('no'); void ask.offsetWidth; ask.classList.add('no') } }
 
+  box.prepend(Object.assign(el('button', 'Close', { type: 'button', className: 'shut' }), { onclick: () => toggle() }))
   const part = title => { const s = box.appendChild(el('section')); s.append(el('h3', title)); return s }, keys = (s, ...kids) => { const d = s.appendChild(el('div', undefined, { className: 'keys' })); d.append(...kids); d.style.marginTop = s.children.length > 2 ? '5px' : ''; return d }
   const button = (text, act) => { const b = el('button', text, { type: 'button' }); b.onclick = () => { act(b); b.blur() }; return b }
   const choice = (all, first, name) => { const s = el('select'); s.setAttribute('aria-label', name); if (first) s.append(el('option', first, { value: '' })); for (const [id, v] of Object.entries(all)) s.append(el('option', v.name || v, { value: id })); return s }
@@ -32,7 +34,7 @@ export function createDebug(scene, P) {
   let drawn = ''; const follow = () => { const n = P.museumNow(), on = !!n && n.entry !== undefined; box.classList.toggle('tour', on); wind.disabled = !on; if (!on) { if (drawn) { drawn = ''; cutsAt.replaceChildren(); wind.value = 0; hold.textContent = 'Pause' } return }
     entry.value = n.entry; hold.textContent = n.held ? 'Play' : 'Pause'; if (!winding) wind.value = n.k; const key = n.entry + n.shots.map(s => s.name + s.from).join(); if (key !== drawn) { drawn = key; cutsAt.replaceChildren(...n.shots.map((s, i) => button(i + 1 + ' ' + s.name, () => P.tour.seek(s.from + 0.0005)))) } [...cutsAt.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n.i)) }
   addEventListener('keydown', e => { if (box.hidden || !P.museumNow() || P.museumNow().entry === undefined) return; const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (by) { e.preventDefault(); step(by) } else if (e.key === ' ') { e.preventDefault(); hold.onclick() } })
-  keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Live game', () => P.museum({ kind: 'live' })), button('Else', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
+  keys(show1, button('Start', () => P.museum()), button('Boards', () => P.museum({ kind: 'board' })), button('Your games', () => P.museum({ kind: 'own' })), button('Position of the day', () => P.museum({ kind: 'day' })), button('Live game', () => P.museum({ kind: 'live' })), button('Else', () => P.museum({ kind: 'life' })), button('Rainbow', () => P.museum({ kind: 'pieces', rare: true })))
   const end = part('Leave'); keys(end, button('Back to the menu', () => P.back()), button('Close', () => toggle()))
 
   const times = [], made = []; let last = 0, told = 0, running = false
@@ -44,7 +46,7 @@ export function createDebug(scene, P) {
     for (const k in say) rows[k].textContent = say[k]
     const c = graph.getContext('2d'), ink = getComputedStyle(box); c.clearRect(0, 0, 246, 55); c.fillStyle = ink.getPropertyValue('--line'); c.fillRect(0, 55 - 16.7 * 1.3, 246, 1); c.fillStyle = ink.color; times.forEach((t, x) => { const h = Math.min(55, t * 1.3); c.fillRect(x, 55 - h, 1, h) }) // the line: 60 pictures a second
   }
-  function show() { ask.hidden = open; ask.style.display = open ? 'none' : ''; for (const s of box.querySelectorAll('section')) s.hidden = !open; if (!open) { ask.value = ''; ask.focus() } else if (!running) { running = true; last = 0; times.length = 0; requestAnimationFrame(tick) } }
+  function show() { box.classList.toggle('shy', !open); ask.hidden = open; ask.style.display = open ? 'none' : ''; for (const s of box.querySelectorAll('section')) s.hidden = !open; if (!open) { ask.value = ''; ask.focus() } else if (!running) { running = true; last = 0; times.length = 0; requestAnimationFrame(tick) } }
   function toggle() { box.hidden = !box.hidden; if (!box.hidden) show(); else document.activeElement?.blur() }
   return { toggle }
 }

@@ -28,20 +28,20 @@ export function rival(rating, played, before, boss, met, seen = {}) { // placeme
   return { name: botName([before]), color: '', elo: Math.round(Math.min(HIGH, Math.max(LOW, elo)) / 10) * 10, style: any(Object.keys(STYLES)), setup: rivalSetup(elo) }
 }
 
-export function climb(name, on, stage = null) { // stage: { foe, game } a match only for show, nothing of it is kept or counted
+export function climb(name, on, stage = null) { // stage: { foe, game } a match only for show, nothing of it is kept or counted. you: which side is yours. tries: after so many of your moves without a mate it is over. free: no rating is shown
   let S; try { S = JSON.parse(localStorage.getItem('climb')) } catch {}
-  if (stage) S = { rating: S?.rating || START, scores: Array(PLACEMENT + 1).fill(1), foe: stage.foe || rival(S?.rating || START, 0), game: stage.game || null, gain: 0, color: S?.color }
+  if (stage) S = { rating: S?.rating || START, scores: Array(PLACEMENT + 1 + (stage.you || 0)).fill(1), foe: stage.foe || rival(S?.rating || START, 0), game: stage.game || null, gain: 0, color: S?.color }
   if (!S?.foe) S = { rating: START, scores: [], foe: rival(START, 0), game: null, gain: 0 }
   let picked = ''; try { picked = localStorage.getItem('color') || '' } catch {}
   if (picked || !S.color || S.color === '#d93a40') S.color = picked || '#2f6ae8' // you are blue until you pick something else
-  let nick = name, asked = -1, askedAt = 0
+  let nick = name, asked = -1, askedAt = 0, used = 0; const born = Date.now()
   const me = () => S.scores.length % 2 ^ (S.game?.over ? 1 : 0) // you start every other game; a finished one is already counted
   const keep = () => { if (!stage) try { localStorage.setItem('climb', JSON.stringify(S)) } catch {} }
   function show() {
     if (!S.foe.legend && !S.foe.unrated) S.foe.color = near('#d93a40', S.color) ? S.foe.color && !near(S.foe.color, S.color) ? S.foe.color : freeColor([S.color]) : '#d93a40' // the enemy is red, unless you are
     keep()
     const you = me(), seats = [0, 1].map(s => s === you ? { name: nick, color: (S.foe.legend && S.color === RAINBOW || S.foe.unrated && near(S.color, S.foe.color)) && !S.game?.over ? '#2f6ae8' : S.color, on: true, taken: true, host: true, ...setup() } : { name: S.foe.name, color: S.foe.color, on: true, taken: true, yields: true, ...S.foe.setup })
-    const v = { t: 'room', mode: 'solo', phase: S.game ? 'play' : 'lobby', game: S.game, seats, you, host: true, teams: null, clock: 0, time: null, helper: false, climb: { rating: S.rating, scores: S.scores, foe: S.foe, gain: S.gain } }
+    const v = { t: 'room', mode: 'solo', phase: S.game ? 'play' : 'lobby', game: S.game, seats, you, host: true, teams: null, clock: 0, time: null, helper: false, climb: { rating: S.rating, scores: S.scores, foe: S.foe, gain: S.gain, free: !!stage?.free, day: stage?.day } }
     on.room(structuredClone(v)); answer()
   }
   function set(g) {
@@ -51,7 +51,7 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
   }
   function answer() { // the computer's turn: it thinks in the background
     const g = S.game; if (!g || g.over || seatOf(g) === me() || asked === g.n) return
-    asked = g.n; askedAt = Date.now() + (g.n ? 0 : MEET)
+    asked = g.n; askedAt = Math.max(Date.now(), stage?.free ? born + 1600 : 0) + (g.n ? 0 : MEET) // time to look around first
     const trick = S.foe.bends && g.n > 4 && (Math.random() < S.foe.bends || g.n > 8 && !S.bent) ? trick1(g) : null; if (g.n < 2) S.bent = false
     const done = m => setTimeout(() => { if (S.game !== g) return; asked = -1; if (trick) { S.bent = true; return set(commit(g, trick)) } set(play(g, m || {}) || play(g, S.foe.worst ? worst(g) : botMove(g))) }, Math.max(0, THINK_MS - Date.now() + askedAt))
     ask(g, { ...strength(S.foe.elo), style: S.foe.style, worst: S.foe.worst }).then(done)
@@ -62,7 +62,7 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
     if (m.t === 'setup') show()
     if (m.t === 'color') { S.color = m.color; show() }
     if (m.t === 'start' && !S.game) { asked = -1; S.met ||= !!S.foe.legend; S.met2 ||= !!S.foe.worst; S.met3 ||= !!S.foe.bends; S.game = deal(S.foe, 1 - me()); show() }
-    if (m.t === 'move' && S.game && !S.game.over && seatOf(S.game) === me() && m.n === S.game.n) { const g = play(S.game, m); if (g) set(g) }
+    if (m.t === 'move' && S.game && !S.game.over && seatOf(S.game) === me() && m.n === S.game.n) { const g = play(S.game, m); if (g) set(++used === stage?.tries && !g.over ? resign(g, me(), 'late') : g) }
     if (m.t === 'resign' && S.game && !S.game.over) set(resign(S.game, me()))
     if (stage && m.t === 'win' && S.game && !S.game.over) return set(resign(S.game, 1 - me()))
     if (stage && m.t === 'lobby') return on.leave()

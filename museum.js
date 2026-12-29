@@ -1,9 +1,11 @@
 // When nobody touches the menu for a while: a small chess museum filmed like a car show. Famous games, traps and openings with a short story, our boards and pieces up close, and now and then a game that goes on in the background.
-import { newGame, play, botMove, boardFor } from './rules.js'
+import { newGame, play, botMove, boardFor, inCheck, movesFrom } from './rules.js'
 import { read } from './book.js'
 import { strength, ask } from './bot.js'
 import { RAINBOW } from './colors.js'
 import { BOARDS } from './stuff.js'
+import { daily } from './daily.js'
+import { past } from './past.js'
 import { OPENINGS, TRAPS, GAMES, MODERN, FACTS, LIFE } from './exhibits.js'
 
 export function replay(moves) { moves = moves.replace(/=$/, ''); if (moves.includes('/')) return drawn(moves); let g = newGame('duel'); for (const t of moves.split(' ')) { const m = read(g, t), n = m && play(g, m); if (!n) throw Error('not a legal move: ' + t); g = n } return g }
@@ -75,7 +77,13 @@ export function opening(style, h, all, boards, W, H) {
 }
 
 export const ROOMS = { Openings: OPENINGS, Traps: TRAPS, 'Great games': GAMES, Today: MODERN, 'Good to know': FACTS, 'Everything else': LIFE }, CATALOG = Object.values(ROOMS).flatMap(l => l.map(r => [l === LIFE ? 'life' : 'story', ...r])) // everything, numbered. For the debug panel
-export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) }
+const fair = g => { const men = g.at.filter(p => p && p.k !== 'k'); return !g.over && g.at.filter(p => p?.k === 'k').length === 2 && (men.length > 2 || men.some(p => 'pqr'.includes(p.k))) && !inCheck(g, 1 - g.turn) && g.at.some((p, i) => p?.s === g.turn && movesFrom(g, i).length) }
+export function onward(moves) { // { g, you } or null: the game goes on from what you see. You are the one who just moved; after a mate it goes back three moves and you find it yourself
+  let g = replay(moves), you = g.last ? 1 - g.turn : 0; if (/[#=]$/.test(moves) && moves.includes('/')) return null
+  if (g.over) { const list = moves.replace(/=$/, '').split(' '); if (g.over.team < 0) return null; g = list.length > 3 ? replay(list.slice(0, -3).join(' ')) : newGame('duel'); you = g.turn }
+  return fair(g) ? { g, you } : null
+}
+export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on), fresh(): is today's position still to be played }
   let run = 0, open = false, star = null, show1 = null // show1: the exhibit on now, with its own clock, so it can stand still or be wound back
   const from1 = [OPENINGS, TRAPS, GAMES, MODERN, FACTS].map(l => bag(() => l)), shelf = bag(() => [0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4]), life = bag(() => LIFE), show = bag(() => Object.keys(BOARDS)), pair = bag(() => PAIRS), kind = bag(() => ['story', 'story', 'story', 'story', 'board', 'board', 'pieces', 'live']), begin = bag(() => Object.keys(OPENERS)), wait = ms => new Promise(d => setTimeout(d, ms))
   const place = () => { let t = show1.clock, i = 0; while (i < show1.cuts.length - 1 && t >= show1.cuts[i].s * 1000) t -= show1.cuts[i++].s * 1000; const cut = show1.cuts[i]; return { i, cut, ms: t, t: Math.min(1, t / cut.s / 1000), over: t >= cut.s * 1000 } }
@@ -91,18 +99,22 @@ export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) 
     for (const h of heroes) { const s = SHOTS[kind1](h, all); if (s) return { ...s, star: h, name: kind1, all: kind1 === 'crane' || kind1 === 'top' } } // the next piece, if this one stands too much in the crowd
     return { ...SHOTS.sweep(hero, all), star: hero, name: 'sweep' }
   }
+  let lastOwn = '', shownDay = false
   async function exhibit(me, first, only) {
-    const [what, ...entry] = only?.entry !== undefined ? CATALOG[only.entry] : [only?.kind || (first ? 'story' : Math.random() < 0.05 ? 'life' : kind())], rare = Math.random() < 1 / 60, colors = [...pair()]; if (Math.random() < 0.5) colors.splice(0, 2, ...PAIRS[0]); if (rare || only?.rare) colors[Math.random() < 0.5 ? 0 : 1] = RAINBOW
-    const a = only?.board || show(), sides = what !== 'board' && Math.random() < 0.45 ? [a, show()] : [a, a]; let g, title = '', story = '', shots
-    if (what === 'story') { const [n, s, m] = entry.length ? entry : from1[shelf()](); title = n; story = s; g = replay(m); shots = [m.includes('/') && stand(g).length < 24 ? pick(['above', 'down']) : 'first', pick(['curve', 'portrait']), pick(['floor', 'squad', 'sweep']), pick(['curve', 'portrait', 'crane', 'top'])] }
+    const own = only?.kind === 'own' || !only?.kind && !first && Math.random() < 1 / 8 ? past() : [], free1 = !only?.kind && only?.entry === undefined
+    let [what, ...entry] = only?.entry !== undefined ? CATALOG[only.entry] : [free1 && first && (only?.asked || !shownDay) && ui.fresh() ? 'day' : own.length && free1 ? 'own' :  only?.kind || (first ? 'story' : Math.random() < 0.05 ? 'life' : kind())]; if (what === 'own' && !own.length) what = 'story'; const rare = Math.random() < 1 / 60, colors = [...pair()]; if (Math.random() < 0.5) colors.splice(0, 2, ...PAIRS[0]); if (rare || only?.rare) colors[Math.random() < 0.5 ? 0 : 1] = RAINBOW
+    const a = only?.board || show(), sides = what !== 'board' && Math.random() < 0.45 ? [a, show()] : [a, a]; let g, title = '', story = '', shots, onto = () => null
+    if (what === 'day') { const d = daily(); shownDay = true; g = d.g; title = 'Position of the day'; story = `${d.you ? 'Black' : 'White'} moves and gives mate in ${d.moves > 1 ? 'two' : 'one'}. It is the same position for everyone, and you have one try.`; onto = () => ({ ...d, day: d.day }); shots = ['first', 'portrait', 'crane'] }
+    else if (what === 'own') { const e = pick(own.length > 1 ? own.filter(e => e.title + e.story !== lastOwn) : own) || own[0]; lastOwn = e.title + e.story; ({ g, title, story } = e); colors.splice(0, 2, ...e.colors); sides.splice(0, 2, ...e.boards.map(b => BOARDS[b] ? b : 'slate')); onto = () => e.play; shots = ['first', 'portrait', pick(['floor', 'squad', 'sweep']), pick(['curve', 'crane', 'top'])] }
+    else if (what === 'story') { const [n, s, m] = entry.length ? entry : from1[shelf()](); title = n; story = s; g = replay(m); onto = () => onward(m); shots = [m.includes('/') && stand(g).length < 24 ? pick(['above', 'down']) : 'first', pick(['curve', 'portrait']), pick(['floor', 'squad', 'sweep']), pick(['curve', 'portrait', 'crane', 'top'])] }
     else if (what === 'life') { [title, story] = entry.length ? entry : life(); g = few(); shots = ['first', pick(['corner', 'tiles'])] }
     else if (what === 'board') { g = few(); shots = [pick(['tiles', 'corner']), pick(['crane', 'top']), pick(['corner', 'tiles'])] }
     else if (what === 'pieces') { g = newGame('duel'); shots = ['squad', 'curve', 'portrait', 'floor', 'curve'] }
-    else { g = replay(pick(OPENINGS)[2]); for (let i = 0; i < 6 && !g.over; i++) { const n = play(g, botMove(g)); if (!n || n.over) break; g = n } shots = ['crane', 'sweep', 'portrait', 'crane'] }
+    else { g = replay(pick(OPENINGS)[2]); for (let i = 0; i < 6 && !g.over; i++) { const n = play(g, botMove(g)); if (!n || n.over) break; g = n } shots = ['crane', 'sweep', 'portrait', 'crane']; onto = () => fair(g) ? { g, you: g.turn } : null }
     if (only?.shots) shots = only.shots
     await Promise.all([...new Set(sides)].map(scene.warm)); if (run !== me) return
     ui.veil(true); await wait(only?.entry !== undefined ? 210 : first ? 420 : 520); if (run !== me) return
-    const live = what === 'live', S = show1 = { cuts: [], clock: 0, held: !!only?.held, entry: only?.entry, title }, add = () => S.cuts.push(shoot(shots[S.cuts.length], S.cuts.length, g, sides, title))
+    const live = what === 'live', S = show1 = { cuts: [], clock: 0, held: !!only?.held, entry: only?.entry, title, onto }, add = () => S.cuts.push(shoot(shots[S.cuts.length], S.cuts.length, g, sides, title))
     ui.text(); open = true; table(g, sides, colors); do add(); while (!live && S.cuts.length < shots.length) // a live game moves on, so its shots are chosen when they are due
     scene.film(film); setTimeout(() => run === me && ui.veil(false), 120)
     if (live) (async () => { while (run === me && show1 === S && !g.over) { const at = Date.now(), m = await ask(g, { ...strength(1500), style: 'Attacker' }); await wait(Math.max(0, 2300 - Date.now() + at)); if (run !== me || show1 !== S) return; const n = play(g, m || {}) || play(g, botMove(g)); if (!n) return; g = n; const s = S.cuts.at(-1).star, now1 = stand(g).find(o => o.id === s.id); if (now1) { s.tx = now1.x; s.tz = now1.z } else s.lost = true; scene.setGame(g, false); scene.mark({ game: g, last: g.last }) } })()
@@ -114,6 +126,7 @@ export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on) 
   return {
     get on() { return !!run }, get browsing() { return !!run && show1?.entry !== undefined },
     async start(only) { const me = run = Math.random() + 1; for (let n = 0; run === me; n++) { try { await exhibit(me, !n, only?.entry === undefined ? only : { ...only, entry: (only.entry + n) % CATALOG.length }) } catch (e) { console.error('museum', e); await wait(1500) } if (only?.once) break } },
+    here() { const p = run && open && show1?.onto(); return p ? { ...p, title: show1.title } : null }, // what "Play from here" would start
     get open() { return open }, // the stage is ours: the menu's pieces are gone
     stop() { run = 0; ui.text() }, close() { open = false; show1 = null; scene.film(null) },
     hold(on) { if (show1) show1.held = on }, seek(k) { if (show1) show1.clock = k * (show1.cuts.reduce((n, c) => n + c.s, 0) * 1000 - 1) },

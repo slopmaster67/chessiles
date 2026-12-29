@@ -197,6 +197,9 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
 {
   const { OPENINGS, TRAPS, GAMES, MODERN, FACTS } = await import('./exhibits.js'), { replay } = await import('./museum.js'), shows = [...OPENINGS, ...TRAPS, ...GAMES, ...MODERN, ...FACTS], stuck = g => !allMoves({ ...g, turn: 1 }).length, held = g => inCheck(g, 1)
   const wrong = shows.filter(([, , m]) => { try { const g = replay(m); return m.includes('/') ? m.split('/').length !== 8 || m.split('/').some(r => [...r.replace(/[#=]/, '')].reduce((n, c) => n + (+c || 1), 0) !== 8) || /[#=]$/.test(m) && !(stuck(g) && held(g) === m.endsWith('#')) : !!g.over !== /[#=]$/.test(m) } catch { return true } }).map(r => r[0])
+  { const { ALL, daily } = await import('./daily.js'), all = g => allMoves(g).map(m => play(g, m)).filter(Boolean), mated = g => all(g).some(n => n.over?.team === g.turn)
+    ok('daily: every position is an exact mate', ALL.map((t, i) => { const d = daily(i); if (d.title !== t || d.g.turn !== d.you) return t; if (d.moves === 1) return mated(d.g) ? '' : t; return !mated(d.g) && all(d.g).some(n => !n.over && all(n).every(k => !k.over && mated(k))) ? '' : t }).filter(Boolean), [])
+    const { onward } = await import('./museum.js'), X1 = await import('./exhibits.js'), on1 = [X1.OPENINGS, X1.TRAPS, X1.GAMES, X1.MODERN, X1.FACTS].flat().map(r => [r[0], onward(r[2])]); ok('museum: whatever can be played on has a move', on1.filter(([, p]) => p && (p.g.over || !allMoves(p.g).length)).map(p => p[0]), []); console.log('     can be played on:', on1.filter(p => p[1]).length, 'of', on1.length) }
   ok("museum: every title is there once", [...shows, ...(await import("./exhibits.js")).LIFE].map(r => r[0]).filter((t, i, l) => l.indexOf(t) !== i), [])
   ok('museum: every game can be played, every mate is one', wrong, [])
 }
