@@ -1,0 +1,163 @@
+// Rooms. The host's browser runs the room and checks every move; friends connect straight to it (WebRTC through PeerJS).
+import { MODES, newGame, play, resign, botMove } from './rules.js'
+
+const PEER = 'chessiles-', AWAY_MS = 15000, BONUS_MS = 5000, CLOCKS = [3, 5, 10, 0], BOT_MS = 900, PING_MS = 3000, LOST_MS = 14000
+const letters = 'abcdefghjkmnpqrstuvwxyz23456789'
+export const newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map(n => letters[n % letters.length]).join('')
+const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+const saved = code => { try { return JSON.parse(sessionStorage.getItem('room-' + code)) } catch { return null } }
+export const isHost = code => !!saved(code)
+function myToken() {
+  let t = sessionStorage.getItem('token')
+  if (!t) sessionStorage.setItem('token', t = newCode() + newCode())
+  return t
+}
+
+// on: { room(view), say(message), log(messages), status(text or null) }. Returns { send, close }.
+export function host(code, mode, name, on) {
+  const me = myToken(), people = new Map() // token -> { send }
+  const seat = () => ({ token: null, name: '', left: 0 })
+  let R = saved(code) || { mode, phase: 'lobby', seats: Array.from({ length: MODES[mode].seats }, seat), game: null }
+  R.clock ??= CLOCKS[0]; R.since = Date.now() // minutes each, 0 = no clock. Time does not run while the host is away.
+  let botAt = 0, peer, closed = false
+
+  const online = s => !!s.token && people.has(s.token)
+  const left = () => R.time[R.game.turn] - (R.game.over ? 0 : Date.now() - R.since)
+  const view = token => ({
+    t: 'room', clock: R.clock, time: R.phase === 'play' && R.clock ? R.time.map((ms, i) => i === R.game.turn ? left() : ms) : null, mode: R.mode, phase: R.phase, game: R.game, host: token === me, you: R.seats.findIndex(s => s.token === token),
+    seats: R.seats.map(s => ({ name: s.name, on: online(s), taken: !!s.token, host: s.token === me })),
+  })
+  const keep = () => sessionStorage.setItem('room-' + code, JSON.stringify(R))
+  const share = () => {
+    keep()
+    for (const [token, p] of people) p.send(view(token))
+  }
+  const sit = (token, nick) => {
+    let s = R.seats.find(s => s.token === token)
+    s ||= R.seats.find(s => s.token && !online(s)) || R.seats.find(s => !s.token) // a seat someone left first, then a bot's
+    if (!s) return // room is full: watch
+    s.token = token; s.name = clean(nick, 14) || (s.name && R.phase === 'play' ? s.name : '')
+  }
+  const setGame = g => {
+    if (R.clock && R.game && !R.game.over) { // the mover's clock stops and gets a few seconds back
+      const s = R.game.turn, moved = g.n > R.game.n && g.last !== R.game.last
+      if (moved || g.turn !== s || g.over) { R.time[s] = Math.max(0, left()) + (moved ? BONUS_MS : 0); R.since = Date.now() }
+    }
+    R.game = g; botAt = 0; share() }
+  function hear(token, m) {
+    if (!m || typeof m !== 'object') return
+    const i = R.seats.findIndex(s => s.token === token), s = R.seats[i], p = people.get(token)
+    if (m.t === 'name' && s) { s.name = clean(m.name, 14); share() }
+    if (m.t === 'sit' && R.phase === 'lobby' && R.seats[m.seat] && !online(R.seats[m.seat])) {
+      const old = s ? { ...s } : { token, name: clean(m.name, 14), left: 0 }
+      if (s) Object.assign(s, seat())
+      Object.assign(R.seats[m.seat], old); share()
+    }
+    if (m.t === 'say' && s && Date.now() - (p.said || 0) > 350) {
+      const text = clean(m.text, 120)
+      if (text) { p.said = Date.now(); const line = { t: 'say', seat: i, name: s.name, text }; R.log = [...(R.log || []), line].slice(-50); keep(); for (const q of people.values()) q.send(line) }
+    }
+    if (m.t === 'move' && s && R.phase === 'play' && R.game.turn === i && !R.game.over && m.n === R.game.n) {
+      const g = play(R.game, { from: m.from, to: m.to, promo: m.promo })
+      if (g) setGame(g); else p.send(view(token))
+    }
+    if (m.t === 'resign' && s && R.phase === 'play') setGame(resign(R.game, i))
+    if (token !== me) return
+    if (m.t === 'start') { R.phase = 'play'; R.game = null; R.time = R.seats.map(() => R.clock * 60000); R.since = Date.now(); setGame(newGame(R.mode)) }
+    if (m.t === 'clock' && R.phase === 'lobby') { R.clock = CLOCKS[(CLOCKS.indexOf(R.clock) + 1) % CLOCKS.length]; share() }
+    if (m.t === 'lobby') { R.phase = 'lobby'; R.game = null; share() }
+  }
+  const tick = setInterval(() => { // bots play for empty seats at once, and for people who dropped out after a while
+    const now = Date.now()
+    for (const [token, p] of people) if (p.dc) {
+      if (now - p.seen > LOST_MS) drop(token, p)
+      else if (now - p.pinged > PING_MS) { p.pinged = now; p.send({ t: 'ping' }) }
+    }
+    if (R.phase !== 'play' || !R.game || R.game.over) return
+    if (R.clock && left() <= 0) return setGame(resign(R.game, R.game.turn, 'time'))
+    const s = R.seats[R.game.turn]
+    if (online(s) || (s.token && now - s.left < AWAY_MS)) { botAt = 0; return }
+    if (!botAt) botAt = now + BOT_MS
+    else if (now >= botAt) { const m = botMove(R.game); if (m) setGame(play(R.game, m)) }
+  }, 300)
+  function drop(token, p) {
+    if (people.get(token) !== p) return
+    people.delete(token)
+    const s = R.seats.find(s => s.token === token)
+    if (s) { if (R.phase === 'lobby') Object.assign(s, seat()); else s.left = Date.now() }
+    try { p.dc.close() } catch {}
+    share()
+  }
+  function accept(dc) {
+    let token = null, p = null
+    dc.on('data', raw => {
+      if (typeof raw !== 'string' || raw.length > 2000) return
+      let m; try { m = JSON.parse(raw) } catch { return }
+      if (!m) return
+      if (!token) {
+        if (m.t !== 'hello' || typeof m.token !== 'string' || m.token.length < 12 || m.token === me) return dc.close()
+        token = m.token
+        p = { dc, seen: Date.now(), pinged: 0, send: x => { if (dc.open) dc.send(JSON.stringify(x)) } }
+        people.get(token)?.dc?.close()
+        people.set(token, p); sit(token, m.name); share()
+        if (R.log) p.send({ t: 'log', lines: R.log })
+        return
+      }
+      p.seen = Date.now()
+      if (people.get(token) === p) hear(token, m)
+    })
+    const gone = () => { if (p) drop(token, p) }
+    dc.on('close', gone); dc.on('error', gone)
+  }
+  function open(tries = 0) {
+    if (closed) return
+    peer = new window.Peer(PEER + code)
+    peer.on('open', () => on.status(null))
+    peer.on('connection', accept)
+    peer.on('disconnected', () => { if (!closed && !peer.destroyed) setTimeout(() => { try { peer.reconnect() } catch {} }, 1500) })
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' || (e.type !== 'peer-unavailable' && !peer.open)) { // after a reload the old name frees up within seconds
+        on.status(tries > 2 ? 'Can’t reach the invite service. Retrying…' : 'Opening the room…')
+        peer.destroy(); setTimeout(open, 2000, tries + 1)
+      }
+    })
+  }
+  people.set(me, { send: m => queueMicrotask(() => m.t === 'say' ? on.say(m) : m.t === 'log' ? on.log(m.lines) : on.room(structuredClone(m))) })
+  sit(me, name); on.status('Opening the room…'); open(); share()
+  if (R.log) people.get(me).send({ t: 'log', lines: R.log })
+  addEventListener('pagehide', () => peer?.destroy())
+  return { send: m => hear(me, m) }
+}
+
+export function join(code, name, on) {
+  const token = myToken()
+  let peer, dc, seen = 0, retry = 0, everIn = false
+  const again = text => {
+    on.status(text); clearTimeout(retry)
+    retry = setTimeout(open, 2000)
+  }
+  function open() {
+    try { peer?.destroy() } catch {}
+    const mine = peer = new window.Peer(), live = () => mine === peer
+    seen = Date.now()
+    peer.on('error', e => live() && again(e.type === 'peer-unavailable' ? (everIn ? 'The host left. Waiting for them to come back…' : 'This room isn’t open right now. Waiting for the host…') : 'Connection problem. Retrying…'))
+    peer.on('open', () => {
+      if (!live()) return
+      const link = dc = peer.connect(PEER + code, { reliable: true, serialization: 'raw' })
+      link.on('open', () => link.send(JSON.stringify({ t: 'hello', token, name: name() })))
+      link.on('data', raw => {
+        if (!live()) return
+        const m = JSON.parse(raw); seen = Date.now()
+        if (m.t === 'ping') link.send('{"t":"pong"}')
+        if (m.t === 'room') { everIn = true; on.status(null); on.room(m) }
+        if (m.t === 'say') on.say(m)
+        if (m.t === 'log') on.log(m.lines)
+      })
+      link.on('close', () => live() && again('Reconnecting…'))
+    })
+  }
+  setInterval(() => { if (Date.now() - seen > LOST_MS) { seen = Date.now(); again(everIn ? 'Reconnecting…' : 'Still trying to connect…') } }, 1000)
+  on.status('Joining…'); open()
+  addEventListener('pagehide', () => peer?.destroy())
+  return { send: m => { if (dc?.open) dc.send(JSON.stringify(m)) } }
+}
