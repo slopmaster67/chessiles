@@ -459,9 +459,10 @@ function middle(id) { // the board on show glides to the middle
   row.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false } }, true)
   addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || !suite || writing()) return; e.preventDefault(); const n = row.children.length / 3, all = [...row.children].slice(0, n); row.children[n + (all.findIndex(b => b.value === suite) + d + n) % n]?.click() }) }
 function drawWardrobe() { // the boards and effects below the board on show
+  if (!suite) return
   const s = owned(), [boards, effects] = $('wardrobe').children, [title, line] = $('shown').children, has = (kind, id) => id === '' || s[kind + 's'].includes(id)
   if (drawn !== night) { drawn = night
-    const chip = (kind, id, name) => { const b = el('button', '', kind === 'effect' ? name : ''); b.type = 'button'; b.value = id; b.setAttribute('aria-label', name); b.onclick = () => { if (has(kind, id)) { put(kind, id); room.send({ t: 'setup', ...setup() }) } if (kind === 'board') { suite = id; scene.setBoards([id, id], scene.reskin) } else demo(id); drawWardrobe() }; return b }
+    const chip = (kind, id, name) => { const b = el('button', '', kind === 'effect' ? name : ''); b.type = 'button'; b.value = id; b.setAttribute('aria-label', name); b.onclick = () => { if (!suite) return; if (has(kind, id)) { put(kind, id); room.send({ t: 'setup', ...setup() }) } if (kind === 'board') { suite = id; scene.setBoards([id, id], scene.reskin) } else demo(id); drawWardrobe() }; return b }
     boards.replaceChildren(...[0, 1, 2].flatMap(lap => Object.entries(BOARDS).map(([id, b]) => { const e = chip('board', id, b.name); e.append(Object.assign(new Image(), { src: 'boards/' + id + (night ? '-night' : '') + '.webp', alt: '', draggable: false })); if (lap !== 1) { e.tabIndex = -1; e.setAttribute('aria-hidden', 'true') } return e })))
     effects.replaceChildren(chip('effect', '', 'None'), ...Object.entries(EFFECTS).map(([id, name]) => chip('effect', id, name))) }
   for (const b of boards.children) { b.setAttribute('aria-pressed', b.value === suite); b.classList.toggle('locked', !has('board', b.value)) }

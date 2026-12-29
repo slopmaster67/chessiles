@@ -281,8 +281,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     mats = list.map(c => candy(c)) // not map(candy): the index would arrive as fx
     for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
     own = -1; close = null; unhand()
-    pieces.clear(); prepare(); paint()
-    if (!rebuilt) return
+    pieces.clear(); prepare(); if (!rebuilt) return paint()
     stash(); world.traverse(o => o.geometry?.dispose()); world.clear()
     const uses = new Map(); for (const c of board.cells) for (const k of c.keys) uses.set(k, (uses.get(k) || 0) + 1)
     for (const c of board.cells) c.outer = c.keys.map(k => uses.get(k) === 1)
