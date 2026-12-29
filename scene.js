@@ -159,7 +159,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   function prime(kind) {
     if (!shapes.p) return
     if (!kept.has('')) { // the plain way to go: the piece that flashes, and its chips
-      const g = new T.Group(), a = new T.Mesh(shapes.p, candy('#ffffff', { cut: { value: 0 }, flash: { value: 1 }, glow: { value: new T.Color('#fff') } })); a.receiveShadow = true; g.add(a, new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1)); kept.set('', g)
+      const g = new T.Group(), a = new T.Mesh(shapes.p, candy('#ffffff', { cut: { value: 0 }, flash: { value: 1 }, glow: { value: new T.Color('#fff') } })); a.receiveShadow = true; g.add(a, new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), strike('blast', 0, 0).group, flare(0, 0).group); kept.set('', g) // with the older effects and Ember's little fire
       const build = to => { gl.setRenderTarget(to); try { return gl.compileAsync(g, cam, scene) } finally { gl.setRenderTarget(null) } }
       build(null).then(() => build(glass)).catch(() => {})
     }

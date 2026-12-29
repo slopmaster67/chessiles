@@ -130,15 +130,11 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 @media (max-width: 640px) { #modes { width: 100% } #modes button { flex: 1; padding: 0 5px; font-size: 13px } .who { font-size: 13px } .who span { max-width: 23vw } .who input { font-size: 13px; height: 34px; padding: 0 5px; max-width: 24vw } .who.team input { max-width: 44vw } #wait { flex: 1 0 100%; text-align: center; font-size: 13px } }
 /* corner: dark mode. Chaos: what is different this match */
 #dark, #house { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } .fading * { transition: none !important } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor }
-/* Chaos on: dark glass with a hair of split light along its rim, like the edge of a prism, and now and then one soft pass of the same light */
-@property --turn { syntax: '<angle>'; inherits: true; initial-value: 0deg }
+/* Chaos on: a purple infinity mirror, drawn by chaos.js. The plain purple below is only for browsers that cannot */
 :root { --prism: oklch(.8 .15 25), oklch(.86 .14 75), oklch(.9 .15 120), oklch(.87 .13 175), oklch(.8 .12 230), oklch(.7 .17 285), oklch(.75 .17 335) }
-#wild[aria-pressed=true] { position: relative; isolation: isolate; overflow: hidden; color: #f3f4f8; background: linear-gradient(#232733, #12141b); animation: turn 13s linear infinite }
-#wild[aria-pressed=true]::before { content: ''; position: absolute; z-index: 1; inset: 0; border-radius: inherit; padding: 1.5px; background: conic-gradient(from var(--turn) in oklch, var(--prism), oklch(.8 .15 25)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none }
-#wild[aria-pressed=true]::after { content: ''; position: absolute; z-index: -1; inset: -21px 0; width: 89px; rotate: 21deg; background: linear-gradient(90deg in oklch, #0000, oklch(.7 .17 285 / .3), oklch(.8 .12 230 / .42), oklch(.96 .02 200 / .6), oklch(.88 .13 100 / .42), oklch(.75 .16 30 / .3), #0000); filter: blur(5px); translate: -144px; animation: pass 5.5s cubic-bezier(.45, 0, .25, 1) infinite }
-#wild[aria-pressed=true] .t1 { fill: #3a4050 } #wild[aria-pressed=true] .t2 { fill: #566079 }
-@keyframes turn { to { --turn: 360deg } } @keyframes pass { 0%, 45% { translate: -144px } 80%, 100% { translate: 288px } }
-@media (prefers-reduced-motion: reduce) { #wild, #wild::before, #wild::after { animation: none !important } }
+#wild[aria-pressed=true] { position: relative; isolation: isolate; color: #fff; background: linear-gradient(#5a2a9c, #2a1257); text-shadow: 0 0 5px #1a0838, 0 1px 3px #1a0838 } #wild:has(.glass)[aria-pressed=true] { background: none }
+#wild .glass { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none } #wild[aria-pressed=false] .glass { display: none }
+#wild[aria-pressed=true] .t1 { fill: #2b1552 } #wild[aria-pressed=true] .t2 { fill: #b79bf0 }
 #twist { font-size: 13px; color: var(--soft); text-align: center } #twist b { color: var(--ink) }
 #reveal { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 5px; text-align: center; padding: 21px; pointer-events: none; animation: reveal 2.6s both } #reveal b { font-size: clamp(34px, 8vw, 89px); line-height: 1; font-weight: 800; letter-spacing: -.03em } #reveal span { font-size: 21px; font-weight: 600 } #reveal b, #reveal span { paint-order: stroke; -webkit-text-stroke: 8px var(--card) }
 @keyframes reveal { 0% { scale: .5; opacity: 0 } 9% { scale: 1.06; opacity: 1 } 14% { scale: 1 } 86% { scale: 1; opacity: 1 } 100% { scale: .92; opacity: 0 } }

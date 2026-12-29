@@ -32,7 +32,12 @@ const FREE = ['slate', 'green', 'checker', 'wood'] // everyone starts with these
 let mine = null
 const NEW = /[?&]player\b/.test(globalThis.location?.search || ''), KEY = NEW ? 'stuff-player' : 'stuff' // ?player: see the game as someone new does, kept apart from your own things
 const HERE = !NEW && ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname) // on your own computer everything is open
-const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} return mine = { boards: [...new Set([...(HERE ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (HERE ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), ...tidy(s) } }
+const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} const all = HERE || !!s.all; return mine = { all: !!s.all, boards: [...new Set([...(all ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (all ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), ...tidy(s) } }
+const OWNER = '9c8bf00adb658f6440dfa99b49bccdeadbcc6f1876e79ab727d5ed0cc4a490bf' // the scrambled code of the maker's own link
+export async function openAll(code) { // everything, in this browser, for good, whatever is added later too
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)); if ([...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') !== OWNER) return false
+  const s = read(); s.all = true; s.boards = Object.keys(BOARDS); s.effects = Object.keys(EFFECTS); keep(); return true
+}
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)) } catch {} }
 export const owned = () => read(), setup = () => tidy(read())
 export function wear(kind, id) { read()[kind] = id; keep() }

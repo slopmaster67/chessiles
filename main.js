@@ -6,7 +6,8 @@ import { askGrade } from './bot.js'
 import { createPicker } from './picker.js'
 import { host, join, isHost, newCode, FRIENDS } from './net.js'
 import { climb, PLACEMENT } from './climb.js'
-import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, rankOf } from './stuff.js'
+import { chaosGlass } from './chaos.js'
+import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, rankOf } from './stuff.js'
 import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash } from './colors.js'
 
 const SAY_MS = 6500
@@ -503,6 +504,7 @@ async function copy(e) {
 }
 $('copy').onclick = $('invite').onclick = copy
 $('swap').onclick = () => room.send({ t: 'swap' })
+{ const code = new URLSearchParams(location.search).get('key'); if (code) { history.replaceState(null, '', location.pathname + location.hash); openAll(code).then(yes => { if (yes) announceBig('All yours', 'Every board and effect') }) } } // taken out of the address at once, so it never ends up in an invite
 const goHome = () => { location.hash = '' }
 $('house').onclick = () => { // back to the menu
   if (R?.climb) { if (R.game.over) return room.send({ t: 'lobby' }); return go('climb') } // the game waits for you there
@@ -524,7 +526,7 @@ $('start').onclick = () => { if (at) keepAt('climb!'); if (R.paused) climbOn.roo
 $('again').onclick = () => waitingPrize ? showTreat() : room.send({ t: 'lobby' }) // too quick for the prize: it comes first
 
 $('helper').onclick = () => room.send({ t: 'helper' })
-$('wild').onclick = () => room.send({ t: 'wild' })
+$('wild').onclick = () => room.send({ t: 'wild' }); chaosGlass($('wild'))
 let night = document.documentElement.classList.contains('dark'), wasDark = null
 function lights(atOnce) { const on = night; if (on === wasDark) return; wasDark = on; const root = document.documentElement; root.classList.add('fading'); clearTimeout(lights.t); lights.t = setTimeout(() => root.classList.remove('fading'), 700); root.classList.toggle('dark', on); scene.setDark(on, atOnce); document.querySelector('meta[name=theme-color]').content = on ? '#12151c' : '#ffffff' }
 function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); $('dark').setAttribute('aria-pressed', on); lights(atOnce) }
