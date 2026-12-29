@@ -233,3 +233,9 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
 /* days in a row, above your name */
 #streak { display: flex; align-items: end; gap: 3px; white-space: nowrap } #streak[hidden] { display: none } #streak canvas { width: 35px; height: 43px } #streak b { font-size: 13px; line-height: 1; padding-bottom: 8px; color: var(--soft) } #streak.lit b { color: #d24f08 } .dark #streak.lit b { color: #ff9a45 }
 #bottom > #looks { background: none; box-shadow: none; padding: 0 }
+/* phones and tablets: nothing zooms by accident (small letters in a text box make an iPhone zoom in), and nothing heavy over the whole screen */
+@media (pointer: coarse) {
+  html, body { touch-action: pan-x pan-y } body { -webkit-touch-callout: none } button { touch-action: manipulation } input:not([type=range]) { font-size: 16px !important } .who input { max-width: 28vw } .who input::placeholder { font-size: 13px }
+  .dusk::view-transition-new(root) { mask: none; animation: dawn .34s ease-out both } #reveal.meet::before, #reveal.prism::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: color-mix(in srgb, var(--page) 82%, transparent) }
+}
+@keyframes dawn { from { opacity: 0 } }

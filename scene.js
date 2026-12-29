@@ -88,6 +88,7 @@ async function loadRelief() {
 const skinned = m => { m.normalMap = relief; m.normalMapType = T.ObjectSpaceNormalMap; return m }
 let SHAPES; [SHAPES, relief] = await Promise.all([loadShapes('./pieces.bin'), loadRelief()])
 export const phone = matchMedia('(pointer: coarse)').matches
+const few = (g, down = 4, round = 6) => { const W = 73, n = g.attributes.position.count, H = n / W; if (H % 1) return g; const rows = []; for (let i = 0; i < H - 1; i += down) rows.push(i); rows.push(H - 1); const idx = []; for (let r = 0; r < rows.length - 1; r++) for (let j = 0; j < W - 1; j += round) { const a = rows[r] * W + j, c = rows[r + 1] * W + j; idx.push(a, a + round, c + round, a, c + round, c) } const out = new T.BufferGeometry(); for (const k in g.attributes) out.setAttribute(k, g.attributes[k]); out.setIndex(idx); return out } // a pawn with only some of its rings and steps (bake.mjs spins it in 72)
 const bounces = { value: [new T.Color(LOOK.bounce), new T.Color(LOOK.bounce)] }, feels = { value: [0, 0] }, tints = { value: Array.from({ length: 4 }, () => new T.Color(1, 1, 1)) } // tints: the colour each square throws up: far light, far dark, near light, near dark. light from the board, for the far and the near half. feels: how strongly its colour shows on the pieces
 const underfoot = { value: [0, 0] }, party = { value: null } // the dance floor lights the pieces: one picture of eight by eight dots with the colour of every square right now, which each piece reads where it stands
 const upside = { value: 0 } // above 0 while the reflection is drawn: how far up it reaches
@@ -166,7 +167,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 50 })
   sun.position.set(-8, 19, 7); scene.add(sun)
 
-  const shapes = { ...SHAPES }, world = new T.Group(), marks = new T.Group(), pieces = new Map()
+  const shapes = { ...SHAPES, ...(phone && { p: few(SHAPES.p, 2, 2) }) }, world = new T.Group(), marks = new T.Group(), pieces = new Map()
   scene.add(world, marks)
   let board, mode, mats = [], colors = [], seat = 0, dirty = true, grabbed = null
   // selected piece: the same shape, a hair fatter, showing only its back faces = a thin outline
@@ -498,7 +499,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     let box = sand.step(dt || 0.016); aged += dt; if (aged > 1) { if (sand.old(aged)) box = [0, 0, SANDN - 1, SANDN - 1]; aged = 0 }
     if (box) { for (let j = box[1]; j <= box[3]; j++) for (let i = box[0]; i <= box[2]; i++) sandHalf[j * SANDN + i] = T.DataUtils.toHalfFloat(sand.h[j * SANDN + i]); printMap.needsUpdate = true } }
   let lawns = [false, false], towns = [false, false], rios = [false, false], sakuras = [false, false]
-  const { turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover } = createScenery({ clockwork, feetMap, opening, soft, grain })
+  const { turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover } = createScenery({ phone, clockwork, feetMap, opening, soft, grain })
   const overLawn = i => lawns[board.cells[i].mid[1] > 0 ? 1 : 0] ? 0.12 : 0 // marks lie on the tips of the grass, not under it
   function brush(list) { painted.fill(0); const c = new T.Color(); for (const [i, color, k] of list) { const [x, z] = board.cells[i].mid, n = ((Math.floor(z) + 4) * 8 + Math.floor(x) + 4) * 4; if (n < 0 || n > 252) continue; c.set(color); painted.set([c.r * 255, c.g * 255, c.b * 255, Math.max(painted[n + 3], k * 255)], n) } paintMap.needsUpdate = true } // the blades of a marked square take its colour
   let sheer = 0, pools3 = [false, false] // which half, far and near, is a pool
@@ -702,7 +703,6 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const paper = new T.Mesh(paperShape, ink(false, true)) // the chunks of exploding pieces
   // two more layers right in front of the camera, so it falls over the whole screen: paper, and small solid pawns
   const layer = (geo, n) => { const g = new T.InstancedBufferGeometry(); g.index = geo.index; for (const k of ['position', 'normal']) g.setAttribute(k, geo.attributes[k]); for (const k in slots) g.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(n * slots[k]), slots[k])); g.instanceCount = 0; g.most = n; return g }
-  const few = g => { const W = 73, n = g.attributes.position.count, H = n / W; if (H % 1) return g; const rows = []; for (let i = 0; i < H - 1; i += 4) rows.push(i); rows.push(H - 1); const idx = []; for (let r = 0; r < rows.length - 1; r++) for (let j = 0; j < W - 1; j += 6) { const a = rows[r] * W + j, c = rows[r + 1] * W + j; idx.push(a, a + 6, c + 6, a, c + 6, c) } const out = new T.BufferGeometry(); for (const k in g.attributes) out.setAttribute(k, g.attributes[k]); out.setIndex(idx); return out } // the peon in the confetti: only some of its rings (bake.mjs spins it in 72 steps)
   const rain = [new T.Mesh(layer(new T.PlaneGeometry(1, 1), MANY), ink(true)), new T.Mesh(layer(few(SHAPES.p), MINIS), ink(true, true))]
   for (const o of [paper, ...rain]) { o.frustumCulled = false; o.raycast = () => {} }
   let ended = false, endAt = 0, last = null
@@ -1162,7 +1162,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const sheet = new T.Scene(), flatCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), halton = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b) } return r }
   const blend = new T.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, transparent: true, uniforms: { tex: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D tex; uniform float k; varying vec2 at; void main() { gl_FragColor = vec4(texture2D(tex, at).rgb, k); }' })
   sheet.add(new T.Mesh(new T.PlaneGeometry(2, 2), blend)); sheet.children[0].frustumCulled = false
-  let shot = null, sumUp = null, calmFor = 0
+  let shot = null, sumUp = null, calmFor = 0; const extras = () => !phone ? 16 : quality === 'high' ? 5 : 0 // every one is a whole picture more: on a phone that is mostly heat
   function wash(tex, k, to) { blend.uniforms.tex.value = tex; blend.uniforms.k.value = k; const auto = gl.autoClear; gl.autoClear = false; gl.setRenderTarget(to); gl.render(sheet, flatCam); gl.setRenderTarget(null); gl.autoClear = auto }
   // the finish, on High only: a soft glow around the brightest spots, slightly richer colours and contrast. Very light on purpose
   const quad = (frag, uniforms) => new T.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tex: { value: null }, ...uniforms }, vertexShader: blend.vertexShader, fragmentShader: 'uniform sampler2D tex; varying vec2 at; ' + frag })
@@ -1233,16 +1233,16 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
   let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
-  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < 45) return; const mean = slow / count; slow = count = 0; if (mean <= 19.5 || !document.hasFocus() || first < 0) { bad = 0; return }
-    if (ease === 1) { if (++bad < 3) return; first = mean } // one slow second is only loading
+  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < (phone ? 30 : 45)) return; const mean = slow / count; slow = count = 0; if (mean <= (phone ? 21 : 19.5) || !document.hasFocus() || first < 0) { bad = 0; return }
+    if (ease === 1) { if (++bad < (phone ? 2 : 3)) return; first = mean } // one slow second is only loading
     if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
     resize(); dirty = true
   }
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
-    const area = rect.width * rect.height, most = (phone ? 3.8e6 : 8.4e6) * ease // on a big window a little less than double: 8 million dots is a 4K picture
-    const want = phone ? devicePixelRatio : Math.max(2, Math.min(devicePixelRatio, 3))
+    const area = rect.width * rect.height, most = (phone ? quality === 'high' ? 1.9e6 : 1.35e6 : 8.4e6) * ease // on a big window a little less than double: 8 million dots is a 4K picture
+    const want = phone ? Math.min(devicePixelRatio, 2) : Math.max(2, Math.min(devicePixelRatio, 3))
     gl.setPixelRatio(Math.min(want, Math.sqrt(most / area)))
     gl.setSize(rect.width, rect.height, false)
     gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
@@ -1317,10 +1317,11 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   // the view leans with the mouse wherever it is in the window, also over the buttons, and rests only when it has left the window
   if (!calm) { addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !rect) return; const to = v => Math.max(-1, Math.min(1, v * 2 - 1)); sway.tx = to((e.clientX - rect.left) / rect.width); sway.ty = to((e.clientY - rect.top) / rect.height) }, { capture: true, passive: true }); document.documentElement.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 }) }
 
-  let lastFrame = 0
+  let lastFrame = 0, drew = false // drew: the frame before this one made a new picture
   function frame(now) {
     requestAnimationFrame(frame)
     if (!board) return
+    if (phone && now - lastFrame < (reel && !close ? 28 : 10)) return // 60 a second is plenty on a fast phone screen, and 30 for the museum, which runs on its own for minutes
     hold(); if (fade) blendIn(now)
     if (gl.info.render.calls) { spent = { calls: gl.info.render.calls, triangles: gl.info.render.triangles + Math.round(gl.info.render.lines / 3) }; gl.info.reset() }
     if ((tools.wire || tools.normals) && now - toolT > 120) { toolT = now; inspect() }
@@ -1329,7 +1330,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (Math.abs(dx) + Math.abs(dy) > 0.002 && !grabbed) { const k = 1 - Math.exp(-Math.min(50, now - lastFrame) / 160); sway.x += dx * k; sway.y += dy * k; aim() }
     const gap = view.to - view.turn
     if (Math.abs(gap) > 0.0005) { view.turn += gap * 0.12; aim() } else if (gap) { view.turn = view.to; aim() }
-    const dt = (now - lastFrame) / 1000; lastFrame = now; if (alive) keepUp(dt * 1000)
+    const dt = (now - lastFrame) / 1000; lastFrame = now; if (alive || (phone && drew && !reel)) keepUp(dt * 1000)
     if (trip) { journey(now); stale = true }
 
     if (animate(now)) dirty = stale = true
@@ -1342,8 +1343,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (choice) choosing(now)
     const dreamy = quality === 'high' && !calm && mats.some(m => m.userData.rain); if (dreamy) dream.value = now / 1000 % 3600
     if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && now - lived > (phone ? 32 : 2)) { lived = now; calmFor = 16; draw(); return } }
-    if (!dirty) { if (calmFor < 16 && !close && !tools.wire) { refine() } return }
-    dirty = false; calmFor = 0; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); draw(); on.frame()
+    if (!dirty) { drew = false; if (calmFor < extras() && !close && !tools.wire) { refine() } return }
+    dirty = false; calmFor = 0; drew = true; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); draw(); on.frame()
   }
   requestAnimationFrame(frame)
 

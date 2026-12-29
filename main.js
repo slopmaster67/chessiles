@@ -782,5 +782,6 @@ const climbOn = { ...squadOn, status() {}, room(v) {
   try { const n = sessionStorage.getItem('note'); if (n) { sessionStorage.removeItem('note'); note(n) } } catch {}
 }
 layout()
+for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, ev => ev.preventDefault()) // iPhones zoom with two fingers whatever the page says
 addEventListener('popstate', () => { document.body.classList.add('leaving'); setTimeout(() => location.reload(), melts ? 190 : 0) }) // back and forward, or another link pasted in
 if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }
