@@ -1,5 +1,5 @@
 // Rule checks. Run: node test.mjs
-import { MODES, boardFor, newGame, movesFrom, allMoves, play, resign, inCheck, botMove, kingOf, sight, threats } from './rules.js'
+import { MODES, boardFor, newGame, movesFrom, allMoves, play, resign, inCheck, botMove, kingOf, sight, threats, seatOf, rate } from './rules.js'
 let bad = 0
 const ok = (name, got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) bad++; console.log(a === b ? 'ok  ' : 'FAIL', name, a === b ? '' : `got ${a} want ${b}`) }
 const X = boardFor('duo'), T = boardFor('ffa3')
@@ -27,6 +27,8 @@ ok('tri: rook file a runs into the neighbour file h', T.cells[t(0, 0, 0)].rook.f
 ok('tri: bishop splits in two at the middle', T.cells[t(0, 3, 3)].corner.map(c => c.length).sort(), [1, 1, 1, 2])
 ok('tri: pawn d4 can take two ways through the middle, plus one more diagonal, ahead and both sides', T.pawnStep[0][t(0, 3, 3)].take.length, 6)
 ok('tri: pawn walks to the far edge', (() => { let i = t(0, 0, 1), n = 0; while (T.pawnStep[0][i].to >= 0) { i = T.pawnStep[0][i].to; n++ } return [n, i === t(1, 7, 0)] })(), [6, true])
+ok('tri: every square is a true unit square', T.cells.every(c => c.pts.every((p, i) => Math.abs(Math.hypot(p[0] - c.pts[(i + 1) % 4][0], p[1] - c.pts[(i + 1) % 4][1]) - 1) < 1e-9 && Math.abs(Math.hypot(p[0] - c.pts[(i + 2) % 4][0], p[1] - c.pts[(i + 2) % 4][1]) - Math.SQRT2) < 1e-9)), true)
+ok('tri: all three seats see the same board', [1, 2].every(s => T.cells.every((c, i) => { const j = T.cells.findIndex(d => d.seat === (c.seat + s) % 3 && d.f === c.f && d.r === c.r), move = l => sort(l.map(n => (n + 32 * s) % 96)); return j === (i + 32 * s) % 96 && JSON.stringify(move(c.knight)) === JSON.stringify(sort(T.cells[j].knight)) && JSON.stringify(move(c.king)) === JSON.stringify(sort(T.cells[j].king)) })), true)
 for (const m of Object.keys(MODES)) ok(m + ': 34 first moves', allMoves(newGame(m)).length, 34)
 
 // team and capture rules
@@ -84,6 +86,29 @@ ok('fallen king can be taken, stops nobody', inCheck(h, 2), false)
 h = resign(h, 2); ok('last one standing wins', h.over, { team: 0 })
 ok('2v2: one resigns, other team wins', resign(newGame('duo'), 2).over, { team: 1 })
 ok('wrong player cannot move', movesFrom(newGame('ffa4'), X.pawns[1][3]), [])
+
+// shared 2v2: one ordinary board, partners take turns with the same army
+const S = boardFor('pair'), sq = (a, b) => b * 8 + a
+ok('square board: rook 14, corner knight 2, white corner right', [S.cells[sq(3, 3)].rook.flat().length, S.cells[0].knight.length, S.cells[sq(7, 7)].dark], [14, 2, false])
+g = newGame('pair'); ok('34 first moves', allMoves(g).length, 34)
+{ const order = [], armies = []; for (let i = 0; i < 5; i++) { order.push(seatOf(g)); armies.push(g.turn); g = play(g, allMoves(g)[0]) } ok('red, blue, orange, aqua, red', [order, armies], [[0, 1, 2, 3, 0], [0, 1, 0, 1, 0]]) }
+g = empty('pair', [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k'], [sq(7, 1), 0, 'r'], [sq(6, 2), 0, 'r']]); h = play(g, { from: sq(6, 2), to: sq(6, 0) }); ok('mate wins for the pair', h.over, { team: 0 })
+g = empty('pair', [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k'], [sq(1, 7), 0, 'r'], [sq(7, 2), 0, 'r']]); h = play(g, { from: sq(7, 2), to: sq(7, 1) }); ok('stalemate is a draw', h.over, { team: -1 })
+g = empty('pair', [[sq(4, 7), 0, 'k', 0], [sq(7, 7), 0, 'r', 0], [sq(0, 0), 1, 'k'], [sq(3, 1), 0, 'p']]); ok('castling and promotion', [movesFrom(g, sq(4, 7)).some(m => m.to === sq(6, 7) && m.rook), movesFrom(g, sq(3, 1)).find(m => m.to === sq(3, 0))?.promo], [true, 'q'])
+
+// move marks (shared board, ordinary chess shapes)
+const far = [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k']]
+g = empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r'], [sq(4, 1), 1, 'p']])
+ok('queen takes a guarded rook: bad', rate(g, { from: sq(3, 7), to: sq(3, 2) }), '?')
+ok('quiet queen move: nothing', rate(g, { from: sq(3, 7), to: sq(4, 7) }), null)
+ok('queen put next to a pawn: blunder', rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(4, 1), 1, 'p']]), { from: sq(3, 7), to: sq(3, 2) }), '??')
+ok('taking a free rook: excellent', rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r']]), { from: sq(3, 7), to: sq(3, 2) }), '!')
+ok('ignoring the free rook: bad', '??' === rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r']]), { from: sq(3, 7), to: sq(4, 7) }), true)
+// queen offered next to the king; the only taker is the rook, and then the other rook mates on the back rank
+g = empty('pair', [[sq(7, 0), 1, 'k'], [sq(6, 1), 1, 'p'], [sq(7, 1), 1, 'p'], [sq(5, 1), 1, 'p'], [sq(0, 0), 1, 'r'], [sq(3, 4), 0, 'q'], [sq(3, 7), 0, 'r'], [sq(1, 7), 0, 'k']])
+ok('queen sacrifice that mates: brilliant', rate(g, { from: sq(3, 4), to: sq(3, 0) }), '!!')
+ok('opening moves get no mark', ['ffa4', 'duo', 'pair', 'ffa3'].flatMap(m => { const g = newGame(m); return allMoves(g).map(x => rate(g, x)) }).filter(Boolean).length, 0)
+{ const marks = {}; let n = 0, slow = 0; for (const m of Object.keys(MODES)) { let g = newGame(m); for (let i = 0; i < 90 && !g.over; i++) { const v = botMove(g), t0 = performance.now(), r = rate(g, v) || '-'; slow = Math.max(slow, performance.now() - t0); marks[r] = (marks[r] || 0) + 1; n++; g = play(g, v) } } console.log('     marks in bot games', marks, 'of', n, 'slowest', slow.toFixed(0) + ' ms') }
 
 // whole bot games: nothing may break and every game must end
 let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647

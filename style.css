@@ -19,13 +19,13 @@ button.main { background: var(--ink); color: #fff } button.main:hover { backgrou
 #top { grid-template-columns: minmax(0, 1fr); position: fixed; top: max(13px, env(safe-area-inset-top)); left: 13px; right: 13px; display: grid; justify-items: center; gap: 8px; pointer-events: none }
 #players { display: flex; gap: 5px; padding: 5px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); max-width: 100% }
 #players:empty { display: none }
-.chip { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border-radius: 16px; font-weight: 600; font-size: 15px; min-width: 0; transition: background .3s, color .3s }
-.chip i, .seat i, .mode i { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--c) }
+.chip { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border-radius: 16px; font-weight: 600; font-size: 16px; min-width: 0; transition: background .3s, color .3s }
+.chip i, .mode i { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--c) }
 .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .chip.now { background: var(--c); color: var(--on) } .chip.now i { background: var(--on) }
 .chip.out { color: var(--soft); text-decoration: line-through } .chip.out i { background: #aab0bb }
 .chip b { font-size: 13px; font-weight: 700; flex: none } .chip:not(.now) b { color: #c01d24 }
-#status { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: #fff; font-size: 14px }
+#status { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: #fff; font-size: 13px }
 
 #bottom { grid-template-columns: minmax(0, 1fr); position: fixed; left: 13px; right: 13px; bottom: max(13px, env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 8px; pointer-events: none }
 #bottom > * { pointer-events: auto; background: var(--card); box-shadow: var(--shadow); border-radius: 21px; padding: 21px; max-width: 100% }
@@ -37,21 +37,21 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 .mode div { position: relative; width: 55px; height: 55px } .mode i { position: absolute; width: 16px; height: 16px; margin: -8px }
 
 #seats { display: flex; gap: 8px; margin-bottom: 13px; justify-content: center }
-.seat { display: flex; align-items: center; gap: 8px; width: 144px; height: 44px; padding: 0 13px; border-radius: 13px; background: var(--hover); font-weight: 600; text-align: left }
+.seat { display: flex; align-items: center; gap: 8px; width: 144px; height: 44px; padding: 0 13px; border-radius: 13px; background: var(--hover); font-weight: 600; text-align: center }
 .seat span, .seat input { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.seat.free { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--soft); font-weight: 500 }
-.seat.you { background: none; box-shadow: inset 0 0 0 2px var(--c) } .seat input { outline: 0; height: 100% }
-.seat input::placeholder, #say::placeholder { color: var(--soft); opacity: 1; font-weight: 500 }
+.seat.free { background: none; box-shadow: inset 0 0 0 3px var(--c); font-weight: 500 }
+.seat:not(.free) { background: var(--c); color: var(--on) } .seat.you { font-weight: 700 } .seat input { outline: 0; height: 100%; text-align: center }
+#say::placeholder { color: var(--soft); opacity: 1; font-weight: 500 } .seat input::placeholder { color: inherit; opacity: .8; font-weight: 500 }
 #wait { text-align: center; margin-top: 13px }
 #lobby .row + #wait:empty { display: none }
 
 #end { display: flex; align-items: center; gap: 21px; padding: 13px 13px 13px 21px } #end:has(#again[hidden]) { padding: 13px 21px }
 #promo { display: flex; gap: 5px; padding: 8px }
-#chat { display: flex; gap: 5px; padding: 5px; width: 550px; border-radius: 18px }
+#chat { display: flex; gap: 5px; padding: 5px; width: 610px; border-radius: 18px }
 #say { flex: 1; min-width: 0; height: 44px; padding: 0 13px; outline: 0 }
 #chat button { background: none; padding: 0 13px; color: var(--soft) } #chat button:hover { background: var(--hover); color: var(--ink) } #chat button.sure { background: #c01d24; color: #fff }
 
-.bubble { position: absolute; left: 0; top: 0; width: max-content; max-width: min(233px, 60vw); padding: 8px 13px; border-radius: 16px; background: var(--c); color: var(--on); font-weight: 600; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; box-shadow: 0 5px 21px #1c202833 }
+.bubble { position: absolute; left: 0; top: 0; width: max-content; max-width: min(233px, 60vw); padding: 8px 13px; border-radius: 16px; background: var(--c); color: var(--on); font-weight: 600; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; box-shadow: 0 5px 21px #1c202833 }
 .bubble::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -5px; width: 13px; height: 13px; margin-left: -6.5px; background: inherit; border-radius: 3px; transform: rotate(45deg) }
 .bubble { animation: grow .34s cubic-bezier(.3, 1.7, .5, 1); transform-origin: calc(50% + var(--tail, 0px)) 100% }
 @keyframes grow { from { scale: .4; opacity: 0 } }
@@ -62,22 +62,22 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
   .chip .bot { display: none }
   .chip { padding: 0 8px; gap: 5px; font-size: 13px }
   #home, #lobby { width: 100%; padding: 13px }
-  #modes { margin-top: 13px } .mode { width: auto; flex: 1; padding: 13px 5px; font-size: 15px }
+  #modes { margin-top: 13px } .mode { width: auto; flex: 1; padding: 13px 5px; font-size: 16px }
   #seats { display: grid; grid-template-columns: 1fr 1fr } .seat { width: auto } .row button { flex: 1; padding: 0 8px }
-  #chat { width: 100% } #say { font-size: 16px } #chat button { padding: 0 8px; font-size: 14px }
+  #chat { width: 100% } #say { font-size: 16px } #chat button { padding: 0 8px; font-size: 13px }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }
 
-#sight { display: grid; place-items: center } #lobby:not([hidden]) ~ #chat #sight, #sight[aria-pressed=false] .off { display: none }
+
 
 /* chat log: plain text, no box */
-#log { position: fixed; left: 21px; bottom: 21px; width: 233px; max-height: 144px; overflow-y: auto; scrollbar-width: none; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; mask-image: linear-gradient(transparent, #000 21px); padding-top: 21px }
+#log { position: fixed; left: 21px; bottom: 21px; width: 233px; max-height: 144px; overflow-y: auto; scrollbar-width: none; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; mask-image: linear-gradient(transparent, #000 21px); padding-top: 21px }
 #log:empty { display: none } #log b { font-weight: 700; color: color-mix(in srgb, var(--c) 72%, #1c2028) }
 .seat { cursor: text } button.seat { cursor: pointer } div.seat { cursor: default }
-@media (max-width: 1050px) { #log { bottom: 89px; left: 21px; right: 21px; width: auto; max-height: 89px } body:has(#lobby:not([hidden])) #log, body:has(#end:not([hidden])) #log, body:has(#promo:not([hidden])) #log { display: none } }
+@media (max-width: 1050px) { #log { bottom: calc(var(--foot, 76px) + 8px); left: 21px; right: 21px; width: auto; max-height: 89px } body:has(#lobby:not([hidden])) #log, body:has(#end:not([hidden])) #log, body:has(#promo:not([hidden])) #log { display: none } }
 
 /* clocks */
-.chip time { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .75 } .chip.now time { opacity: 1 } .chip.out time { display: none }
+.chip time { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; opacity: .75 } .chip.now time { opacity: 1 } .chip.out time { display: none }
 .chip time.low { opacity: 1; font-weight: 800 } .chip:not(.now) time.low { color: #c01d24 } .chip.now time.low { animation: beat 1s infinite }
 @keyframes beat { 50% { opacity: .35 } }
 @media (max-width: 640px) { #players { display: grid; grid-template-columns: 1fr 1fr } #players:empty { display: none } #lobby .row { flex-wrap: wrap } }
@@ -88,8 +88,41 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #volume::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), #1c202826 var(--v)) }
 #volume::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4px; border-radius: 50%; background: var(--ink) }
 #volume::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink) }
-#quality { display: flex; margin-left: 5px; padding: 3px; border-radius: 11px; background: #1c202812 }
-#quality button { height: 26px; padding: 0 10px; border-radius: 8px; font-size: 13px; background: none; color: var(--soft) }
-#quality button[aria-pressed=true] { background: #fff; color: var(--ink) }
+.seg { display: flex; padding: 3px; border-radius: 13px; background: #1c202812 }
+.seg button { height: 28px; padding: 0 13px; border-radius: 10px; font-size: 13px; background: none; color: var(--soft) }
+.seg button[aria-pressed=true] { background: #fff; color: var(--ink) }
 @media (max-width: 1050px) { #settings { position: static } }
-#link { display: block; width: 100%; margin: 13px 0; height: 34px; padding: 0 13px; border-radius: 13px; background: #1c20280d; color: var(--soft); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text }
+#link { display: block; width: 100%; margin: 13px 0; height: 34px; padding: 0 13px; border-radius: 13px; background: #1c20280d; color: var(--soft); font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text }
+/* shared 2v2: suggest or queue a move. Same height in every state, so the board never jumps */
+#team { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 8px; border-radius: 21px }
+#team > button { height: 34px; padding: 0 13px; border-radius: 13px; font-size: 13px } #team > button:disabled { opacity: .4; cursor: default } #team > span { padding: 0 13px; font-size: 13px }
+@media (max-width: 640px) { #modes { display: grid; grid-template-columns: 1fr 1fr } #modes .mode { width: auto } }
+/* 2v2: one box for everyone, one for the partner. Partner lines are faded italics */
+#sayTeam { flex: 1; min-width: 0; height: 44px; padding: 0 13px; outline: 0; font-style: italic } #sayTeam[hidden] { display: none } #sayTeam::placeholder { color: var(--soft); opacity: .8; font-weight: 500 }
+#chat.two { width: min(680px, 100vw - 510px) } #chat.two input { background: var(--hover); border-radius: 13px } #chat.two input:focus { box-shadow: inset 0 0 0 1.5px var(--soft) } #chat.two #sayTeam { opacity: .55 } #chat.two #sayTeam:focus { opacity: .8 }
+.whisper { font-style: italic; opacity: .62 } .bubble .whisper { opacity: .78 }
+@media (max-width: 1050px) { #chat.two { width: min(680px, 100%) } }
+@media (max-width: 640px) { #sayTeam { font-size: 16px } #chat.two { width: 100%; flex-wrap: wrap; justify-content: flex-end } #chat.two input { flex: 1 1 45% } #chat.two button { height: 34px } }
+/* picked colours and team names */
+.chip i, .mode i { box-shadow: inset 0 0 0 1px #1c202826 } .chip.now { box-shadow: inset 0 0 0 1px #1c202826 }
+#seats.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 21px } .side { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.teamname { grid-column: 1 / -1; display: flex; align-items: center; height: 34px; min-width: 0 }
+.teamname input, .teamname span { flex: 1; min-width: 0; outline: 0; text-align: center; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .teamname input::placeholder { color: var(--soft); opacity: 1; font-weight: 500 }
+#picker { position: fixed; z-index: 8; width: 233px; padding: 13px; display: grid; gap: 13px; border-radius: 21px; background: #fff; box-shadow: var(--shadow); animation: grow .21s cubic-bezier(.2, 1.3, .4, 1); transform-origin: calc(50% + var(--tail, 0px)) 100% }
+#picker::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px) - 6.5px); bottom: -5px; width: 13px; height: 13px; background: #fff; border-radius: 3px; transform: rotate(45deg) }
+#picker div { position: relative; cursor: pointer; touch-action: none; outline-offset: 3px } #picker .shade { height: 144px; border-radius: 13px; background: linear-gradient(transparent, #000), linear-gradient(90deg, #fff, transparent), var(--hue) } #picker .hue { height: 21px; border-radius: 13px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
+#picker i { position: absolute; width: 21px; height: 21px; margin: -10.5px; border-radius: 50%; border: 3px solid #fff; background: var(--pick); box-shadow: 0 1px 5px #1c202866; pointer-events: none } #picker .hue i { top: 50%; width: 26px; height: 26px; margin: -13px; background: var(--hue) }
+#picker p { text-align: center; font-size: 13px; font-weight: 600; color: var(--soft) }
+#versus { font-size: 13px; color: var(--soft) } #versus b { color: color-mix(in srgb, var(--c) 78%, #1c2028) }
+#note { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: #fff; font-size: 13px }
+/* who is moving this piece: text only, no bubble */
+.tag { position: absolute; left: 0; top: 0; font-size: 13px; line-height: 1; padding-bottom: 5px; white-space: nowrap; color: var(--soft); paint-order: stroke; -webkit-text-stroke: 4px #fff; animation: tagin .34s cubic-bezier(.3, 1.7, .5, 1) }
+.tag b { font-weight: 800; color: color-mix(in srgb, var(--c) 82%, #1c2028) }
+@keyframes tagin { from { scale: .5; opacity: 0 } }
+@media (max-width: 640px) { #seats.teams { gap: 13px } .side { grid-template-columns: 1fr } }
+#tip { position: fixed; max-width: min(377px, 80vw); text-wrap: balance; z-index: 9; --c: #fff; --on: var(--ink); font-size: 13px; pointer-events: none; animation-duration: .21s } #tip.below { transform-origin: calc(50% + var(--tail, 0px)) 0 } #tip.below::after { bottom: auto; top: -5px }
+#tip.bye { scale: .6; opacity: 0; transition: scale .15s ease-in, opacity .15s ease-in }
+#helper[aria-pressed=false] { color: var(--soft) } #lobby .row { flex-wrap: wrap }
+/* someone is typing */
+.dots { display: flex; align-items: center; justify-content: center; gap: 5px; height: 21px } .dots b { margin-right: 3px } .dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: dot 1s infinite ease-in-out } .dots i:nth-of-type(2) { animation-delay: .146s } .dots i:nth-of-type(3) { animation-delay: .292s }
+@keyframes dot { 0%, 62%, 100% { translate: 0 0; opacity: .5 } 31% { translate: 0 -5px; opacity: 1 } }

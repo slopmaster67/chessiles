@@ -1,9 +1,9 @@
 // The 3D board: tiles, pieces, camera, picking. Knows nothing about rooms or rules beyond the board layout.
 import * as T from './lib/three.module.min.js'
-import { boardFor, MODES } from './rules.js'
+import { boardFor, MODES, HEXAGON } from './rules.js'
 
 const G = 1.618
-const LOOK = { light: '#e6e9ef', dark: '#a3adbc', frame: '#66728a', shade: '#39415a', bounce: '#e8edf5', stone: '#8d939e', back: '#dfe3ea' }
+const LOOK = { light: '#e6e9ef', dark: '#a3adbc', lane: '#bdc5d1', lane2: '#cad1db', frame: '#66728a', shade: '#39415a', bounce: '#e8edf5', stone: '#8d939e', back: '#dfe3ea' }
 
 // ---------- shapes ----------
 function rounded(points, r, steps = 12) { // rounds every corner of an open or closed outline
@@ -48,58 +48,24 @@ function merge(list) {
   }
   return out
 }
-const lathe = (pts, r = 0.03) => new T.LatheGeometry(rounded(pts, r, 7).map(p => new T.Vector2(Math.max(p[0], 0), p[1])), 64)
-const ball = (r, y, x = 0, z = 0) => new T.SphereGeometry(r, 28, 18).translate(x, y, z)
-
-// One family: plump foot, soft waist, thick collar. Heights step up so that king = pawn x 1.618.
-const foot = (r, neck, top) => [[0, 0], [r, 0, 0.045], [r, 0.14, 0.07], [r * 0.82, 0.15, 0.02], [r * 0.8, 0.25, 0.07], [neck, top * 0.66, 0.3], [neck, top]]
-const collar = (r, y, h = 0.045) => [[0, y - h], [r, y - h, h], [r, y + h, h], [0, y + h]]
-const dark = g => { g.userData.dark = true; return g }
-const box = (w, h, d, r = 0.02) => smooth(new T.ExtrudeGeometry(loopShape([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], r), { depth: d, bevelEnabled: true, bevelSize: 0.018, bevelThickness: 0.018, bevelSegments: 4 })).translate(0, 0, -d / 2)
-function piece(parts) { // merges, and shades the foot and the cut details a little darker
-  const g = merge(parts), n = g.attributes.position.count, c = new Float32Array(n * 3)
-  let at = 0
-  for (const p of parts) {
-    const count = p.index ? p.index.count : p.attributes.position.count
-    for (let i = at; i < at + count; i++) {
-      const t = Math.min(1, Math.max(0, g.attributes.position.getY(i) / 0.38))
-      c.fill(p.userData.dark ? 0.12 : 0.62 + 0.38 * t * t * (3 - 2 * t), i * 3, i * 3 + 3)
+export async function loadShapes(file) { // made by bake.mjs: every piece is one closed skin
+  const r = await fetch(new URL(file, import.meta.url)); if (!r.ok) throw Error(file + ' ' + r.status)
+  const buf = await r.arrayBuffer(), S = {}; let at = 0
+  for (const k of 'pnbrqk') {
+    const [n, m] = new Uint32Array(buf, at, 2), g = new T.BufferGeometry(); at += 8
+    const pos = Float32Array.from(new Int16Array(buf, at, n * 3), v => v / 8192); at += (n * 3 + n % 2) * 2
+    const nor = new Int8Array(buf, at, n * 4), normal = new Float32Array(n * 3), color = new Float32Array(n * 3); at += n * 4
+    for (let i = 0; i < n; i++) { // a little darker at the foot and in the creases
+      const t = Math.min(1, Math.max(0, pos[i * 3 + 1] / 0.38)), c = (0.62 + 0.38 * t * t * (3 - 2 * t)) * (0.8 + 0.2 * nor[i * 4 + 3] / 127)
+      for (let a = 0; a < 3; a++) { normal[i * 3 + a] = nor[i * 4 + a] / 127; color[i * 3 + a] = c }
     }
-    at += count
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(normal, 3)); g.setAttribute('color', new T.BufferAttribute(color, 3))
+    g.setIndex(new T.BufferAttribute(new Uint16Array(buf, at, m).slice(), 1)); at += (m + m % 2) * 2; S[k] = g
   }
-  g.setAttribute('color', new T.BufferAttribute(c, 3))
-  return g
-}
-function pieceShapes() {
-  const S = {}
-  S.p = piece([lathe([...foot(0.3, 0.125, 0.52), [0, 0.52]]), lathe(collar(0.2, 0.5)), ball(0.215, 0.705)])
-  const merlons = Array.from({ length: 5 }, (_, i) => {
-    const a = i * Math.PI * 0.4, w = Math.PI * 0.4 * 0.31, m = new T.Shape()
-    m.absarc(0, 0, 0.262, a - w, a + w, false); m.absarc(0, 0, 0.16, a + w, a - w, true)
-    return smooth(new T.ExtrudeGeometry(m, { depth: 0.1, bevelEnabled: true, bevelSize: 0.024, bevelThickness: 0.024, bevelSegments: 6, curveSegments: 12 })).rotateX(-Math.PI / 2).translate(0, 0.9, 0)
-  })
-  S.r = piece([lathe([...foot(0.34, 0.2, 0.7), [0.288, 0.77, 0.05], [0.288, 0.91, 0.03], [0.14, 0.91, 0.01], [0.14, 0.86], [0, 0.86]]), ...merlons])
-  S.b = piece([lathe([...foot(0.33, 0.12, 0.68), [0, 0.68]]), lathe(collar(0.215, 0.67)),
-    lathe([[0, 0.69], [0.13, 0.7, 0.05], [0.25, 0.87, 0.12], [0.16, 1.06, 0.14], [0, 1.18]], 0.05), ball(0.07, 1.185)])
-  S.q = piece([lathe([...foot(0.355, 0.135, 0.86), [0, 0.86]]), lathe(collar(0.235, 0.84)),
-    lathe([[0, 0.86], [0.135, 0.87, 0.03], [0.165, 1.0, 0.12], [0.27, 1.19, 0.03], [0.22, 1.21, 0.02], [0.12, 1.26, 0.09], [0, 1.28]]), ball(0.08, 1.315),
-    ...Array.from({ length: 8 }, (_, i) => ball(0.055, 1.205, Math.cos(i * Math.PI / 4) * 0.245, Math.sin(i * Math.PI / 4) * 0.245))])
-  S.k = piece([lathe([...foot(0.37, 0.15, 0.94), [0, 0.94]]), lathe(collar(0.25, 0.92)),
-    lathe([[0, 0.94], [0.15, 0.95, 0.03], [0.265, 1.21, 0.045], [0.235, 1.27, 0.04], [0, 1.33]]), box(0.05, 0.2, 0.05).translate(0, 1.42, 0), box(0.17, 0.05, 0.05).translate(0, 1.435, 0)])
-  // knight: side view of a horse head (x forward, y up), thick with very round edges, plus mane and eyes
-  const h = new T.Shape()
-  h.moveTo(-0.15, 0.2)
-  h.bezierCurveTo(-0.24, 0.46, -0.24, 0.8, -0.07, 0.95)
-  h.bezierCurveTo(0.08, 1.0, 0.17, 0.9, 0.22, 0.8); h.lineTo(0.29, 0.69)
-  h.bezierCurveTo(0.32, 0.62, 0.28, 0.56, 0.22, 0.57); h.quadraticCurveTo(0.09, 0.64, 0.04, 0.6)
-  h.bezierCurveTo(0.06, 0.48, 0.16, 0.4, 0.16, 0.2); h.closePath()
-  const head = smooth(new T.ExtrudeGeometry(h, { depth: 0.12, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.085, bevelSegments: 12, curveSegments: 28 }), 50).translate(0, 0, -0.06)
-  const ear = z => new T.ConeGeometry(0.055, 0.17, 20).rotateZ(0.12).translate(-0.05, 1.06, z)
-  const mane = Array.from({ length: 5 }, (_, i) => { const a = i / 4; return ball(0.075, 0.42 + a * 0.52, -0.235 - Math.sin(a * Math.PI) * 0.055 + a * 0.1, 0) })
-  S.n = piece([lathe([[0, 0], [0.34, 0, 0.045], [0.34, 0.14, 0.07], [0.28, 0.15, 0.02], [0.265, 0.26, 0.06], [0, 0.27]]),
-    ...[head, ear(0.075), ear(-0.075), ...mane, dark(ball(0.032, 0.83, 0.09, 0.14)), dark(ball(0.032, 0.83, 0.09, -0.14))].map(g => g.rotateY(-Math.PI / 2))])
   return S
 }
+const LITE = await loadShapes('./pieces-lite.bin') // small, so the board shows at once; computers then get the fine set
+export const phone = matchMedia('(pointer: coarse)').matches
 const upside = { value: 0 } // 1 while the reflection is drawn
 function grounded(m) { // pieces know how high they are: light bounces up from the board, and reflections fade with height
   m.customProgramCacheKey = () => 'grounded'
@@ -136,7 +102,7 @@ function candy(color, fx) { // fx: a taken piece, which flashes and then crumble
 export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -> bool, drop(cell), frame(), sound(name, piece) }
   const gl = new T.WebGLRenderer({ canvas, antialias: true, stencil: true })
   gl.toneMapping = T.NeutralToneMapping; gl.toneMappingExposure = 1
-  gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap
+  gl.shadowMap.enabled = true; gl.shadowMap.autoUpdate = false; gl.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(); scene.background = new T.Color(LOOK.back)
   const cam = new T.PerspectiveCamera(32, 1, 1, 120)
   { // soft studio: a bright ceiling panel and two side panels, only for reflections and fill
@@ -146,11 +112,11 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     scene.environmentIntensity = 0.72
   }
   const sun = new T.DirectionalLight('#fff6ea', 2.1); sun.castShadow = true
-  sun.shadow.mapSize.set(4096, 4096); sun.shadow.radius = 5; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 5; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 50 })
   sun.position.set(-8, 19, 7); scene.add(sun)
 
-  const shapes = pieceShapes(), world = new T.Group(), marks = new T.Group(), pieces = new Map()
+  const shapes = { ...LITE }, world = new T.Group(), marks = new T.Group(), pieces = new Map()
   scene.add(world, marks)
   let board, mode, mats = [], colors = [], seat = 0, dirty = true, grabbed = null
   // selected piece: the same shape, a hair fatter, showing only its back faces = a thin outline
@@ -185,10 +151,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     return m
   }
   function reflect() {
-    const back = scene.background, others = [world, marks, danger, looking, spots, outline, inside]
-    others.forEach(o => o.visible = false); scene.background = null; army.scale.y = -1; upside.value = 1; gl.shadowMap.autoUpdate = false
+    const back = scene.background, others = [world, marks, danger, looking, arrows, signsUp, spots, outline, inside]
+    others.forEach(o => o.visible = false); scene.background = null; army.scale.y = -1; upside.value = 1; const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
     gl.setRenderTarget(glass); gl.setClearColor(0x000000, 0); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null)
-    others.forEach(o => o.visible = true); scene.background = back; army.scale.y = 1; upside.value = 0; gl.shadowMap.autoUpdate = true
+    others.forEach(o => o.visible = true); scene.background = back; army.scale.y = 1; upside.value = 0; gl.shadowMap.needsUpdate = due
   }
   // contact shadow: one wide, soft spot under every piece
   const soft = (() => {
@@ -212,8 +178,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   const polygon = (pts, inset, r) => {
     const c = [0, 1].map(k => pts.reduce((s, p) => s + p[k], 0) / pts.length)
-    return loopShape(pts.map(p => { const d = Math.hypot(p[0] - c[0], p[1] - c[1]), k = 1 - inset / d; return [c[0] + (p[0] - c[0]) * k, -(c[1] + (p[1] - c[1]) * k)] }), r)
+    return loopShape(pts.map(p => { const d = Math.hypot(p[0] - c[0], p[1] - c[1]), k = 1 - inset / d; return [c[0] + (p[0] - c[0]) * k, -(c[1] + (p[1] - c[1]) * k), p[2]] }), r)
   }
+  const BEND = 1 / G ** 3 // outer corners of the field; the frame around it curves by this plus its own width, so both run parallel
+  const pane = (c, inset, r) => polygon(c.pts.map((p, e) => c.outer?.[e] ? [...p, Math.max(BEND - inset, r)] : p), inset, r)
   function build(m, list) {
     const layout = boardFor(m), rebuilt = layout !== board
     mode = m; board = layout; colors = list
@@ -221,21 +189,37 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     mats = list.map(c => candy(c)) // not map(candy): the index would arrive as fx
     for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
     own = -1
-    pieces.clear()
+    pieces.clear(); prepare()
     if (!rebuilt) return
     world.traverse(o => o.geometry?.dispose()); world.clear()
+    const uses = new Map(); for (const c of board.cells) for (const k of c.keys) uses.set(k, (uses.get(k) || 0) + 1)
+    for (const c of board.cells) c.outer = c.keys.map(k => uses.get(k) === 1)
+    const notches = [...uses].filter(([, n]) => n === 3).map(([k]) => { // an inner corner, filled with a small curve in the colour of the square diagonal to it
+      const near = board.cells.filter(c => c.keys.includes(k)), p = near[0].pts[near[0].keys.indexOf(k)], R = BEND + 1 / G ** 2
+      const d = [0, 1].map(a => near.reduce((s, c) => s + c.mid[a] - p[a], 0)), [x, y] = [p[0] - Math.sign(d[0]) * R, p[1] - Math.sign(d[1]) * R], s = new T.Shape()
+      s.moveTo(p[0], -p[1]); s.lineTo(x, -p[1]); s.quadraticCurveTo(p[0], -p[1], p[0], -y); s.closePath()
+      return { shape: s, dark: near.find(c => Math.abs(c.mid[0] - p[0] - d[0]) + Math.abs(c.mid[1] - p[1] - d[1]) < 0.01).dark }
+    })
     for (const dark of [false, true]) {
-      const g = merge(board.cells.filter(c => c.dark === dark).map(c => new T.ShapeGeometry(polygon(c.pts, 0, 0))))
+      const g = merge(board.cells.filter(c => c.dark === dark).map(c => new T.ShapeGeometry(pane(c, 0, 0))).concat(notches.filter(n => n.dark === dark).map(n => new T.ShapeGeometry(n.shape))))
       const mesh = new T.Mesh(g.rotateX(-Math.PI / 2), mirrored(new T.MeshStandardMaterial({ color: dark ? LOOK.dark : LOOK.light, roughness: 0.5 })))
       mesh.receiveShadow = true; world.add(mesh)
     }
-    const rim = e => { const a = 4 + e, b = 7 + e, h = 8 + e / 0.866; return MODES[m].board === 'cross'
+    if (MODES[m].board === 'tri' && !HEXAGON) { // the middle: nobody stands here, its lanes show which column leads into which
+      const far = 8 / Math.sqrt(3), corner = i => { const t = Math.PI / 2 + i * Math.PI * 2 / 3; return [far * Math.cos(t), far * Math.sin(t), t] }, lay = (g, color, y) => { const o = new T.Mesh(g.rotateX(-Math.PI / 2).translate(0, y, 0), mirrored(new T.MeshStandardMaterial({ color, roughness: 0.5 }))); o.receiveShadow = true; world.add(o) }
+      lay(new T.ShapeGeometry(new T.Shape([0, 1, 2].map(i => new T.Vector2(...corner(i).slice(0, 2))))), LOOK.lane, -0.0015)
+      for (let i = 0; i < 3; i++) for (let r = 0; r < 4; r++) { const [x, y, t] = corner(i), w = r === 3 ? 0 : 1 / G ** 8 / 2, from = t + Math.PI - Math.PI / 6
+        lay(new T.RingGeometry(r, r + 1 - w, 48, 1, from, Math.PI / 3).translate(x, y, 0), r % 2 ? LOOK.lane : LOOK.lane2, 0)
+        lay(new T.RingGeometry(r + 1 - 1 / G ** 8, r + 1, 48, 1, from, Math.PI / 3).translate(x, y, 0), LOOK.light, 0.001) }
+    }
+    const rim = e => { const a = 4 + e, b = 7 + e, h = 4 + 4 / Math.sqrt(3) + e, k = 8 + e / 0.866, turn = (x, y, t) => [x * Math.cos(t) - y * Math.sin(t), x * Math.sin(t) + y * Math.cos(t)]; return MODES[m].board === 'square' ? [[-a, -a], [a, -a], [a, a], [-a, a]] : MODES[m].board === 'cross'
       ? [[-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a]]
-      : Array.from({ length: 6 }, (_, i) => [h * Math.cos(i * Math.PI / 3), h * Math.sin(i * Math.PI / 3)]) }
+      : HEXAGON ? Array.from({ length: 6 }, (_, i) => turn(k, 0, i * Math.PI / 3))
+      : [0, 1, 2].flatMap(i => [[-a, -h], [a, -h], [a, -a / Math.sqrt(3)]].map(p => turn(...p, i * Math.PI * 2 / 3))) }
     // One frame around one flat field, no steps or lines between them. All sizes come from the square (1):
     // width and corner radius 1/G^2, so the curve is concentric with the square corner of the field; thickness 1/G^3.
-    const W = 1 / G ** 2, D = 1 / G ** 3, soft = 0.05
-    const slab = new T.Mesh(smooth(new T.ExtrudeGeometry(loopShape(rim(W - soft), W), { depth: D, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 10 })).rotateX(-Math.PI / 2).translate(0, -0.003 - D - soft, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 })))
+    const W = 1 / G ** 2, D = 1 / G ** 3, soft = 1 / G ** 6
+    const slab = new T.Mesh(smooth(new T.ExtrudeGeometry(loopShape(rim(W - soft).map((p, i, l) => { const a = l.at(i - 1), b = l[(i + 1) % l.length]; return [...p, (p[0] - a[0]) * (b[1] - p[1]) > (p[1] - a[1]) * (b[0] - p[0]) ? BEND + W - soft : BEND + soft] }), W), { depth: D, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 10 })).rotateX(-Math.PI / 2).translate(0, -0.003 - D - soft, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 })))
     slab.receiveShadow = slab.castShadow = true
     const table = new T.Mesh(new T.CircleGeometry(60, 48).rotateX(-Math.PI / 2).translate(0, -0.35, 0), new T.ShadowMaterial({ opacity: 0.16 }))
     table.receiveShadow = true
@@ -255,7 +239,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const at = new T.Matrix4(), spot = new T.Vector3(), big = new T.Vector3()
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
   const fading = [], UP = new T.Vector3(0, 1, 0), lean = new T.Quaternion(), face = new T.Quaternion(), axis = new T.Vector3()
-  const facing = s => MODES[mode].board === 'cross' ? Math.PI - s * Math.PI / 2 : Math.PI - s * Math.PI * 2 / 3
+  const angle = s => Math.PI / 2 * { cross: s, tri: s * 4 / 3, square: s * 2 }[MODES[mode].board], facing = s => Math.PI - angle(s) // everyone looks at the enemy
   const jump = (p, x, z, now, quick) => {
     const d = Math.hypot(p.x0 - x, p.z0 - z)
     p.move = { x: p.x0, y: p.y0, z: p.z0, t: now + (quick ? 0 : FEEL.crouch), ms: quick ? 130 : FEEL.speed[p.k] + d * FEEL.perTile, up: quick ? 0 : FEEL.height[p.k] * (p.k === 'n' ? 1 : Math.min(1, 0.6 + d * 0.1)) }
@@ -264,7 +248,9 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   function setGame(game, instant) {
     const now = performance.now(), seen = new Set()
     instant ||= calm
+    if (!game.over && ended) { ended = false; paperShape.instanceCount = 0; for (const p of pieces.values()) { p.ghost = p.burst = 0; p.mesh.castShadow = true; p.want = 0; p.awake = true; } }
     let hitAt = now, mover = null
+    last = game.last
     game.at.forEach((q, i) => {
       if (!q) return
       seen.add(q.id)
@@ -282,7 +268,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
         p.dropped = false; p.want = 0
       } else if (!p.move && p !== grabbed && off > 0.01) jump(p, x, z, now, true) // put back after a refused drop
       if (p.k !== q.k) { p.k = q.k; p.swap = p.move ? p.move.t + p.move.ms : now }
-      if (game.alive[q.s]) { p.mesh.material = mats[q.s]; p.stone = 0 } else if (p.mesh.material !== stone && !p.stone) {
+      if (p.ghost) {} else if (game.alive[q.s]) { p.mesh.material = mats[q.s]; p.stone = 0 } else if (p.mesh.material !== stone && !p.stone) {
         const k = game.at.findIndex(r => r?.k === 'k' && r.s === q.s), c = board.cells[k >= 0 ? k : board.home[q.s][4]].mid
         p.stone = instant ? 1 : hitAt + 160 + Math.hypot(c[0] - x, c[1] - z) * FEEL.wave
       }
@@ -294,6 +280,75 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       if (instant || !l) p.mesh.removeFromParent()
       else fading.push({ mesh: p.mesh, t: hitAt, x: p.x0, z: p.z0, dx: (l[1][0] - l[0][0]) / d, dz: (l[1][1] - l[0][1]) / d, k: p.k, s: p.s, color: p.mesh.material.color })
     }
+    dirty = true
+  }
+  function recolor(list) { // same board, new colours
+    colors = list; list.forEach((c, i) => mats[i].color.set(c)); if (own >= 0) ringMat.color.set(colors[own]); dirty = true
+  }
+  // ---------- the end: confetti from the winning kings, the losers burst and stay as ghosts ----------
+  // flat paper squares: written once, then the graphics card alone works out where each one is at any moment
+  const MANY = 1300, tone = new T.Color(), clock = { value: 0 }, paperShape = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1)), slots = { from: 3, push: 4, when: 4, turn: 4, ink: 3 }
+  for (const k in slots) paperShape.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(MANY * slots[k]), slots[k]))
+  paperShape.instanceCount = 0
+  const paper = new T.Mesh(paperShape, new T.ShaderMaterial({ side: T.DoubleSide, toneMapped: false, uniforms: { clock }, vertexShader: `
+    attribute vec3 from, ink; attribute vec4 push, when, turn; uniform float clock; varying vec3 tint; // push: speed, drag; when: start, life, fall, flutter; turn: axis, spin
+    void main() {
+      float t = clock - when.x, k = push.w, e = (1.0 - exp(-k * t)) / k;
+      vec3 at = vec3(from.x + push.x * e, from.y + (push.y + when.z / k) * e - when.z / k * t, from.z + push.z * e);
+      at.x += when.w * (1.0 - cos(t * 5.0 + turn.w)) * 0.1;
+      float size = t < 0.0 || at.y < 0.02 ? 0.0 : clamp(min(t * 12.0, (when.y - t) * 3.0), 0.0, 1.0), a = abs(turn.w) * t, c = cos(a), s = sin(a);
+      vec3 u = normalize(turn.xyz), p = position * vec3(1.0, 1.5, 1.0) * length(turn.xyz) * size, n = vec3(0.0, 0.0, 1.0);
+      p = p * c + cross(u, p) * s + u * dot(u, p) * (1.0 - c); n = n * c + cross(u, n) * s + u * dot(u, n) * (1.0 - c);
+      tint = ink * (0.72 + 0.34 * abs(n.y));
+      gl_Position = projectionMatrix * viewMatrix * vec4(at + p, 1.0);
+    }`, fragmentShader: `varying vec3 tint; void main() { gl_FragColor = vec4(tint, 1.0);
+      #include <colorspace_fragment>
+    }` }))
+  paper.frustumCulled = false; paper.raycast = () => {}
+  let ended = false, endAt = 0, last = null
+  let spirits = []
+  function prepare() { // builds the drawing programs of captures and the finale ahead of time, so nothing stalls when they first show
+    spirits.forEach(m => m.dispose())
+    spirits = colors.map(c => grounded(new T.MeshPhysicalMaterial({ color: tone.set(c).clone().lerp(new T.Color('#fff'), 0.45), transparent: true, opacity: 0.36, roughness: 0.25, clearcoat: 1 })))
+    const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
+    g.add(new T.Mesh(LITE.p, spirits[0]), new T.Mesh(LITE.p, candy(colors[0], fx)), new T.Mesh(LITE.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material))
+    g.add(new T.Mesh(signs['!'][0], glaze['!'])); gl.compile(g, cam, scene)
+  }
+  const any = (a, b) => a + Math.random() * (b - a)
+  function bit(o) { // o: x y z, vx vy vz, t (ms), life, drag, g, a (size), sway, color
+    const i = paperShape.instanceCount; if (i >= MANY) return
+    const A = paperShape.attributes, u = new T.Vector3(any(-1, 1), any(-1, 1), any(-1, 1)).setLength(o.a), c = tone.set(o.color)
+    A.from.setXYZ(i, o.x, o.y, o.z); A.push.setXYZW(i, o.vx, o.vy, o.vz, o.drag); A.when.setXYZW(i, (o.t - endAt) / 1000, o.life, o.g, o.sway || 0); A.turn.setXYZW(i, u.x, u.y, u.z, any(3, 12)); A.ink.setXYZ(i, c.r, c.g, c.b)
+    paperShape.instanceCount = i + 1
+  }
+  function haunt(p) {
+    p.ghost = 1; p.burst = 0; p.stone = 0; p.want = 0.2; p.awake = true; p.phase = any(0, 6.28); p.mesh.castShadow = false
+    p.mesh.material = spirits[p.s]
+  }
+  function finish(winners, instant) { // armies that won
+    if (ended) return
+    ended = true; endAt = performance.now()
+    const from = pieces.size && last ? board.cells[last.to].mid : [0, 0]
+    for (const p of pieces.values()) if (!winners.includes(p.s)) { if (instant || calm) haunt(p); else p.burst = endAt + 850 + Math.hypot(p.x - from[0], p.z - from[1]) * 70 }
+    dirty = true
+    if (instant || calm) return
+    const inks = [...winners.map(s => colors[s]), ...winners.map(s => colors[s]), '#ffffff', '#f2b01e', '#ff7ab8', '#10a9eb'], n = quality === 'high' ? 150 : 60
+    const kings = [...pieces.values()].filter(p => p.k === 'k' && winners.includes(p.s))
+    for (const k of kings) for (let v = 0; v < 3; v++) for (let i = 0; i < n / Math.sqrt(kings.length); i++) { // three shots, then it flutters down
+      const u = any(0, 6.28), w = any(0.4, 4.6)
+      bit({ x: k.x, y: 1.9, z: k.z, vx: Math.cos(u) * w - k.x * 0.35, vy: any(6, 12), vz: Math.sin(u) * w - k.z * 0.35, t: endAt + 1000 + v * 420 + any(0, 90), life: any(3.6, 5.6), drag: 1.5, g: 4.2, a: any(0.1, 0.17), sway: 1, color: inks[Math.floor(Math.random() * inks.length)] })
+    }
+    for (const p of pieces.values()) if (p.burst) for (let i = 0; i < (quality === 'high' ? 14 : 6); i++) { const u = any(0, 6.28), w = any(0.8, 3); bit({ x: p.x + Math.cos(u) * 0.2, y: any(0.1, TALL[p.k] * 0.8), z: p.z + Math.sin(u) * 0.2, vx: Math.cos(u) * w, vy: any(1.5, 5), vz: Math.sin(u) * w, t: p.burst, life: any(0.7, 1.2), drag: 0.6, g: 11, a: any(0.05, 0.11), color: colors[p.s] }) }
+    for (const k in slots) paperShape.attributes[k].needsUpdate = true
+  }
+  function finale(now) {
+    for (const p of pieces.values()) if (p.burst && now >= p.burst) {
+      haunt(p); p.sv += 5
+    }
+    clock.value = (now - endAt) / 1000
+    const float = Math.min(1, Math.max(0, 14 - (now - endAt) / 1000) / 3) // they bob for a while, then rest, so an open tab stays quiet
+    if (float > 0) for (const p of pieces.values()) if (p.ghost && !p.awake) p.mesh.position.y = p.lift + Math.sin(now / 520 + p.phase) * 0.06 * float
+    if (float > 0) shade()
     dirty = true
   }
   function setOwn(s) { // rings under one player's pieces (2v2: which ones are mine)
@@ -394,7 +449,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const now = performance.now()
     outline.removeFromParent(); inside.removeFromParent()
     for (const p of pieces.values()) if (p.cell === from) { outline.geometry = inside.geometry = p.mesh.geometry; p.mesh.add(inside, outline) }
-    for (const p of pieces.values()) if (p !== grabbed) p.want = p.cell === from ? FEEL.lift : 0
+    for (const p of pieces.values()) if (p !== grabbed) p.want = p.ghost ? 0.2 : p.cell === from ? FEEL.lift : 0
     if (check !== checked && check >= 0 && !calm) for (const p of pieces.values()) if (p.cell === check) p.shake = now + 330
     checked = check
     const add = (geo, color, opacity, i, y, wait = -1) => {
@@ -404,7 +459,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       if (wait >= 0 && !calm) { m.userData.t = now + wait; m.scale.setScalar(0.001) }
       marks.add(m)
     }
-    const tile = (i, color, o) => add(new T.ShapeGeometry(polygon(board.cells[i].pts, 0.03, 0.06)), color, o, -1, 0.006)
+    const tile = (i, color, o) => add(new T.ShapeGeometry(pane(board.cells[i], 1 / G ** 7, 1 / G ** 6)), color, o, -1, 0.006)
     if (last) { tile(last.from, colors[last.s], 0.2); tile(last.to, colors[last.s], 0.38) }
     if (check >= 0) add(new T.RingGeometry(0.4, 0.47, 48), '#e0242b', 0.95, check, 0.012)
     if (from >= 0) {
@@ -417,71 +472,135 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
 
   // ---------- sight lines
-  const danger = new T.Group(), looking = new T.Group()
-  scene.add(danger, looking)
-  function ribbon(path, w, arrow, lift, stops) { // flat line through the middle of each cell, ending short of the piece
-    const pts = path.map(i => [...board.cells[i].mid]), n = pts.length
-    const pull = (a, b, d) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = Math.min(0.45, d / l); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] }
-    const tip = stops ? pull(pts[n - 1], pts[n - 2], 0.36) : pts[n - 1], out = []
-    pts[0] = pull(pts[0], pts[1], 0.36)
-    pts[n - 1] = arrow ? pull(tip, pts[n - 2], 0.2) : tip
-    for (let i = 1; i < n; i++) {
-      const [a, b] = [pts[i - 1], pts[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1])
-      out.push(new T.PlaneGeometry(l, w).rotateX(-Math.PI / 2).rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0])).translate((a[0] + b[0]) / 2, lift, (a[1] + b[1]) / 2))
-      out.push(new T.CircleGeometry(w / 2, 16).rotateX(-Math.PI / 2).translate(b[0], lift, b[1]))
+  const danger = new T.Group(), looking = new T.Group(), arrows = new T.Group(), signsUp = new T.Group()
+  scene.add(danger, looking, arrows, signsUp); signsUp.add(paper)
+  const wipe = group => { group.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() }); group.clear(); dirty = true }
+  function tint(list, game) { // list: { s, path }. Colours the squares a piece can reach; a ring where it can take
+    wipe(looking)
+    const flat = (geo, color, opacity, y) => { const m = new T.Mesh(geo.rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false })); m.position.y = y; m.raycast = () => {}; looking.add(m); return m }
+    for (const s of new Set(list.map(l => l.s))) {
+      const mine = list.filter(l => l.s === s), start = new Set(mine.map(l => l.path[0]))
+      for (const i of new Set(mine.flatMap(l => l.path))) {
+        flat(new T.ShapeGeometry(pane(board.cells[i], 1 / G ** 7, 1 / G ** 6)), colors[s], start.has(i) ? 0.6 : 0.3, 0.008)
+        if (game.at[i] && !start.has(i)) { const m = board.cells[i].mid; flat(new T.RingGeometry(0.4, 0.47, 48), colors[s], 0.95, 0.013).position.set(m[0], 0.013, m[1]) }
+      }
     }
-    const e = pts[n - 1], turn = -Math.atan2(tip[1] - e[1], tip[0] - e[0])
-    if (arrow) out.push(new T.CircleGeometry(w * 1.9, 3).rotateX(-Math.PI / 2).rotateY(turn).translate(e[0], lift, e[1]))
-    else out.push(new T.CircleGeometry(w * 1.5, 20).rotateX(-Math.PI / 2).translate(e[0], lift, e[1]))
-    return out
   }
-  function lines(group, list, game, arrow) { // list: { s, path }. Colour of the piece's owner on a white edge, readable on any tile
-    group.traverse(o => { o.geometry?.dispose(); o.material?.dispose() }); group.clear()
-    const w = arrow ? 0.055 : 0.05
-    for (const s of new Set(list.map(l => l.s))) for (const [color, wide, lift] of arrow ? [[colors[s], w, 0.018]] : [['#ffffff', w + 0.05, 0.014], [colors[s], w, 0.018]]) {
-      const mesh = new T.Mesh(merge(list.filter(l => l.s === s).flatMap(l => ribbon(l.path, wide, arrow, lift, !!game.at[l.path.at(-1)]))), new T.MeshBasicMaterial({ color, toneMapped: false, side: T.DoubleSide, transparent: arrow, opacity: arrow ? 0.62 : 1, depthWrite: !arrow, stencilWrite: arrow, stencilRef: 2, stencilFunc: T.NotEqualStencilFunc, stencilZPass: T.ReplaceStencilOp }))
-      mesh.raycast = () => {}; group.add(mesh)
+  // ---------- move marks: a solid !!, !, ? or ?? pops up over the piece that moved
+  const MARK = { '!!': '#1baca6', '!': '#3f86d8', '?': '#f59032', '??': '#ee3b2b' }, cheers = []
+  // the outlines of ! and ? in DM Sans ExtraBold, .764 tall, given .146 of thickness and the usual edge
+  const GLYPH = {"!":[[[-0.0818,0.7635],[0.0808,0.7635],[0.0651,0.2687],[0.0641,0.2524],[-0.0645,0.2542]],[[-0.0045,0.172],[0.0135,0.1715],[0.0288,0.1688],[0.046,0.1624],[0.0605,0.1533],[0.0722,0.1422],[0.0825,0.1278],[0.0888,0.1133],[0.0924,0.0953],[0.0922,0.079],[0.0887,0.0619],[0.0816,0.0456],[0.0707,0.0303],[0.0577,0.0182],[0.0433,0.0092],[0.0261,0.003],[0.0045,0.0001],[-0.0091,0.0004],[-0.0289,0.0038],[-0.0452,0.0101],[-0.0606,0.0201],[-0.0735,0.033],[-0.0827,0.0465],[-0.0889,0.061],[-0.0924,0.0799],[-0.0923,0.0953],[-0.0888,0.1133],[-0.0825,0.1278],[-0.0723,0.1419],[-0.0615,0.1524],[-0.0443,0.163],[-0.028,0.1689]]],"?":[[[-0.0245,0.7631],[0.0013,0.764],[0.0369,0.7625],[0.0706,0.7573],[0.1008,0.7492],[0.1292,0.7377],[0.1549,0.7234],[0.1771,0.7067],[0.1977,0.6859],[0.2157,0.661],[0.228,0.637],[0.2351,0.6175],[0.2421,0.5882],[0.2457,0.5562],[0.2457,0.5225],[0.2421,0.4914],[0.2343,0.4604],[0.2219,0.4319],[0.2049,0.4062],[0.1934,0.3929],[0.1771,0.3776],[0.1532,0.3607],[0.1247,0.3465],[0.0839,0.333],[0.0466,0.3261],[0.0004,0.3228],[-0.0063,0.2446],[-0.0075,0.244],[-0.1342,0.2446],[-0.1401,0.4044],[-0.1398,0.4208],[-0.0679,0.421],[-0.0324,0.4236],[0.0022,0.4289],[0.0306,0.4369],[0.0528,0.4468],[0.0703,0.4595],[0.0789,0.4684],[0.086,0.4781],[0.0958,0.4994],[0.1002,0.5207],[0.1011,0.5483],[0.0967,0.5749],[0.0885,0.5944],[0.0814,0.6051],[0.0743,0.6131],[0.0582,0.6259],[0.0404,0.6348],[0.0138,0.6409],[-0.0129,0.641],[-0.0315,0.6383],[-0.0519,0.6311],[-0.0715,0.6186],[-0.0869,0.6024],[-0.0975,0.5838],[-0.1037,0.5625],[-0.1061,0.5403],[-0.2455,0.5403],[-0.246,0.5412],[-0.2458,0.5589],[-0.2431,0.5847],[-0.2396,0.6015],[-0.2315,0.6273],[-0.2245,0.6433],[-0.2119,0.6655],[-0.2031,0.6779],[-0.1842,0.6988],[-0.1585,0.7198],[-0.1381,0.7323],[-0.1185,0.742],[-0.1025,0.7481],[-0.0741,0.7563],[-0.0493,0.7607]],[[-0.0754,0.1691],[-0.051,0.1678],[-0.0342,0.1632],[-0.0182,0.1552],[-0.0058,0.1454],[0.0059,0.1318],[0.0138,0.1176],[0.0185,0.1025],[0.0202,0.0875],[0.0194,0.0724],[0.0158,0.0573],[0.0096,0.0439],[-0.0013,0.0293],[-0.0138,0.0179],[-0.028,0.0091],[-0.0422,0.0037],[-0.0644,0.0002],[-0.0795,0.0004],[-0.099,0.0037],[-0.115,0.0098],[-0.1301,0.0198],[-0.1419,0.0315],[-0.1515,0.0457],[-0.1571,0.059],[-0.1606,0.0759],[-0.1605,0.0937],[-0.1568,0.1114],[-0.1508,0.1256],[-0.1382,0.1425],[-0.123,0.1553],[-0.1114,0.1614],[-0.0954,0.1666]]]}
+  const signs = Object.fromEntries(Object.entries(GLYPH).map(([c, loops]) => [c, loops.map(l => { const e = 1 / G ** 7; return smooth(new T.ExtrudeGeometry(new T.Shape(l.map(p => new T.Vector2(...p))), { depth: 1 / G ** 4 - 2 * e, bevelEnabled: true, bevelSize: e, bevelOffset: -e, bevelThickness: e, bevelSegments: 6 }).translate(0, 0, e - 1 / G ** 4 / 2), 50) })]))
+  const glaze = {} // the marks are solid glossy shapes in the colour of the move, nothing around them
+  for (const k in MARK) glaze[k] = new T.MeshPhysicalMaterial({ color: MARK[k], roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.07, emissive: MARK[k], emissiveIntensity: 0.25 })
+  function cheer(cell, kind) {
+    const p = [...pieces.values()].find(p => p.cell === cell); if (!p) return
+    const g = new T.Group(); g.rotation.order = 'YXZ'
+    ;[...kind].forEach((c, i) => { for (const geo of signs[c]) { const o = new T.Mesh(geo, glaze[kind]); o.position.set((i - (kind.length - 1) / 2) * (c === '!' ? 0.236 : 0.472), -0.382, 0); g.add(o) } })
+    g.traverse(o => o.raycast = () => {}); g.scale.setScalar(0.001); signsUp.add(g)
+    if (!calm) p.sv -= 2.6 // the piece ducks as the badge jumps out of it
+    cheers.push({ g, p, t: performance.now(), bad: kind[0] === '?' }); dirty = true
+  }
+  function cheering(now) { // out of the head, past its size, one flip, settle, float, then a last little puff
+    for (const c of [...cheers]) {
+      const t = (now - c.t) / 1000, end = 2.36, u = Math.max(0, t - 0.09), out = Math.max(0, (t - end) / 0.21)
+      if (out > 1 || !c.p.mesh.parent) { c.g.removeFromParent(); cheers.splice(cheers.indexOf(c), 1); dirty = true; continue }
+      const at = c.p.mesh.position, spring = calm ? 1 : 1 - Math.exp(-7.5 * u) * Math.cos(16 * u), size = spring * (out ? 1 + 0.6 * out - 1.6 * out * out : 1)
+      const pull = calm ? 0 : 0.34 * Math.exp(-7 * u) * Math.cos(16 * u + 0.6), flip = (1 - Math.min(1, u / 0.62)) ** 3
+      c.g.position.set(at.x, at.y + TALL[c.p.k] - 0.146 + 0.618 * spring + (calm ? 0 : Math.sin(t * 3.2) * 0.034 * Math.min(1, t)), at.z)
+      { // on the far row, stay clear of the bar at the top: lower, and in front of the piece
+        const v = c.g.position.clone().project(cam), over = pad.top + rect.height * 0.021 - (1 - v.y) / 2 * rect.height
+        if (over > 0) { const px = 2 * view.d * Math.tan(cam.fov * Math.PI / 360) / rect.height / Math.cos(view.tilt), low = Math.min(over * px, 1); c.g.position.y -= low; c.g.position.x += Math.sin(view.turn) * low * 0.618; c.g.position.z += Math.cos(view.turn) * low * 0.618 }
+      }
+      c.g.rotation.set(-view.tilt * 0.618, view.turn - (calm || c.bad ? 0 : flip * Math.PI * 2), calm || !c.bad ? 0 : Math.sin(u * 24) * 0.382 * Math.exp(-3.6 * u))
+      const s = Math.max(0.001, size); c.g.scale.set(s / Math.sqrt(1 + pull), s * (1 + pull), s); dirty = true
     }
-    dirty = true
+  }
+  function ideas(list, game) { // shared 2v2: { from, to, color }. A see-through copy of the piece stands where that player would put it
+    arrows.traverse(o => o.material?.dispose()); arrows.clear(); dirty = true // the shapes are shared with the real pieces
+    for (const { from, to, color } of list) {
+      const p = game.at[from], [x, z] = board.cells[to].mid, up = game.at[to] ? 0.5 : 0.02 // over a piece it would take
+      const solid = new T.MeshBasicMaterial({ colorWrite: false }), look = new T.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.6, roughness: 0.3, clearcoat: 1, emissive: color, emissiveIntensity: 0.25, depthFunc: T.LessEqualDepth })
+      for (const [mat, order] of [[solid, 3], [look, 4]]) { const m = new T.Mesh(shapes[p.k], mat); m.position.set(x, up, z); m.rotation.y = facing(p.s); m.renderOrder = order; m.raycast = () => {}; arrows.add(m) } // depth first, so only the front of the ghost shows
+      for (const [i, o] of [[from, 0.22], [to, 0.16]]) { const m = new T.Mesh(new T.ShapeGeometry(pane(board.cells[i], 1 / G ** 7, 1 / G ** 6)).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color, transparent: true, opacity: o, depthWrite: false, toneMapped: false })); m.position.y = 0.009; m.raycast = () => {}; arrows.add(m) }
+    }
+  }
+  const TALL = { p: 1.1, r: 1.2, n: 1.42, b: 1.54, q: 1.68, k: 1.98 }
+  function warn(list, game) { // a small "!" over each of your pieces in danger, in the attacker's colour
+    wipe(danger)
+    for (const { s, path } of list) {
+      const i = path.at(-1), c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 128
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 62, 0, 7); x.fill()
+      x.fillStyle = colors[s]; x.beginPath(); x.arc(64, 64, 52, 0, 7); x.fill()
+      x.fillStyle = '#fff'; x.beginPath(); x.roundRect(56, 28, 16, 44, 8); x.arc(64, 90, 9, 0, 7); x.fill()
+      const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace
+      const m = new T.Sprite(new T.SpriteMaterial({ map, depthTest: false, depthWrite: false, toneMapped: false }))
+      m.scale.setScalar(0.5); m.renderOrder = 9; m.userData.cell = i; m.raycast = () => {}
+      m.position.set(board.cells[i].mid[0], TALL[game.at[i].k], board.cells[i].mid[1]); danger.add(m)
+    }
   }
 
   // ---------- camera and pointer ----------
-  const view = { turn: 0, tilt: 0.92, far: 1, to: 0 }
+  const view = { turn: 0, tilt: 0.96, to: 0, d: 20, x: 0, y: 0 }, sway = { x: 0, y: 0, tx: 0, ty: 0 }
+  let close = null
+  const SWAY = { turn: 0.035, tilt: 0.02 } // most the view may drift, in radians
   let rect = { width: 1, height: 1, left: 0, top: 0 }, pad = { top: 0, bottom: 0 }
-  function aim() {
-    const w = rect.width, h = rect.height, free = Math.max(h - pad.top - pad.bottom, 120)
-    const half = Math.tan(cam.fov * Math.PI / 360), r = MODES[mode]?.board === 'tri' ? 8.4 : 8
-    const need = Math.max(r * (0.62 + 0.38 * Math.sin(view.tilt)) * h / free, r * 1.02 * h / w) / half
-    const d = (need + 2) * view.far
-    cam.aspect = w / h
-    cam.position.set(Math.sin(view.turn) * Math.cos(view.tilt) * d, Math.sin(view.tilt) * d, Math.cos(view.turn) * Math.cos(view.tilt) * d)
-    cam.lookAt(0, 0, 0)
-    cam.setViewOffset(w, h, 0, (pad.bottom - pad.top) / 2, w, h) // centre the board in the free part of the screen
-    cam.updateMatrixWorld(); dirty = true
+  function place(turn, tilt, d) {
+    cam.position.set(Math.sin(turn) * Math.cos(tilt) * d, Math.sin(tilt) * d, Math.cos(turn) * Math.cos(tilt) * d); cam.lookAt(0, 0, 0); cam.updateMatrixWorld()
   }
-  let quality = 'high'
+  function fit() { // closest distance at which the whole board and its back rows fit the free part of the screen, then centre it there
+    if (!board) return
+    if (close) { // the piece viewer: a fixed close-up instead of the whole board
+      cam.clearViewOffset(); cam.fov = 13; cam.aspect = rect.width / rect.height; cam.updateProjectionMatrix(); view.tilt = close.tilt; view.turn = view.to = 0
+      const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / cam.aspect, close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height; view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
+    }
+    const w = rect.width, h = rect.height, free = Math.max(h - pad.top - pad.bottom, 120), v = new T.Vector3()
+    const pts = [...board.cells.flatMap(c => c.pts.map(p => [p[0] * 1.055, -0.25, p[1] * 1.055])), ...board.home.flat().map(i => [board.cells[i].mid[0], 1.7, board.cells[i].mid[1]])]
+    cam.clearViewOffset(); cam.aspect = w / h; cam.updateProjectionMatrix()
+    const box = d => { place(view.to, view.tilt, d); let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (const p of pts) { v.set(...p).project(cam); const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y) } return [a, b, c, e] }
+    let near = 9, far = 110
+    for (let i = 0; i < 18; i++) { const d = (near + far) / 2, [a, b, c, e] = box(d); if (b - a <= w - 26 && e - c <= free * 0.94) far = d; else near = d }
+    const [a, b, c, e] = box(far); view.d = far; view.x = (a + b) / 2 - w / 2; view.y = (c + e) / 2 - pad.top - free / 2
+    aim()
+  }
+  function aim() {
+    place(view.turn + sway.x * SWAY.turn, view.tilt + sway.y * SWAY.tilt, view.d)
+    cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height); cam.updateMatrixWorld(); dirty = true
+  }
+  let quality = 'high', fine = null, slow = 1
+  function use(S) { Object.assign(shapes, S); for (const p of pieces.values()) p.mesh.geometry = shapes[p.k]; dirty = true }
+  let beat = 0, late = 0, count = 0
+  function pace(now) { // if drawing cannot keep up, use fewer pixels instead of stuttering
+    const gap = now - beat; beat = now
+    if (gap > 120) { late = count = 0; return } // it was resting
+    late += gap; if (++count < 24) return
+    if (late / count > 23 && slow > 0.5) { slow *= 0.8; resize() }
+    late = count = 0
+  }
   function setQuality(q) { // low: fewer pixels, no reflection, smaller shadow map
     quality = q; mirror.on.value = q === 'high' ? 1 : 0
-    const n = q === 'high' ? 4096 : 1024
+    const n = q !== 'high' ? 1024 : phone ? 2048 : 4096
+    slow = 1; use(LITE); if (q === 'high' && !phone) (fine ||= loadShapes('./pieces.bin')).then(S => quality === 'high' && use(S), () => { fine = null })
     if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null }
     resize()
   }
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
-    if (quality === 'low') gl.setPixelRatio(Math.min(devicePixelRatio, 1.25))
-    else gl.setPixelRatio(Math.min(Math.max(2, Math.min(devicePixelRatio, 3)), Math.sqrt(15e6 / (rect.width * rect.height))))
+    const area = rect.width * rect.height, most = quality === 'low' ? 1.8e6 : phone ? 3.2e6 : 15e6
+    const want = quality === 'low' ? Math.min(devicePixelRatio, 2) : phone ? devicePixelRatio : Math.max(2, Math.min(devicePixelRatio, 3))
+    gl.setPixelRatio(Math.min(want, Math.sqrt(most / area)) * slow)
     gl.setSize(rect.width, rect.height, false)
-    gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); aim()
+    gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
   }
   new ResizeObserver(resize).observe(canvas.parentElement)
   function setSeat(s, instant) {
     seat = Math.max(s, 0)
-    const full = Math.PI * 2, goal = -(MODES[mode].board === 'cross' ? seat * Math.PI / 2 : seat * full / 3)
+    const full = Math.PI * 2, goal = -angle(seat)
     view.to = view.turn + ((goal - view.turn) % full + full * 1.5) % full - full / 2
-    view.tilt = rect.width < rect.height ? 1.16 : 0.96; view.far = 1
+    view.tilt = rect.width < rect.height ? 1.16 : 0.96
     if (instant) view.turn = view.to
-    aim()
+    fit()
   }
   const ray = new T.Raycaster(), ground = new T.Plane(new T.Vector3(0, 1, 0), 0), hit = new T.Vector3()
   const point = e => { ray.setFromCamera(new T.Vector2((e.clientX - rect.left) / rect.width * 2 - 1, 1 - (e.clientY - rect.top) / rect.height * 2), cam); return ray.ray.intersectPlane(ground, hit) }
@@ -495,25 +614,22 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     return { tile, piece: first ? list.find(p => p.mesh === first.object).cell : -1 }
   }
   const down = new Map()
-  let start = null, pinch = 0
+  let start = null
   canvas.addEventListener('pointerdown', e => {
     if (!board) return
     canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, e)
-    if (down.size > 1) { start = null; letGo(); pinch = spread(); return }
+    if (down.size > 1) { start = null; letGo(); return }
     const at = pick(e)
-    start = { x: e.clientX, y: e.clientY, turn: view.turn, tilt: view.tilt, at, held: on.grab(at.piece, at.tile), moved: false }
+    start = { x: e.clientX, y: e.clientY, at, held: on.grab(at.piece, at.tile), moved: false }
   })
-  const spread = () => { const [a, b] = [...down.values()]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) }
-  const zoom = k => { view.far = Math.min(1.35, Math.max(0.45, view.far * k)); aim() }
   function letGo() {
     if (!grabbed) return
     const p = grabbed; grabbed = null
     jump(p, p.x, p.z, performance.now(), true); dirty = true
   }
   canvas.addEventListener('pointermove', e => {
-    if (!down.has(e.pointerId)) { if (board && e.pointerType === 'mouse') { const a = pick(e); canvas.style.cursor = on.hot(a.piece, a.tile) ? 'pointer' : 'grab'; on.look(a.piece) } return }
+    if (!down.has(e.pointerId)) { if (board && e.pointerType === 'mouse') { const a = pick(e); canvas.style.cursor = on.hot(a.piece, a.tile) ? 'pointer' : 'default'; on.look(a.piece, false, a.tile); if (!calm && quality === 'high') { sway.tx = (e.clientX - rect.left) / rect.width * 2 - 1; sway.ty = (e.clientY - rect.top) / rect.height * 2 - 1 } } return }
     down.set(e.pointerId, e)
-    if (down.size === 2) { const s = spread(); if (pinch) zoom(pinch / s); pinch = s; return }
     if (!start) return
     const dx = e.clientX - start.x, dy = e.clientY - start.y
     if (!start.moved && Math.hypot(dx, dy) < 7) return
@@ -524,39 +640,49 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       if (p && grabbed) { grabbed.move = null; grabbed.gx = p.x; grabbed.gz = p.z }
       return
     }
-    view.turn = view.to = start.turn - dx * 0.006; view.tilt = Math.min(1.5, Math.max(0.42, start.tilt + dy * 0.005)); aim()
   })
   function up(e) {
     if (!down.delete(e.pointerId)) return
-    pinch = 0
     const s = start; start = null
     if (!s) return
-    if (!s.moved) return e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile)
+    if (!s.moved || (!s.held && e.type === 'pointerup' && cellAt(point(e)) === s.at.tile)) return e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile)
     if (s.held) { const c = e.type === 'pointerup' ? cellAt(point(e)) : -1, p = grabbed; if (p) p.dropped = true; if (!on.drop(c)) { if (p) p.dropped = false; letGo() } else grabbed = null }
   }
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up)
-  canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)) }, { passive: false })
+  canvas.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 })
 
   function frame(now) {
     requestAnimationFrame(frame)
     if (!board) return
+    let stale = dirty // shadows are only redrawn when something that casts one has moved
+    const dx = sway.tx - sway.x, dy = sway.ty - sway.y
+    if (Math.abs(dx) + Math.abs(dy) > 0.004 && !grabbed) { sway.x += dx * 0.06; sway.y += dy * 0.06; aim() }
     const gap = view.to - view.turn
     if (Math.abs(gap) > 0.0005) { view.turn += gap * 0.12; aim() } else if (gap) { view.turn = view.to; aim() }
-    if (animate(now)) dirty = true
+    if (animate(now)) dirty = stale = true
+    if (cheers.length) cheering(now)
+    if (ended && now - endAt < 14500) finale(now)
     if (!dirty) return
-    dirty = false; shade(); if (quality === 'high') reflect(); gl.render(scene, cam); on.frame()
+    dirty = false; pace(now); if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); gl.render(scene, cam); on.frame()
   }
   requestAnimationFrame(frame)
 
   return {
-    build, setGame, setOwn, mark, setQuality,
-    danger: (list, game) => lines(danger, list, game, true), look: (list, game) => lines(looking, list, game, false), setSeat,
-    setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { top, bottom }; aim() } },
+    closeUp(o) { close = o; fit() }, use,
+    spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
+    build, recolor, finish, setGame, setOwn, mark, setQuality,
+    danger: warn, look: tint, ideas, cheer, setSeat,
+    setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { top, bottom }; fit() } },
     hop(s) { for (const p of pieces.values()) if (p.k === 'k' && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },
     above(s) { // screen position over a king, or over that player's edge if the king is gone
       const k = [...pieces.values()].find(p => p.k === 'k' && p.s === s), m = board.cells[board.home[s][4]].mid
-      const v = k ? k.mesh.position.clone().setY(k.mesh.position.y + G) : new T.Vector3(m[0], 0.5, m[1])
+      const v = k ? k.mesh.position.clone().setY(k.mesh.position.y + 2) : new T.Vector3(m[0], 0.5, m[1])
       v.project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
+    },
+    top(id) { // screen position just above a piece, clear of a "!" or move mark that is already there
+      const p = pieces.get(id); if (!p) return null
+      const up = TALL[p.k] + 0.12 + (cheers.some(c => c.p === p) ? 0.9 : danger.children.some(d => d.userData.cell === p.cell) ? 0.35 : 0)
+      const v = p.mesh.position.clone(); v.y += up; v.project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
     info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles }),

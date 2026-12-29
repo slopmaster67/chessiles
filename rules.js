@@ -4,8 +4,11 @@
 export const MODES = {
   ffa4: { name: '1v1v1v1', seats: 4, board: 'cross', teams: [0, 1, 2, 3], promoRank: 7 },
   duo: { name: '2v2', seats: 4, board: 'cross', teams: [0, 1, 0, 1], promoRank: 10 },
-  ffa3: { name: '1v1v1', seats: 3, board: 'tri', teams: [0, 1, 2] },
+  pair: { name: '2v2 Shared', seats: 4, armies: 2, board: 'square', teams: [0, 1, 0, 1], promoRank: 7 }, // partners share an army and take turns moving it
+  ffa3: { name: '1v1v1', seats: 3, board: 'tri', teams: [0, 1, 2], promoRank: 7 },
 }
+export const armyOf = (mode, seat) => MODES[mode].armies ? seat % 2 : seat // g.turn and p.s are armies
+export const seatOf = g => MODES[g.mode].armies ? g.n % 4 : g.turn // the player to move
 export const VALUE = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 100 }
 const BACK = 'rnbqkbnr'
 const QUIET_ROUNDS = 40 // rounds without a capture or pawn move before a draw
@@ -30,41 +33,44 @@ function crossCells() {
     rank: (seat, c) => [13 - c.z, c.x, c.z, 13 - c.x][seat],
   }
 }
-function triCells() {
-  const R = 8, cells = [], home = [], pawns = []
-  const hex = deg => [R * Math.cos(deg * Math.PI / 180), R * Math.sin(deg * Math.PI / 180)]
-  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-  const mix = (q, u, v) => [0, 1].map(i =>
-    q[0][i] * (1 - u) * (1 - v) + q[1][i] * u * (1 - v) + q[2][i] * u * v + q[3][i] * (1 - u) * v)
+function squareCells() {
+  const cells = [], line = [0, 1, 2, 3, 4, 5, 6, 7]
+  for (let z = 0; z < 8; z++) for (let x = 0; x < 8; x++) cells.push({ pts: [[x - 4, z - 4], [x - 3, z - 4], [x - 3, z - 3], [x - 4, z - 3]], dark: (x + z) % 2 === 1, x, z })
+  const row = z => line.map(x => z * 8 + x)
+  return { cells, home: [row(7), row(0)], pawns: [row(6), row(1)], forward: seat => seat * 2, rank: (seat, c) => seat ? c.z : 7 - c.z }
+}
+export const HEXAGON = !!globalThis.location?.search.includes('hexagon') // draw the three-player board as one hexagon instead of three half boards
+function triCells() { // three half boards. My left four columns run on into the right four of the player on my left
+  const cells = [], home = [], pawns = [], H = 4 + 4 / Math.sqrt(3)
+  const hex = deg => [8 * Math.cos(deg * Math.PI / 180), 8 * Math.sin(deg * Math.PI / 180)], mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  const mix = (q, u, v) => [0, 1].map(i => q[0][i] * (1 - u) * (1 - v) + q[1][i] * u * (1 - v) + q[2][i] * u * v + q[3][i] * (1 - u) * v)
   for (let seat = 0; seat < 3; seat++) {
-    const a = 90 + 120 * seat, A = hex(a + 30), B = hex(a - 30), M = mid(A, B), O = [0, 0]
-    const left = [A, M, O, mid(A, hex(a + 90))], right = [M, B, mid(B, hex(a - 90)), O]
+    const a = 90 + 120 * seat, A = hex(a + 30), E = hex(a - 30), N = mid(A, E), O = [0, 0], c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180)
+    const left = [A, N, O, mid(A, hex(a + 90))], right = [N, E, mid(E, hex(a - 90)), O]
+    const four = [[0, 0], [1, 0], [1, 1], [0, 1]], square = (f, r) => four.map(([u, v]) => { const x = f + u - 4, y = H - r - v; return [x * s + y * c, y * s - x * c] })
     home.push([]); pawns.push([])
     for (let r = 0; r < 4; r++) for (let f = 0; f < 8; f++) {
-      const q = f < 4 ? left : right, u = f % 4
       if (r === 0) home[seat].push(cells.length)
       if (r === 1) pawns[seat].push(cells.length)
-      cells.push({
-        pts: [mix(q, u / 4, r / 4), mix(q, (u + 1) / 4, r / 4), mix(q, (u + 1) / 4, (r + 1) / 4), mix(q, u / 4, (r + 1) / 4)],
-        dark: (f + r) % 2 === 0, seat, f, r,
-      })
+      const link = four.map(([u, v]) => mix(f < 4 ? left : right, (f % 4 + u) / 4, (r + v) / 4)) // on the hexagon neighbours share corners, which is how the engine finds them
+      cells.push({ pts: HEXAGON ? link : square(f, r), link, dark: (f + r) % 2 === 0, seat, f, r })
     }
   }
-  return { cells, home, pawns, forward: (seat, c) => c.seat === seat ? 2 : 0 } // away from home, then to the far edge
+  return { cells, home, pawns, forward: (seat, c) => c.seat === seat ? 2 : 0, rank: (seat, c) => c.seat === seat ? c.r : 7 - c.r }
 }
 
 const built = {}
 export function boardFor(mode) {
   const kind = MODES[mode].board
   if (built[kind]) return built[kind]
-  const B = kind === 'cross' ? crossCells() : triCells(), cells = B.cells
+  const B = { cross: crossCells, tri: triCells, square: squareCells }[kind](), cells = B.cells
   const key = p => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000)
   const corners = new Map()
   cells.forEach((c, i) => {
-    c.keys = c.pts.map(key)
-    c.mid = [0, 1].map(a => c.pts.reduce((s, p) => s + p[a], 0) / 4)
+    c.keys = (c.link || c.pts).map(key)
     c.keys.forEach(k => corners.set(k, [...(corners.get(k) || []), i]))
   })
+  for (const c of cells) c.mid = [0, 1].map(a => c.pts.reduce((s, p) => s + p[a], 0) / 4)
   cells.forEach((c, i) => {
     // side[e]: the cell across edge e, and which of its edges we come in through
     c.side = c.keys.map((k, e) => {
@@ -117,13 +123,13 @@ export function boardFor(mode) {
 
 // ---------- game state (plain data, sent to every player) ----------
 export function newGame(mode) {
-  const B = boardFor(mode), M = MODES[mode], at = Array(B.cells.length).fill(null)
+  const B = boardFor(mode), at = Array(B.cells.length).fill(null)
   let id = 0
-  for (let s = 0; s < M.seats; s++) for (let f = 0; f < 8; f++) {
+  for (let s = 0; s < B.home.length; s++) for (let f = 0; f < 8; f++) {
     at[B.home[s][f]] = { id: id++, s, k: BACK[f] }
     at[B.pawns[s][f]] = { id: id++, s, k: 'p' }
   }
-  return { mode, at, turn: 0, alive: Array(M.seats).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
+  return { mode, at, turn: 0, alive: Array(B.home.length).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
 }
 const team = (g, s) => MODES[g.mode].teams[s]
 const foe = (g, s, p) => !g.alive[p.s] || team(g, p.s) !== team(g, s) // fallen armies are obstacles anyone can take
@@ -153,6 +159,9 @@ export function sight(g, i) { // what a piece can reach, as paths of cells start
     return [i, ...(stop < 0 ? path : path.slice(0, stop + (open(path[stop]) ? 1 : 0)))]
   }).filter(p => p.length > 1)
 }
+export function watchers(g, i, seat = g.at[i]?.s) { // every enemy piece that could take what stands on i, as paths that end there
+  return attackersOf(g, i, seat).map(a => ({ s: g.at[a].s, path: sight(g, a).find(p => p.at(-1) === i) })).filter(w => w.path)
+}
 export function threats(g, seat) { // enemy pieces that could take one of yours at a loss to you: the cheapest attacker of each
   const out = []
   if (g.over || !g.alive[seat]) return out
@@ -175,7 +184,7 @@ export function inCheck(g, seat) {
 function promotes(g, p, to) {
   const B = boardFor(g.mode), c = B.cells[to]
   if (p.k !== 'p') return false
-  return B.rank ? B.rank(p.s, c) >= MODES[g.mode].promoRank : c.seat !== p.s && c.r === 0
+  return B.rank(p.s, c) >= MODES[g.mode].promoRank
 }
 function place(g, m) { // moves the pieces only
   const at = g.at.slice(), p = at[m.from]
@@ -233,7 +242,7 @@ function nextTurn(g) {
     g.ep = g.ep.filter(e => e.s !== g.turn) // lasts until its owner moves again
     if (allMoves(g).length) return
     if (inCheck(g, g.turn)) fall(g, g.turn, 'mate')
-    else if (sides(g).length === 2 && g.alive.length > 2 && g.alive.filter(Boolean).length === 2) g.over = { team: -1 }
+    else if (sides(g).length === 2 && g.alive.filter(Boolean).length === 2) g.over = { team: -1 }
     else if (++passed >= g.alive.length) g.over = { team: -1 }
     else g.events.push({ why: 'pass', seat: g.turn })
   }
@@ -258,6 +267,49 @@ export function resign(g, seat, why = 'resign') { // also used when a clock runs
   fall(n, seat, why)
   if (!n.over && n.turn === seat) nextTurn(n)
   return n
+}
+
+// ---------- how good was that move? ----------
+// Compares it with every other legal move by material and mate, a few captures deep. It does not judge plans or position.
+const gives = (g, m, me) => m && g.events.some(e => e.why === 'mate' && team(g, e.seat) !== team(g, me))
+function swap(g, i, side) { // what the attackers win on cell i if both sides trade there, cheapest piece first
+  const p = g.at[i]; let by = -1
+  g.at.forEach((q, j) => { if (q && j !== i && g.alive[q.s] && (team(g, q.s) === team(g, side)) === false && (by < 0 || VALUE[q.k] < VALUE[g.at[by].k]) && attacks(g, j).includes(i)) by = j })
+  if (by < 0) return 0
+  const at = g.at.slice(); at[i] = g.at[by]; at[by] = null
+  // the answer comes from the other camp: everyone on the victim's team
+  let back = -1
+  at.forEach((q, j) => { if (q && j !== i && g.alive[q.s] && team(g, q.s) === team(g, side) && (back < 0 || VALUE[q.k] < VALUE[at[back].k]) && attacks({ ...g, at }, j).includes(i)) back = j })
+  if (back < 0) return VALUE[p.k]
+  const at2 = at.slice(); at2[i] = at[back]; at2[back] = null
+  return Math.max(0, VALUE[p.k] - VALUE[at[i].k] + swap({ ...g, at: at2 }, i, side))
+}
+function worth(g, m, me) { // material won now, minus the most that can be won back
+  const { at, taken } = place(g, m), after = { ...g, at }, hit = new Set()
+  at.forEach((q, i) => { if (q && g.alive[q.s] && team(g, q.s) !== team(g, me)) for (const j of attacks(after, i)) if (at[j]?.s === me && at[j].k !== 'k') hit.add(j) })
+  let loss = 0, risk = 0
+  for (const j of hit) { const l = swap(after, j, me); loss = Math.max(loss, l); if (j === m.to) risk = l }
+  return { m, risk, v: (taken ? VALUE[taken.k] * (g.alive[taken.s] ? 1 : 0.15) : 0) + (m.promo ? VALUE[m.promo] - 1 : 0) - loss }
+}
+const matedNext = (g, me) => !g.over && allMoves(g).some(r => inCheck({ ...g, at: place(g, r).at }, me) && play(g, r).events.some(e => e.why === 'mate' && e.seat === me))
+export function rate(g, want) { // '!!', '!', '?', '??' or null for an ordinary move
+  const me = g.turn, all = allMoves(g), m = all.find(m => m.from === want.from && m.to === want.to)
+  if (!m || all.length < 2) return null
+  if (m.promo && want.promo) m.promo = want.promo
+  const list = all.map(m => worth(g, m, me)).sort((a, b) => b.v - a.v), mine = list.find(x => x.m === m), best = list[0].v, next = play(g, m)
+  const mates = gives(next, m, me)
+  if (mine.risk >= 2 && !mates) { // offered a piece: brilliant if every way of taking it costs them more
+    const takes = next.over ? [] : next.at.flatMap((q, i) => q && next.alive[q.s] && team(g, q.s) !== team(g, me) ? movesFrom({ ...next, turn: q.s }, i).filter(r => r.to === m.to).map(r => ({ r, s: q.s })) : [])
+    if (takes.length && takes.every(({ r, s }) => { const h = { ...next, at: place(next, r).at, turn: me }; return allMoves(h).some(x => worth(h, x, me).v >= mine.risk + 1 || gives(play(h, x), x, me)) })) return '!!'
+  }
+  if (mates) return '!'
+  if (matedNext(next, me) && list.filter(x => x !== mine).slice(0, 12).some(x => !matedNext(play(g, x.m), me))) return '??'
+  const off = best - mine.v
+  if (off >= 4.5) return '??'
+  if (off >= 2) return '?'
+  const retake = g.last?.to === m.to && g.at[m.to]
+  if (off < 0.3 && !retake && list.filter(x => best - x.v < 2).length <= 2) return '!'
+  return null
 }
 
 // ---------- stand-in player for empty or absent seats ----------

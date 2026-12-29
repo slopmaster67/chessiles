@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chessiles</title>
-<meta name="description" content="Chess for three or four friends. Open a room, send the link, play.">
+<meta name="description" content="Play chess with friends.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Chessiles">
-<meta property="og:description" content="Chess for three or four. Click to join.">
+<meta property="og:description" content="Play Chess With Friends. 1v1v1v1, 2v2, 2v2 Shared, 1v1v1">
 <meta property="og:url" content="https://slopmaster67.github.io/chessiles/">
 <meta property="og:image" content="https://slopmaster67.github.io/chessiles/preview.png">
 <meta property="og:image:width" content="1200">
@@ -24,29 +24,34 @@
 
 <header id="top">
   <div id="players" role="list"></div>
+  <p id="versus" hidden></p>
+  <p id="note" role="status" hidden></p>
   <p id="status" role="status" hidden></p>
   <div id="settings">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></svg>
     <input id="volume" type="range" min="0" max="100" aria-label="Volume">
-    <div id="quality" role="group" aria-label="Graphics"><button type="button" value="high">High</button><button type="button" value="low">Low</button></div>
+    <div id="quality" class="seg" role="group" aria-label="Graphics"><button type="button" value="high" data-tip="The nicest picture">High</button><button type="button" value="low" data-tip="Smoother on slower devices">Low</button></div>
   </div>
 </header>
 
+<div id="picker" role="dialog" aria-label="Pick a color" hidden></div>
+<div id="tip" class="bubble" role="tooltip" hidden></div>
 <div id="log" role="log" aria-label="Chat"></div>
 
 <footer id="bottom">
   <section id="home" hidden>
     <h1>Chessiles</h1>
-    <p class="soft">Pick a game, send the link, play.</p>
     <div id="modes"></div>
   </section>
 
   <section id="lobby" hidden>
     <div id="seats"></div>
-    <button id="link" title="Copy the lobby link"></button>
+    <button id="link" aria-label="Copy the lobby link"></button>
     <div class="row">
       <button id="copy" class="main">Copy invite link</button>
-      <button id="clock" title="Change the time"></button>
+      <button id="clock"></button>
+      <button id="helper" hidden></button>
+      <button id="teamPick" hidden></button>
       <button id="start"></button>
     </div>
     <p id="wait" class="soft" hidden></p>
@@ -59,9 +64,12 @@
 
   <section id="promo" hidden></section>
 
+  <section id="team" aria-label="Plan with your partner" hidden></section>
+
   <form id="chat" hidden autocomplete="off">
     <input id="say" maxlength="120" placeholder="Say something" aria-label="Say something" enterkeyhint="send">
-    <button type="button" id="sight" aria-label="Hide sight lines"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/><path class="off" d="M4 4l16 16"/></svg></button>
+    <input id="sayTeam" maxlength="120" placeholder="Team only" aria-label="Say to your partner only" enterkeyhint="send" hidden>
+    <button hidden></button>
     <button type="button" id="invite">Invite</button>
     <button type="button" id="resign">Resign</button>
   </form>
