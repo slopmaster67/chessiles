@@ -1,7 +1,7 @@
 // The computer player, for every board and every chaos twist. Looks ahead by our own rules, in a worker, so the picture never waits for it.
 // With several enemies it uses best-reply search (Schadd & Winands, 2011): after each of its moves only the strongest answer of all enemies counts.
 import { fromBook, opening } from './book.js'
-import { boardFor, allMoves, play, inCheck, stepsOf, offered, stamp, MODES } from './rules.js'
+import { boardFor, allMoves, play, inCheck, stepsOf, offered, stamp, attackersOf, MODES } from './rules.js'
 
 const KIND = 'pnbrqk', VAL = [0, 160, 310, 330, 500, 920, 900], MATE = 1e6, PART = 2 ** 24 // pawns walk five ways here, so they are worth more than in plain chess
 // how much each style likes: closing in on the king, guarding its own, swapping pieces off, pushing pawns, wandering
@@ -207,6 +207,25 @@ export function think(g, how, rnd = Math.random) { // how.judge: { from, to, pro
   return { from: pick.from, to: pick.to, promo: pick.promo }
 }
 
+// ---------- Nondescript: seven queens and no idea. Takes what stands there for free, otherwise plays the worst move it can find ----------
+const LOSS = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 0 }
+export function worst(g, rnd = Math.random) {
+  const me = g.turn, B = boardFor(g.mode), all = allMoves(g).map(m => ({ m, n: play(g, m), took: LOSS[g.at[m.ep ?? m.to]?.k] || 0 })), out = m => m && { from: m.from, to: m.to, promo: m.promo }
+  const free = all.filter(a => a.took && !attackersOf(a.n, a.m.to, me).length).sort((a, b) => b.took - a.took)[0]; if (free && rnd() < 0.85) return out(free.m)
+  let pick = null, low = Infinity
+  for (const { m, n, took } of all) {
+    let v = took + rnd() * 0.02
+    if (n.over) v += n.over.team === me ? 1e6 : n.over.team < 0 ? 500 : -1e6 // winning is the last thing it wants, a draw the second last
+    else {
+      if (inCheck(n, n.turn)) v += 2
+      const gifts = new Map(); for (const r of allMoves(n)) { const t = n.at[r.ep ?? r.to]; if (t) gifts.set(r.ep ?? r.to, LOSS[t.k]) }
+      const list = [...gifts.values()].sort((a, b) => b - a); v -= (list[0] || 0) + 0.15 * list.slice(1).reduce((a, b) => a + b, 0) + (B.rank(me, B.cells[m.to]) - B.rank(me, B.cells[m.from])) * 0.1
+    }
+    if (v < low) { low = v; pick = m }
+  }
+  return out(pick)
+}
+
 // ---------- asking it from the page ----------
 function helper() { // a worker that answers one question at a time: a promise of the answer, or null if it could not think
   let mind = null, ticket = 0; const asked = new Map()
@@ -224,4 +243,4 @@ export function grade(g, move, ms = 700, rnd) { // '!!', '!', '?', '??' or null.
   return fromBook(g, move) ? null : think(g, { judge: move, ms, blur: 0 }, rnd)
 }
 export const askGrade = (g, move) => judge(g, { grade: move })
-if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { let m = null; try { const { g, how } = e.data; m = how.grade ? grade(g, how.grade) : think(g, how) } catch {} postMessage({ id: e.data.id, m }) }
+if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { let m = null; try { const { g, how } = e.data; m = how.worst ? worst(g) : how.grade ? grade(g, how.grade) : think(g, how) } catch {} postMessage({ id: e.data.id, m }) }

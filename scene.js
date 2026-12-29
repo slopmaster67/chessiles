@@ -1,10 +1,15 @@
 // The 3D board: tiles, pieces, camera, picking. Knows nothing about rooms or rules beyond the board layout.
+import { sandbox, N as SANDN } from './sand.js'
 import * as T from './lib/three.module.min.js'
 import { flare, FLARE, strike, isKit } from './vfx.js'
 import { falling } from './drop.js'
 import { BOARDS } from './stuff.js'
 import { boardFor, MODES, HEXAGON } from './rules.js'
-import { RAINBOW } from './colors.js'
+import { RAINBOW, GLOOM, RIFT } from './colors.js'
+const DREAMY = [RAINBOW, GLOOM, RIFT], WAVE = d => `(0.5 + 0.5 * cos(6.28318 * (h + ${d})))`, SPECTRUM = { // the colours of the light that drifts inside, h goes around once
+  [RAINBOW]: 'vec3 spectrum(float h) { return 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.67, 0.33))); }',
+  [GLOOM]: `vec3 spectrum(float h) { return mix(vec3(0.05, 0.047, 0.06) + 0.3 * pow(${WAVE('0.0')}, 3.0), vec3(0.72, 0.012, 0.025), smoothstep(0.9, 1.0, ${WAVE('0.42')})); }`, // smoke, with an ember in it
+  [RIFT]: `vec3 spectrum(float h) { vec3 c = mix(vec3(0.02, 0.0, 0.06), vec3(0.42, 0.06, 0.95), pow(${WAVE('0.0')}, 1.6)); c = mix(c, vec3(0.03, 0.12, 1.0), smoothstep(0.72, 1.0, ${WAVE('0.3')})); return mix(c, vec3(1.0, 0.2, 0.03), smoothstep(0.93, 1.0, ${WAVE('0.56')})); }` } // violet out of black, ultra blue, a crack of fire
 import { TAPE, columns, idle, write } from './ticker.js'
 
 const G = 1.618
@@ -102,12 +107,11 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   m.customProgramCacheKey = () => 'grounded'
   m.onBeforeCompile = p => {
     p.uniforms.upside = upside; p.uniforms.underfoot = underfoot; p.uniforms.party = party; p.uniforms.bounces = bounces; p.uniforms.feels = feels; p.uniforms.tints = tints; p.uniforms.fine = fine; p.uniforms.grain = grain
-    p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot, vFace; varying vec2 vStand;').replace('#include <project_vertex>', '#include <project_vertex>\n  vSpot = position; vFace = normal;\n  vec4 put = modelMatrix * vec4(transformed, 1.0); vHigh = abs(put.y); vStand = put.xz; vSide = smoothstep(-0.4, 0.4, put.z); vec2 foot = modelMatrix[3].xz * 3.14159265; vPale = smoothstep(-0.35, 0.35, sin(foot.x) * sin(foot.y));')
-    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot, vFace; varying vec2 vStand; uniform float underfoot[2]; uniform sampler2D party; uniform float fine; uniform sampler2D grain; uniform float upside; uniform vec3 bounces[2], tints[4]; uniform float feels[2];')
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-  vec2 peel = vec2(0.0); if (fine > 0.0 && upside < 0.5) { vec3 f3 = abs(vFace); f3 = pow(f3, vec3(4.0)); f3 /= f3.x + f3.y + f3.z; vec3 g3 = texture2D(grain, vSpot.zy * 1.6).rgb * f3.x + texture2D(grain, vSpot.xz * 1.6).rgb * f3.y + texture2D(grain, vSpot.xy * 1.6).rgb * f3.z; peel = (g3.xy - 0.5) * fine; roughnessFactor += (g3.z - 0.5) * 0.42 * fine; }`)
+    p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot; varying vec2 vStand;').replace('#include <project_vertex>', '#include <project_vertex>\n  vSpot = position;\n  vec4 put = modelMatrix * vec4(transformed, 1.0); vHigh = abs(put.y); vStand = put.xz; vSide = smoothstep(-0.4, 0.4, put.z); vec2 foot = modelMatrix[3].xz * 3.14159265; vPale = smoothstep(-0.35, 0.35, sin(foot.x) * sin(foot.y));')
+    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot; varying vec2 vStand; uniform float underfoot[2]; uniform sampler2D party; uniform float upside; uniform vec3 bounces[2], tints[4]; uniform float feels[2];')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>`)
       .replace('#include <normal_fragment_maps>', '#ifdef USE_NORMALMAP_OBJECTSPACE\n  vec4 fine = texture2D(normalMap, vNormalMapUv); vec3 bend = (fine.xyz * 255.0 - 128.0) / 127.0;\n  normal = normalize(normal + normalMatrix * (bend * abs(bend) * 2.0)); diffuseColor.rgb *= fine.a;\n#endif')
-      .replace('#include <clearcoat_normal_fragment_maps>', '#ifdef USE_CLEARCOAT\n  normal = normalize(normal + vec3(peel * 0.15, 0.0)); clearcoatNormal = normalize(normal - vec3(peel * 0.05, 0.0));\n#endif')
+      .replace('#include <clearcoat_normal_fragment_maps>', '#ifdef USE_CLEARCOAT\n  clearcoatNormal = normal;\n#endif')
       .replace('#include <opaque_fragment>', `
   vec3 out9 = inverseTransformDirection(normal, viewMatrix), disco1 = vec3(0.0); float down = 0.5 - 0.5 * out9.y, lamp9 = mix(underfoot[0], underfoot[1], vSide), feel = mix(feels[0], feels[1], vSide), fall = exp(-vHigh * mix(1.9, 0.85, feel));
   vec3 from = mix(mix(tints[1], tints[0], vPale), mix(tints[3], tints[2], vPale), vSide), bounce = mix(mix(bounces[0], bounces[1], vSide), from, step(0.001, feel) * 0.7); // the colour of the square right under the piece
@@ -122,26 +126,26 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   return m
 }
 function candy(color, fx, bare) { // bare: a shape without the baked picture // fx: a taken piece, which flashes and then crumbles away in small cubes // glossy coat, plus a soft glow of its own colour along the edges
-  const rain = color === RAINBOW, m = grounded(new T.MeshPhysicalMaterial({ color: rain ? '#ffffff' : color, vertexColors: true, roughness: rain ? 0.16 : 0.3, clearcoat: 1, clearcoatRoughness: rain ? 0.03 : 0.07 })), base = m.onBeforeCompile
+  const rain = DREAMY.includes(color), m = grounded(new T.MeshPhysicalMaterial({ color: rain ? '#ffffff' : color, vertexColors: true, roughness: rain ? 0.16 : 0.3, clearcoat: 1, clearcoatRoughness: rain ? 0.03 : 0.07 })), base = m.onBeforeCompile
   if (!bare) skinned(m)
   m.customProgramCacheKey = () => 'candy'
   if (fx) m.customProgramCacheKey = () => 'crumble'
-  if (rain) { m.userData.rain = true; m.customProgramCacheKey = () => fx ? 'raincrumble' : 'rain' }
+  if (rain) { m.userData.rain = color; m.customProgramCacheKey = () => 'rain' + color + (fx ? 'crumble' : '') }
   m.onBeforeCompile = p => {
     base(p)
     if (rain) { // not paint: you look through a clear skin into light that drifts inside. Worked out from the place in space, so nothing pinches at the top, and each piece shows another part of the same sky
       p.uniforms.dream = dream; p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vEye, vSky;').replace('#include <project_vertex>', '#include <project_vertex>\n  vEye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz - position; vSky = modelMatrix[3].xyz * vec3(0.37, 0.2, 0.53);')
       p.fragmentShader = p.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vEye, vSky; uniform float dream; uniform mat4 modelMatrix; vec3 dreamlight;
-vec3 spectrum(float h) { return 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.67, 0.33))); }
+${SPECTRUM[color]}
 float spark(vec3 p) { vec3 c = floor(p), f = fract(p) - 0.5; vec3 h = fract(sin(vec3(dot(c, vec3(12.99, 78.23, 37.72)), dot(c, vec3(39.35, 11.14, 83.16)), dot(c, vec3(73.16, 52.24, 9.15)))) * 43758.55); return step(0.72, h.x) * smoothstep(0.16, 0.0, length(f - (h - 0.5) * 0.6)) * (0.25 + 0.75 * pow(0.5 + 0.5 * sin(dream * (1.0 + 2.0 * h.y) + h.z * 40.0), 3.0)); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
-  diffuseColor.rgb = vec3(0.07, 0.05, 0.13);`)
+  diffuseColor.rgb = ${{ [RAINBOW]: 'vec3(0.07, 0.05, 0.13)', [GLOOM]: 'vec3(0.02, 0.018, 0.022)', [RIFT]: 'vec3(0.015, 0.006, 0.04)' }[color]};`)
         .replace('#include <opaque_fragment>', `  { vec3 N1 = normalize(inverseTransformDirection(normal, viewMatrix) * mat3(modelMatrix)), V1 = normalize(vEye), ray = refract(-V1, N1, 0.68); float t1 = dream * 0.3, facing = saturate(dot(N1, V1)); vec3 deep1 = vec3(0.0), soft1 = vec3(0.0);
     for (int i = 0; i < 6; i++) { float d1 = 0.03 + 0.085 * float(i); vec3 s = (vSpot + ray * d1) * 1.75 + vSky; s += 0.42 * sin(s.yzx * 2.1 + t1 * vec3(1.0, 1.3, 0.8)); s += 0.2 * sin(s.zxy * 4.3 - t1 * vec3(1.7, 1.1, 1.4)); float f1 = dot(sin(s * 2.0), cos(s.zxy * 1.6)), veil = pow(0.5 + 0.5 * sin(f1 * 4.4 + t1), 4.0); vec3 hue1 = spectrum(f1 * 0.3 + s.y * 0.24 + t1 * 0.35 + 0.05 * float(i)); deep1 += hue1 * veil * (1.0 - 0.11 * float(i)); soft1 += hue1; }
     vec3 film = spectrum(facing * 1.5 + 0.35 * vSpot.y + 0.3 * vSpot.x + t1 * 0.5); float rim1 = pow(1.0 - facing, 2.2); soft1 /= 6.0;
     vec3 star1 = vec3(spark((vSpot + ray * 0.12) * 9.0 + vSky * 7.0) + 0.8 * spark((vSpot + ray * 0.3) * 13.0 + vSky * 5.0));
-    dreamlight = soft1 * soft1 * 0.42 + deep1 * 0.4 + film * rim1 * 1.25 + vec3(0.85, 0.9, 1.0) * rim1 * rim1 * 0.6 + star1 * 1.7; outgoingLight += dreamlight; }
+    dreamlight = soft1 * soft1 * 0.42 + deep1 * 0.4 + film * rim1 * 1.25 + vec3(0.85, 0.9, 1.0) * rim1 * rim1 * 0.6 + star1 * 1.7${{ [GLOOM]: ' + vec3(0.85, 0.05, 0.02) * rim1 * (0.55 + 0.35 * sin(dream * 1.1 + vSky.x * 4.0))', [RIFT]: ' + mix(vec3(0.4, 0.07, 1.0), vec3(0.05, 0.2, 1.0), 0.5 + 0.5 * sin(dream * 0.7 + vSpot.y * 3.0 + vSky.x)) * rim1 * 0.9' }[color] || ''}; outgoingLight += dreamlight; }
 #include <opaque_fragment>`) }
     if (fx) {
       Object.assign(p.uniforms, fx)
@@ -156,7 +160,7 @@ float spark(vec3 p) { vec3 c = floor(p), f = fract(p) - 0.5; vec3 h = fract(sin(
 }
 
 export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -> bool, drop(cell), frame(), sound(name, piece) }
-  const gl = new T.WebGLRenderer({ canvas, antialias: true, stencil: true })
+  const gl = new T.WebGLRenderer({ canvas, antialias: true, stencil: true }); gl.debug.checkShaderErrors = !!globalThis.SHADERCHECK // asking for errors makes the page wait for the graphics card: only in tests
   gl.toneMapping = T.NeutralToneMapping; gl.toneMappingExposure = 1
   gl.shadowMap.enabled = true; gl.shadowMap.autoUpdate = false; gl.shadowMap.type = T.PCFSoftShadowMap
   const scene = new T.Scene(); scene.background = new T.Color(LOOK.back)
@@ -229,6 +233,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     }
     return m
   }
+  const hold = () => { for (const p of gl.info.programs) if (!p.held && p.type !== 'ShaderMaterial') { p.held = true; p.usedTimes++ } } // a program lives as long as the page: otherwise it goes when the last piece or board using it does, and the next match has to build the same one again
   function reflect() {
     const back = scene.background, others = [world, splash, marks, danger, looking, arrows, signsUp, spots, outline, inside, strikes]
     others.forEach(o => o.visible = false); scene.background = null; army.scale.y = -1; upside.value = mode === 'hall' ? 1.6 : 1; const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false
@@ -248,8 +253,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   })()
   const spots = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: footing, transparent: true, depthWrite: false, toneMapped: false }), 80)
   spots.frustumCulled = false; spots.renderOrder = -1; scene.add(spots)
-  const auras = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, uniforms: { dream }, vertexShader: 'uniform float dream; varying vec2 vA; varying vec3 vC; void main() { vA = uv * 2.0 - 1.0; vec4 c = instanceMatrix[3]; vC = 0.55 + 0.45 * cos(6.28318 * (dream * 0.1 + dot(c.xz, vec2(0.13, 0.21)) + 0.12 * dot(position.xz, vec2(1.0, 1.0)) + vec3(0.0, 0.67, 0.33))); gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }', fragmentShader: 'varying vec2 vA; varying vec3 vC; void main() { float r = min(dot(vA, vA), 1.0); gl_FragColor = vec4(vC, 0.34 * exp(-r * 3.0) * (1.0 - r)); }' }), 80); auras.frustumCulled = false; auras.renderOrder = -0.5; auras.count = 0; scene.add(auras) // the light of the rainbow pieces on the board
-  const dim = new T.Color(LOOK.shade), put = new T.Matrix4(), where = new T.Vector3(), wide = new T.Vector3(), still = new T.Quaternion()
+  const auras = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, uniforms: { dream }, vertexShader: 'attribute float kind; uniform float dream; varying float vK; varying vec2 vA; varying vec3 vC; void main() { vA = uv * 2.0 - 1.0; vK = 1.0; vec4 c = instanceMatrix[3]; float w1 = dream * 0.1 + dot(c.xz, vec2(0.13, 0.21)) + 0.12 * dot(position.xz, vec2(1.0)); vC = 0.55 + 0.45 * cos(6.28318 * (dream * 0.1 + dot(c.xz, vec2(0.13, 0.21)) + 0.12 * dot(position.xz, vec2(1.0, 1.0)) + vec3(0.0, 0.67, 0.33))); if (kind > 1.5) { vC = mix(vec3(0.42, 0.08, 1.0), vec3(0.06, 0.2, 1.0), 0.5 + 0.5 * cos(6.28318 * w1)); vC = mix(vC, vec3(1.0, 0.32, 0.08), smoothstep(0.86, 1.0, 0.5 + 0.5 * cos(6.28318 * (w1 * 0.7 + 0.45)))); vK = 1.35; } else if (kind > 0.5) { vC = vec3(0.95, 0.07, 0.03); vK = 0.75 + 0.25 * sin(dream * 1.1 + dot(c.xz, vec2(1.7, 2.9))); } gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float vK; varying vec2 vA; varying vec3 vC; void main() { float r = min(dot(vA, vA), 1.0); gl_FragColor = vec4(vC, 0.21 * vK * exp(-r * 3.0) * (1.0 - r)); }' }), 80); auras.geometry.setAttribute('kind', new T.InstancedBufferAttribute(new Float32Array(80), 1)); auras.frustumCulled = false; auras.renderOrder = -0.5; auras.count = 0; scene.add(auras) // the light of the rainbow pieces on the board
+  const dim = new T.Color(LOOK.shade), onSand = new T.Color('#6b4522'), put = new T.Matrix4(), where = new T.Vector3(), wide = new T.Vector3(), still = new T.Quaternion()
   const wideOf = g => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox.max.x } // how wide a piece stands
   const FOOT = { p: 1.5, n: 1.65, b: 1.62, r: 1.68, q: 1.74, k: 1.8 }
   function shade() {
@@ -258,9 +263,9 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       const up = Math.max(0, p.mesh.position.y), size = FOOT[p.k] * Math.max(0, 1 - up * 0.9) * (p.grow ?? 1)
       if (size < 0.02) continue
       put.compose(where.set(p.mesh.position.x, 0.003, p.mesh.position.z), still, wide.set(size, 1, size))
-      spots.setMatrixAt(n, put); spots.setColorAt(n++, dim)
+      spots.setMatrixAt(n, put); spots.setColorAt(n++, rios[p.mesh.position.z > 0 ? 1 : 0] && dusk < 0.5 ? onSand : dim)
     }
-    { let k = 0; for (const p of pieces.values()) { if (!p.mesh.material.userData.rain) continue; const s = 1.9 * Math.max(0, 1 - 0.6 * Math.max(0, p.mesh.position.y)) * (p.grow ?? 1); if (s < 0.02) continue; put.compose(where.set(p.mesh.position.x, 0.005, p.mesh.position.z), still, wide.set(s, 1, s)); auras.setMatrixAt(k++, put) } auras.count = k; auras.instanceMatrix.needsUpdate = true }
+    { let k = 0; for (const p of pieces.values()) { const kind = DREAMY.indexOf(p.mesh.material.userData.rain); if (kind < 0) continue; const s = 1.9 * Math.max(0, 1 - 0.6 * Math.max(0, p.mesh.position.y)) * (p.grow ?? 1); if (s < 0.02) continue; put.compose(where.set(p.mesh.position.x, 0.005, p.mesh.position.z), still, wide.set(s, 1, s)); auras.geometry.attributes.kind.array[k] = kind; auras.setMatrixAt(k++, put) } auras.count = k; auras.renderOrder = mode === 'hall' ? 0.5 : -0.5; auras.geometry.attributes.kind.needsUpdate = true; auras.instanceMatrix.needsUpdate = true }
     spots.material.opacity = 1 - 0.6 * sheer; spots.count = n; spots.instanceMatrix.needsUpdate = true; if (spots.instanceColor) spots.instanceColor.needsUpdate = true
   }
   const polygon = (pts, inset, r) => {
@@ -278,7 +283,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     own = -1; close = null; unhand()
     pieces.clear(); prepare(); paint()
     if (!rebuilt) return
-    world.traverse(o => o.geometry?.dispose()); world.clear(); palms.length = hung.length = 0
+    stash(); world.traverse(o => o.geometry?.dispose()); world.clear()
     const uses = new Map(); for (const c of board.cells) for (const k of c.keys) uses.set(k, (uses.get(k) || 0) + 1)
     for (const c of board.cells) c.outer = c.keys.map(k => uses.get(k) === 1)
     const notches = [...uses].filter(([, n]) => n === 3).map(([k]) => { // an inner corner, filled with a small curve in the colour of the square diagonal to it
@@ -311,12 +316,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const slab = new T.Mesh(smooth(new T.ExtrudeGeometry(loopShape(rim(W - soft).map((p, i, l) => { const a = l.at(i - 1), b = l[(i + 1) % l.length]; return [...p, (p[0] - a[0]) * (b[1] - p[1]) > (p[1] - a[1]) * (b[0] - p[0]) ? BEND + W - soft : BEND + soft] }), W), { depth: D, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 10 })).rotateX(-Math.PI / 2).translate(0, -0.003 - D - soft, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 })))
     slab.userData.look = 'frame'; slab.receiveShadow = slab.castShadow = true
     if (split.length > 1) { const other = slab.clone(); [slab, other].forEach((o, half) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 }), 2); o.material = mat; o.userData = { look: 'frame', half, skin }; mat.userData.own.cutAt.value = half ? 1 : -1 }); world.add(other) }
-    if (split.length > 1) for (const curb of [false, true]) for (const half of split) {
-      const s = curb ? 0.034 : 0.021, wide = curb ? 0.004 : 0.16, gap = curb ? -0.01 : 0.034, O = 4 + W + wide - s, I = 4 + gap + s, R = BEND + W + wide - s, r = BEND + gap + s, z = s + (curb ? 0 : 0.0015), up = curb ? 0.09 : 0.1, low = -D - soft - 0.02, e = half ? -1 : 1
-      const g = smooth(new T.ExtrudeGeometry(loopShape([[-O, e * z, 0], [-O, e * O, R], [O, e * O, R], [O, e * z, 0], [I, e * z, 0], [I, e * I, r], [-I, e * I, r], [-I, e * z, 0]], 0), { depth: up - low - 2 * s, bevelEnabled: true, bevelSize: s, bevelThickness: s, bevelSegments: 8 })).rotateX(-Math.PI / 2).translate(0, low + s, 0)
-      const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), 2), o = new T.Mesh(g, mat); o.userData = { look: 'rail', half, skin, curb }; o.receiveShadow = o.castShadow = true; o.visible = false; world.add(o)
+    if (split.length > 1) for (const kind of ['open', 'curb', 'snug', 'flush']) for (const half of split) { // open: a joint around the field; curb: the low lip of a pool; snug: sand runs right up to it, no joint; flush: the same for grass, no wider than any other frame
+      const curb = kind === 'curb', close1 = kind === 'snug' || kind === 'flush', s = curb ? 0.034 : 0.021, wide = curb || kind === 'flush' ? 0.004 : 0.16, gap = kind === 'open' ? 0.034 : curb ? -0.01 : -0.03, O = 4 + W + wide - s, I = 4 + gap + s, R = BEND + W + wide - s, r = BEND + gap + s, z = s + (curb ? 0 : 0.0015), mid0 = close1 ? -0.05 : z, up = curb ? 0.09 : close1 ? 0.052 : 0.1, low = -D - soft - 0.02, e = half ? -1 : 1
+      let g = smooth(new T.ExtrudeGeometry(loopShape([[-O, e * mid0, 0], [-O, e * O, R], [O, e * O, R], [O, e * mid0, 0], [I, e * mid0, 0], [I, e * I, r], [-I, e * I, r], [-I, e * mid0, 0]], 0), { depth: up - low - 2 * s, bevelEnabled: true, bevelSize: s, bevelThickness: s, bevelSegments: 8 })).rotateX(-Math.PI / 2).translate(0, low + s, 0)
+      if (close1) { const ends = [-1, 1].map(k => { const a = k * (I - s), b = k * (O + s), l = [[Math.min(a, b), low, s], [Math.max(a, b), low, s], [Math.max(a, b), up, s], [Math.min(a, b), up, s]], c = new T.ShapeGeometry(loopShape(l, 0)); return half ? c.rotateY(Math.PI).scale(-1, 1, 1).translate(0, 0, 0.0004) : c.translate(0, 0, -0.0004) }); if (half) ends.forEach(c => { const i = c.index.array; for (let n = 0; n < i.length; n += 3) [i[n], i[n + 1]] = [i[n + 1], i[n]] }); g = merge([g, ...ends].map(x => x.index ? x.toNonIndexed() : x)) } // the sawn end where the other player's half begins
+      const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), 2), o = new T.Mesh(g, mat); if (close1) mat.userData.own.cutAt.value = half ? 1 : -1; o.userData = { look: 'rail', half, skin, kind }; o.receiveShadow = o.castShadow = true; o.visible = false; world.add(o)
     }
-    if (split.length > 1) for (const half of split) world.add(grass(half), lamps(half), rainfall(half), palmTrees(half), temple(half), petalfall(half))
     world.add(slab); paint() // the board floats: there is no table under it, so no shadow may ever fall outside it
   }
 
@@ -326,18 +331,22 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const key = id + back + night; if (shown.has(key)) return shown.get(key)
     const now = dusk; dusk = +night; lookAt(dusk); try { return portrait(id, back, key) } finally { dusk = now; lookAt(dusk) }
   }
-  function portrait(id, back, key) {
-    if (!mini) {
+  function makeMini() {
       const W = 0.3, D = 1 / G ** 3, soft = 0.05, R = 0.24, room = new T.Scene(), cam = new T.PerspectiveCamera(16.6, 1, 0.1, 40), lamp = sun.clone(); lamp.castShadow = false; lamp.position.set(-8, 15, 9); room.add(lamp); cam.up.set(0, 0, -1); cam.position.set(0, 8.92, 0); cam.lookAt(0, 0, 0)
       const parts = [0, 1].map(dark => [merge([[-1, -1], [0, 0], [-1, 0], [0, -1]].filter(([x, z]) => ((x + z) % 2 !== 0 ? 1 : 0) === dark).map(([x, z]) => new T.ShapeGeometry(loopShape([[x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]].map(p => [...p, Math.abs(p[0]) + Math.abs(p[1]) === 2 ? R : 0]), 0)))), dark ? 'dark' : 'light', dark])
       const a = 1 + W - soft; parts.push([smooth(new T.ExtrudeGeometry(loopShape([[-a, -a], [a, -a], [a, a], [-a, a]], R + W - soft), { depth: D, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 6 })).translate(0, 0, -0.003 - D - soft), 'frame', 2])
       for (const [g, look, deep] of parts) { const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), deep), o = new T.Mesh(g.rotateX(-Math.PI / 2), mat); mat.userData.own.room.value.set(1, R, 0, 1); o.userData = { look, skin, mini: true }; room.add(o) }
-      room.environment = scene.environment; room.environmentRotation.set(1.15, 0, 0); mini = { room, cam, parts: room.children.filter(o => o.isMesh) }
-    }
+      room.environment = scene.environment; room.environmentRotation.set(1.15, 0, 0); mini = { room, cam, lamp, parts: room.children.filter(o => o.isMesh) }
+  }
+  function portrait(id, back, key) {
+    if (!mini) makeMini()
     const b = BOARDS[id], ready = mini.parts.map(o => put_on(o, b)).every(Boolean); if (!ready) return null
     const n = Math.min(264, gl.domElement.width, gl.domElement.height), k = gl.getPixelRatio(), hold = [mirror.on.value, clockwork.value, heat.value.z], c = document.createElement('canvas'); c.width = c.height = n
-    mini.room.background = new T.Color(back); mini.room.environmentIntensity = LOOK.sky; mirror.on.value = 0; clockwork.value = 3; heat.value.z = 0; const team = teams.value.map(c => c.clone()); teams.value[0].set('#2f9fe8'); teams.value[1].set('#e04fd0'); page.value.set(LOOK.back)
-    const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false; gl.setViewport(0, 0, n / k, n / k); gl.setScissor(0, 0, n / k, n / k); gl.setScissorTest(true); gl.render(mini.room, mini.cam); gl.setScissorTest(false); c.getContext('2d').drawImage(gl.domElement, 0, gl.domElement.height - n, n, n, 0, 0, n, n)
+    mini.room.background = new T.Color(back); mini.room.environmentIntensity = LOOK.sky * 0.62; mini.lamp.intensity = sun.intensity * 2; mirror.on.value = 0; clockwork.value = 3; heat.value.z = 0; const team = teams.value.map(c => c.clone()); teams.value[0].set('#2f9fe8'); teams.value[1].set('#e04fd0'); page.value.set(LOOK.back)
+    const due = gl.shadowMap.needsUpdate; gl.shadowMap.needsUpdate = false; gl.setViewport(0, 0, n / k, n / k); gl.setScissor(0, 0, n / k, n / k); gl.setScissorTest(true); gl.render(mini.room, mini.cam); gl.setScissorTest(false); const x2 = c.getContext('2d'), shot9 = [gl.domElement, 0, gl.domElement.height - n, n, n, 0, 0, n, n]; x2.drawImage(...shot9)
+    { const e = n * 0.012; x2.save(); x2.beginPath(); x2.roundRect(e, e, n - 2 * e, n - 2 * e, n * 0.2); x2.clip(); x2.filter = 'contrast(1.12) saturate(1.22)'; x2.drawImage(...shot9); x2.filter = 'none' // fuller colours, and one clean light across the corner, as on a polished tile
+      const s9 = x2.createLinearGradient(0, 0, n * 0.62, n * 0.62); s9.addColorStop(0, 'rgb(255 255 255 / .34)'); s9.addColorStop(0.55, 'rgb(255 255 255 / .07)'); s9.addColorStop(1, 'rgb(255 255 255 / 0)'); x2.globalCompositeOperation = 'soft-light'; x2.fillStyle = s9; x2.fillRect(0, 0, n, n)
+      x2.globalCompositeOperation = 'source-over'; x2.lineWidth = n * 0.012; const r9 = x2.createLinearGradient(0, 0, n, n); r9.addColorStop(0, 'rgb(255 255 255 / .55)'); r9.addColorStop(0.45, 'rgb(255 255 255 / 0)'); r9.addColorStop(1, 'rgb(0 0 0 / .2)'); x2.strokeStyle = r9; x2.beginPath(); x2.roundRect(e * 1.5, e * 1.5, n - 3 * e, n - 3 * e, n * 0.2); x2.stroke(); x2.restore() }
     gl.setViewport(0, 0, gl.domElement.width / k, gl.domElement.height / k); gl.shadowMap.needsUpdate = due; [mirror.on.value, clockwork.value, heat.value.z] = hold; teams.value.forEach((c, i) => c.copy(team[i])); dirty = true // the real picture is drawn again before anyone sees this one
     const url = c.toDataURL('image/webp', 0.92); shown.set(key, url); return url
   }
@@ -347,7 +356,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const pools = new Map(), light = { pool: { value: Array.from({ length: 4 }, () => new T.Vector3()) }, tile: { value: new T.Color(LOOK.tile) }, tile2: { value: new T.Color(LOOK.tile2) }, gain: { value: new T.Vector3(...LOOK.gain) } } // pools: how far the board shows around each piece
   function hall(people, list, seed = 0) { // people: { s, k, group, x, z }: a square of their own, or one is worked out
     if (mode !== 'hall') {
-      world.traverse(o => o.geometry?.dispose()); world.clear(); mode = 'hall'; close = null; pools.clear()
+      stash(); world.traverse(o => o.geometry?.dispose()); world.clear(); mode = 'hall'; close = null; pools.clear()
       for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
       unhand(); struck.forEach(s => s.end()); struck = []; alive = false
       bounces.value.forEach(b => b.set(LOOK.bounce).multiplyScalar(quality === 'high' ? 1 : 0)); feels.value.fill(0); pieces.clear(); own = -1; ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0)
@@ -407,7 +416,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     return m
   }
   // each half of the classic board belongs to a player and wears their board; other boards keep the plain look
-  let burning = [false, false], wet = false, nextFlare = 0 // which halves throw a flare now and then; water shows foam around the pieces
+  let wet = false // water shows foam around the pieces
   let night = false, dusk = 0, fade = null, halves = ['slate', 'slate']
   const near = s => board?.home?.[s] && board.cells[board.home[s][0]].mid[1] > 0 ? 1 : 0 // which half is theirs: 1 = towards the first player
   const classic = () => mode && mode !== 'hall' && MODES[mode].board === 'square'
@@ -418,12 +427,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     lookAt(dusk); const high = quality === 'high', sides = classic() ? [halves[near(0) ? 1 : 0], halves[near(0) ? 0 : 1]].map(b => BOARDS[b]) : [null, null] // far, near
     sides.forEach((b, i) => { bounces.value[i].set(b?.feel ? b.bounce : LOOK.bounce).multiplyScalar(high ? 1 : 0); feels.value[i] = high && b ? b.feel * (b.skin === 3 ? 1 + 0.618 * dusk : 1) : 0; if (b) ['light', 'dark'].forEach((k, j) => { const c = tints.value[i * 2 + j].set(b.skin === 7 ? b.bounce : b.skin === 12 && colors.length > 1 ? colors[(near(0) === 1 ? 0 : 1) ^ i ? 0 : 1] : b[k]); c.multiplyScalar((b.skin === 3 ? 1 : 1 - 0.5 * dusk) / Math.max(0.3, c.r, c.g, c.b)) }) })
     underfoot.value = sides.map(b => high && b?.skin === 16 ? 0.5 + 0.12 * dusk : 0); shine()
-    const same = sides[0] && sides[0] === sides[1], moves = b => pooled(b) || b?.skin === 7 || b?.skin > 14; alive = high && !calm && sides.some(moves); burning = high && !calm ? sides.map(b => b?.skin === 7) : [false, false]; sheer = high ? sides.filter(b => b?.skin === 10).length / 2 : 0; wet = sides.some(b => pooled(b) || b?.skin === 15 || b?.skin > 17); dancing = sides.some(b => b?.skin === 16 || b?.skin === 20 || pooled(b)); splash.visible = sides.some(pooled) && alive; { const was = pools3.join(); pools3 = sides.map(pooled); if (was !== pools3.join()) for (const p of pieces.values()) p.awake = true }
+    const same = sides[0] && sides[0] === sides[1], moves = b => pooled(b) || b?.skin === 7 || b?.skin === 9 || b?.skin > 14; alive = high && !calm && sides.some(moves); sheer = high ? sides.filter(b => b?.skin === 10).length / 2 : 0; wet = sides.some(b => pooled(b) || b?.skin === 15 || b?.skin > 17); dancing = sides.some(b => b?.skin === 16 || b?.skin === 20 || pooled(b)); splash.visible = sides.some(pooled) && alive; { const was = pools3.join(); pools3 = sides.map(pooled); if (was !== pools3.join()) for (const p of pieces.values()) p.awake = true }
     page.value.set(LOOK.back); up1.copy(zenith[0]).lerp(zenith[1], dusk); sky.value.set(up1.r, up1.g, up1.b, 1 / gl.domElement.height)
     if (classic() && colors.length > 1) teams.value.forEach((c, i) => c.set(colors[near(0) === i ? 0 : 1]))
     sun.intensity = LOOK.sun; scene.environmentIntensity = LOOK.sky
     dim.set(LOOK.shade); stone.color.set(LOOK.stone); light.tile.value.set(LOOK.tile); light.tile2.value.set(LOOK.tile2); light.gain.value.set(...LOOK.gain); scene.background.set(mode === 'hall' ? LOOK.page : LOOK.back)
-    lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
+    turfUse.night1.value = dusk; turfUse.thick.value = high ? 1 : 1.4; lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
+    if (classic()) sides.forEach((b, half) => { for (const o of props(b?.skin, half)) if (o.parent !== world) world.add(o) })
     for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * (high ? phone ? 0.6 : 1 : 0.45)) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
     for (const o of world.children) if (o.userData.look) {
       const b = sides[o.userData.half]; if (o.userData.skin) o.material.userData.own.room.value.set(4, BEND, b && !same ? o.userData.half ? 1 : -1 : 0, 0)
@@ -433,18 +443,19 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   function put_on(o, b) { // gives a light, dark or frame part the surface of a board
     const l = o.userData.look === 'frame' && o.userData.mini && b?.rail ? 'rail' : o.userData.look, m = o.material, plain = !b || b === BOARDS.slate; m.color.set((plain ? LOOK[l] : b[l]) || '#888888'); if (!plain) m.color.multiplyScalar(1 - 0.5 * dusk)
-    if (l === 'rail') { o.visible = !!b?.rail && (o.userData.mini || o.userData.curb === pooled(b)); if (!b?.rail) return true }
+    if (l === 'rail') { o.visible = !!b?.rail && (o.userData.mini || o.userData.kind === (pooled(b) ? 'curb' : b.skin === 15 ? 'flush' : b.skin === 18 ? 'snug' : 'open')); if (!b?.rail) return true }
     if (o.userData.skin) {
-      const r = b?.real?.[['light', 'dark', 'frame', 'rail'].indexOf(l)], t = r && photo(r[0]), own = m.userData.own, was = o.userData.skin.value; o.userData.skin.value = r ? t ? b.skin === 6 || b.skin === 7 || b.skin > 15 || ((pooled(b) || b.skin > 14) && l !== 'frame' && l !== 'rail') ? b.skin : 11 : 0 : b && (l !== 'frame' || b.skin === 10 || b.skin === 12 || b.skin === 13) ? b.skin : 0
+      const r = b?.real?.[['light', 'dark', 'frame', 'rail'].indexOf(l)], t = r && photo(r[0]), own = m.userData.own, was = o.userData.skin.value; o.userData.skin.value = r ? t ? b.skin === 4 || b.skin === 6 || b.skin === 7 || b.skin === 9 || b.skin === 13 || b.skin > 15 || ((pooled(b) || b.skin > 14) && l !== 'frame' && l !== 'rail') ? b.skin : 11 : 0 : b && (l !== 'frame' || b.skin === 10 || b.skin === 12 || b.skin === 13 || b.skin > 21) ? b.skin : 0
       if (was !== o.userData.skin.value) m.needsUpdate = true
       if (b.skin === 20) own.waves.value = ticker()
-      if (b.skin === 19 && l === 'frame') wallmap.value = t
+      if (b.skin === 19 && l === 'frame') { wallmap.value = t; if (r) wallsize.value = r[2] }
+      if (b.skin === 19 && l !== 'frame') own.waves.value = photo('walnut')
       if (pooled(b)) { own.web.value = nets(); own.waves.value = photo(b.skin === 14 ? 'waves' : 'splash') }
       if (t) { own.inlay.value.set(b.inlay || 0); own.vary.value = b.vary || 1; own.scan.value = t; own.real.value.set(r[1], r[2], r[3], r[4]) }
       if (b) ['light', 'dark'].forEach((k, i) => { own.pal.value[i].set(b[k]).multiplyScalar(1 - 0.5 * dusk) })
     }
     if (l === 'frame') { m.metalness = b?.metal || 0; m.roughness = b?.metal > 0.2 ? 0.32 : 0.5 }
-    return !(b?.real || []).some(r => r && !scans[r[0]]) && (!pooled(b) || !!net && !!scans[b.skin === 14 ? 'waves' : 'splash'])
+    return !(b?.real || []).some(r => r && !scans[r[0]]) && (b?.skin !== 19 || !!scans.walnut) && (!pooled(b) || !!net && !!scans[b.skin === 14 ? 'waves' : 'splash'])
   }
   const setDark = (on, atOnce) => { night = on; if (!board || calm || atOnce) { dusk = +on; fade = null; paint() } else fade = { from: dusk, t: performance.now() }; dirty = true }
   function blendIn(now) { const k = Math.min(1, Math.max(0, now - fade.t) / 610); dusk = fade.from + (+night - fade.from) * (0.5 - 0.5 * Math.cos(Math.PI * k)); if (k === 1) fade = null; paint() } // in step with the page around it
@@ -453,17 +464,18 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const warm = id => {
     if (!BOARDS[id]) return Promise.resolve(); if (readied.has(id)) return readied.get(id)
     const job = (async () => {
-      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 14 ? 'waves' : 'splash'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
+      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 14 ? 'waves' : 'splash'); if (b.skin === 19) names.push('walnut'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
       const g = new T.Group(); ['light', 'dark', 'frame'].forEach((look, deep) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), deep), o = new T.Mesh(new T.PlaneGeometry(1, 1), mat); o.receiveShadow = true; o.userData = { look, skin }; put_on(o, b); g.add(o) })
       for (const n of names) if (scans[n]) { gl.initTexture(scans[n]); await new Promise(k => setTimeout(k)) }
-      if (b.skin === 15) { const o = grass(1); o.visible = true; g.add(o) } if (b.skin === 19) { const o = temple(1), r = petalfall(1); o.visible = r.visible = true; g.add(o, r) } if (b.skin === 18) { const o = palmTrees(1); o.visible = true; g.add(o) } if (b.skin === 17) { const o = lamps(1), r = rainfall(1); o.visible = r.visible = true; g.add(o, r) }
+      if (b.skin === 19) { while (!wall && !shape('wall')) await pause(); while (!tree && !shape('tree')) await pause() }
+      for (const half of [0, 1]) { await pause(); for (const o of props(b.skin, half)) if (half) { const c = o.clone(); c.visible = true; g.add(c) } }
       await gl.compileAsync(g, cam, scene); ready.add(id); return g // kept, so the program is kept
     })().catch(() => { ready.add(id) })
     readied.set(id, job); return job
   }
   let want = ''
   const setBoards = (b, swap = f => f()) => { const now = b.join(); if (now === want) return; want = now; const go = () => { if (want === now && halves.join() !== now) swap(() => { halves = b; paint() }) }; if (b.every(i => ready.has(i))) go(); else Promise.all(b.map(warm)).then(go) }
-  // the surface of the special boards: 3 water, 4 cut crystal, 6 ice, 7 basalt with glowing cracks, 8 stormy blue stone, 9 night glass, 10 glass table, 12 neon, 13 jade, 11 a photographed surface
+  // the surface of the special boards: 3 water, 4 cut crystal, 6 ice, 7 basalt with glowing cracks, 9 a satellite, 10 glass table, 12 neon, 13 jade, 11 a photographed surface
   const scans = {}, loads = {}
   const photo = name => { // loaded when a board first needs it
     if (scans[name] === undefined) { scans[name] = null; loads[name] = fetch(new URL('./scans/' + name + '.webp', import.meta.url)).then(r => r.blob()).then(b => createImageBitmap(b, { premultiplyAlpha: 'none' })).then(b => { const t = new T.Texture(b); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; scans[name] = t; paint() }).catch(() => {}) }
@@ -484,28 +496,44 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const clockwork = { value: 0 }, heat = { value: new T.Vector3() } // heat: where a flare is about to come out, and how strongly it glows
   // where the pieces stand, for the foam around them: one number for each square
   const feet = new Uint8Array(64), feetMap = new T.DataTexture(feet, 8, 8, T.RedFormat), stood = new Float32Array(64)
+  const sand = sandbox(), sandHalf = new Uint16Array(SANDN * SANDN), printMap = new T.DataTexture(sandHalf, SANDN, SANDN, T.RedFormat, T.HalfFloatType); printMap.magFilter = printMap.minFilter = T.LinearFilter; let standing = new Map(), sandAt = 0, aged = 0
+  const WEIGHT = { p: 0.6, n: 0.75, b: 0.75, r: 0.9, q: 0.9, k: 1 }, soles = {} // how many cm a piece sinks in: it is small and light, so only a shallow bed the size of its own foot
+  const sole = k => soles[k] ??= (() => { const p = shapes[k]?.attributes.position; let r = 0; if (p) for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.05) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i))); return r || 0.3 })()
+  function printing() { // pieces press into the sand; what they leave behind stays for a while
+    const now = clockwork.value, dt = Math.min(0.05, Math.max(0, now - sandAt)); sandAt = now; const here = new Map(); for (const p of pieces.values()) if (p.mesh.position.y < 0.06) { const { x, z } = p.mesh.position; if (rios[z > 0 ? 1 : 0]) here.set(Math.round(x * 20) + ',' + Math.round(z * 20), [x, z, p.k]) }
+    if (standing.size > 2 && here.size && ![...here.keys()].some(k => standing.has(k))) sand.clear() // another game
+    for (const [k, [x, z]] of standing) if (!here.has(k)) sand.lift(x, z, 0.4); for (const [k, [x, z, t]] of here) if (!standing.has(k)) sand.press(x, z, sole(t) * 0.98, WEIGHT[t] || 0.75); standing = here
+    let box = sand.step(dt || 0.016); aged += dt; if (aged > 1) { if (sand.old(aged)) box = [0, 0, SANDN - 1, SANDN - 1]; aged = 0 }
+    if (box) { for (let j = box[1]; j <= box[3]; j++) for (let i = box[0]; i <= box[2]; i++) sandHalf[j * SANDN + i] = T.DataUtils.toHalfFloat(sand.h[j * SANDN + i]); printMap.needsUpdate = true } }
   // The lawn's blades: one small tuft, drawn thousands of times in one go. The graphics card places, bends and colours them; nothing is computed here while playing
-  const turfUse = { pal: { value: [new T.Color(), new T.Color()] }, paint1: { value: null }, night1: { value: 0 } }, painted = new Uint8Array(256), paintMap = new T.DataTexture(painted, 8, 8); turfUse.paint1.value = paintMap; paintMap.needsUpdate = true
+  const turfUse = { pal: { value: [new T.Color(), new T.Color()] }, paint1: { value: null }, night1: { value: 0 }, thick: { value: 1 } }, painted = new Uint8Array(256), paintMap = new T.DataTexture(painted, 8, 8); turfUse.paint1.value = paintMap; paintMap.needsUpdate = true
   const turf = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.9 }); let lawns = [false, false], towns = [false, false], rios = [false, false]
   turf.onBeforeCompile = p => {
     Object.assign(p.uniforms, turfUse, { opening, tick: clockwork, feet: { value: feetMap } })
     p.vertexShader = p.vertexShader.replace('#include <common>', `#include <common>
-attribute vec4 plot; attribute vec4 blade; uniform sampler2D feet, paint1; uniform vec3 pal[2]; uniform vec4 opening; uniform float tick; varying vec3 vBlade;
+attribute vec4 plot; attribute vec4 blade; uniform float night1, thick; uniform sampler2D feet, paint1; uniform vec3 pal[2]; uniform vec4 opening; uniform float tick; varying vec3 vBlade;
 float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5453); }`)
-      .replace('#include <beginnormal_vertex>', `vec2 cell = floor(plot.xy), off = plot.xy - cell - 0.5; float pale = 1.0 - mod(cell.x + cell.y, 2.0), c1 = cos(plot.z), s1 = sin(plot.z), up1 = blade.w; mat2 turn1 = mat2(c1, s1, -s1, c1);
+      .replace('#include <beginnormal_vertex>', `vec2 cell = clamp(floor(plot.xy), -4.0, 3.0), off = plot.xy - cell - 0.5; float pale = 1.0 - mod(cell.x + cell.y, 2.0), c1 = cos(plot.z), s1 = sin(plot.z), up1 = blade.w; mat2 turn1 = mat2(c1, s1, -s1, c1);
   ivec2 at1 = ivec2(clamp(cell + 4.0, 0.0, 7.0)); float foot = texelFetch(feet, at1, 0).r, away = length(off), trod = foot * smoothstep(0.43, 0.3, away), grown = opening.z > 40.0 ? 1.0 : clamp((opening.z - distance(cell + 0.5, opening.xy)) * 0.8 - 0.6, 0.0, 1.0);
-  float gust = sin(tick * 1.1 + plot.x * 1.3 + plot.y * 0.7) * 0.5 + sin(tick * 2.3 + plot.x * 2.9 - plot.y * 2.1) * 0.22; vec2 out1 = turn1 * vec2(blade.z, 0.0), bend = out1 * 0.5 + vec2(0.13 + 0.17 * gust, pale > 0.5 ? -0.34 : 0.34) + off / max(away, 0.05) * trod * 1.6;
-  vec3 objectNormal = normalize(vec3(out1.x * 0.9 + bend.x * 0.3, 1.0, out1.y * 0.9 + bend.y * 0.3));`)
-      .replace('#include <begin_vertex>', `float clump = r1(floor(plot.xy * 5.0 + 0.7 * sin(plot.yx * 7.0)) + 3.0), full = smoothstep(0.35, 0.95, clump); float tall = plot.w * (0.62 + 1.05 * full) * (1.0 - 0.8 * trod) * grown; vec2 root = plot.xy + turn1 * blade.xy * grown * (1.0 - 0.25 * up1); vec3 transformed = vec3(root.x + bend.x * up1 * up1 * tall, -0.004 + up1 * tall * (1.0 - 0.16 * up1), root.y + bend.y * up1 * up1 * tall);
-  vec4 sign1 = texelFetch(paint1, at1, 0); float r2 = r1(plot.xy); vBlade = pal[pale > 0.5 ? 0 : 1] * mix(vec3(0.9, 1.0, 0.8), vec3(1.16, 1.06, 0.95), r2) * mix(0.36, 1.3, up1) * (0.8 + 0.34 * full) * (1.0 + 0.16 * gust * up1) * (1.0 - 0.5 * foot * smoothstep(0.58, 0.3, away)); vBlade = mix(vBlade, sign1.rgb * mix(0.4, 1.25, up1), sign1.a);`)
+  vec2 g1 = plot.xy * 4.2, from1 = vec2(0.0); float d1 = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = floor(g1) + vec2(x, y), c = o + 0.5 + 0.7 * (vec2(r1(o), r1(o + 17.0)) - 0.5); float d = distance(g1, c); if (d < d1) { d1 = d; from1 = g1 - c; } } float ball = 1.0 - smoothstep(0.0, 0.8, d1); // the blades grow in soft round cushions: tall in the middle, falling outwards
+  float gust = sin(tick * 1.1 + plot.x * 1.3 + plot.y * 0.7) * 0.5 + sin(tick * 2.3 + plot.x * 2.9 - plot.y * 2.1) * 0.22; vec2 out1 = turn1 * vec2(blade.z, 0.0), bend = out1 * 0.42 + from1 * 0.4 + vec2(0.24 + 0.2 * gust, pale > 0.5 ? -0.1 : 0.16) + off / max(away, 0.05) * trod * 1.6;
+  vec3 objectNormal = normalize(vec3(from1.x * 0.6 + out1.x * 0.12, 1.0, from1.y * 0.6 + out1.y * 0.12)); // lit as one cushion, not blade by blade: that makes it soft`)
+      .replace('#include <begin_vertex>', `float tall = plot.w * (0.8 + 0.42 * ball) * (1.0 - 0.72 * trod) * grown; vec2 root = plot.xy + turn1 * blade.xy * thick * grown; vec3 transformed = vec3(root.x + bend.x * up1 * up1 * tall, -0.004 + up1 * tall * (1.0 - 0.2 * up1), root.y + bend.y * up1 * up1 * tall);
+  vec4 sign1 = texelFetch(paint1, at1, 0); float r2 = r1(plot.xy); vec3 own1 = pal[pale > 0.5 ? 0 : 1]; vBlade = own1 * mix(vec3(0.97, 1.0, 0.93), vec3(1.05, 1.02, 0.98), r2) * mix(0.34, 1.0, smoothstep(0.0, 0.7, up1)) * (0.84 + 0.24 * ball) * (1.0 + 0.2 * gust * up1) * (1.0 - 0.34 * foot * smoothstep(0.58, 0.3, away)); vBlade += own1 * vec3(0.5, 0.42, 0.16) * up1 * up1 * (0.6 + 0.4 * ball); vBlade *= mix(vec3(1.0), vec3(0.34, 0.6, 1.05), night1); vBlade += night1 * vec3(0.012, 0.03, 0.06) * up1 * up1 * (0.6 + 0.8 * gust); vBlade = mix(vBlade, sign1.rgb * mix(0.4, 1.25, up1), sign1.a);`)
     p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBlade;').replace('#include <color_fragment>', 'diffuseColor.rgb = vBlade;').replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;') // both sides of a blade are lit alike
   }
-  const TUFTS = 13 // per side of a square
+  // what stands around some boards. Made once, only for a board that is really used, and kept: in the menu a little at a time, so nothing ever waits for it
+  const pause = () => new Promise(k => setTimeout(k, 12)), PROPS = { 15: h => [grass(h)], 17: h => [lamps(h), rainfall(h)], 18: h => [palmTrees(h)], 19: h => [temple(h), petalfall(h)] }, sets = new Map(), making = {}
+  function props(skin, half) { if (!PROPS[skin]) return []; const k = skin * 2 + half; if (!sets.has(k)) sets.set(k, PROPS[skin](half)); return sets.get(k) }
+  function shape(k) { return (making[k] ||= k === 'wall' ? buildWall() : buildTree()).next().done } // one more step of it. True: finished
+  function stash() { for (const list of sets.values()) for (const o of list) o.removeFromParent() }
+  const TUFTS = 19 // per side of a square
   function grass(half) {
-    const at1 = [], place = [], idx = [], N = 6; let seed = 7 + half; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    for (let b = 0; b < N; b++) { const t = (b + rnd() * 0.6) / N * 6.283, r = 0.012 + 0.026 * rnd(), w = 0.0075 + 0.0035 * rnd(), l = 0.72 + 0.28 * rnd(), x = Math.cos(t) * r, y = Math.sin(t) * r, n = at1.length / 4, lean = 0.4 + rnd() * 0.6, f = rnd() * 3.14, dx = Math.cos(f) * w, dy = Math.sin(f) * w
+    const at1 = [], place = [], idx = [], N = 8; let seed = 7 + half; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let b = 0; b < N; b++) { const t = (b + rnd() * 0.6) / N * 6.283, r = 0.012 + 0.026 * rnd(), w = 0.0125 + 0.005 * rnd(), l = 0.66 + 0.34 * rnd(), x = Math.cos(t) * r, y = Math.sin(t) * r, n = at1.length / 4, lean = 0.4 + rnd() * 0.6, f = rnd() * 3.14, dx = Math.cos(f) * w, dy = Math.sin(f) * w
       at1.push(x - dx, y - dy, lean, 0, x + dx, y + dy, lean, 0, x - dx * 0.8, y - dy * 0.8, lean, l * 0.55, x + dx * 0.8, y + dy * 0.8, lean, l * 0.55, x, y, lean, l); idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2, n + 2, n + 3, n + 4) }
-    for (let x = -4; x < 4; x++) for (let z = half ? 0 : -4; z < (half ? 4 : 0); z++) for (let i = 0; i < TUFTS; i++) for (let j = 0; j < TUFTS; j++) { const px = x + 0.035 + 0.93 * (i + rnd()) / TUFTS, pz = z + 0.035 + 0.93 * (j + rnd()) / TUFTS, cx = Math.abs(px) - 4 + BEND, cz = Math.abs(pz) - 4 + BEND; if (cx > 0 && cz > 0 && Math.hypot(cx, cz) > BEND - 0.05) continue; place.push([px, pz, rnd() * 6.283, 0.075 + 0.06 * rnd() ** 2]) }
+    for (let x = -4; x < 4; x++) for (let z = half ? 0 : -4; z < (half ? 4 : 0); z++) for (let i = 0; i < TUFTS; i++) for (let j = 0; j < TUFTS; j++) { const px = Math.max(-3.965, Math.min(3.965, x + (i + rnd()) / TUFTS)), pz = Math.max(-3.965, Math.min(3.965, z + (j + rnd()) / TUFTS)), // the roots stay inside, only the tips hang over the wood
+      cx = Math.abs(px) - 4 + BEND, cz = Math.abs(pz) - 4 + BEND; if (cx > 0 && cz > 0 && Math.hypot(cx, cz) > BEND - 0.035) continue; place.push([px, pz, rnd() * 6.283, 0.185 + 0.06 * rnd()]) }
     for (let i = place.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [place[i], place[j]] = [place[j], place[i]] } // shuffled: drawing only the first half of them thins the lawn evenly
     const g = new T.InstancedBufferGeometry(); g.setIndex(idx); g.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 15), 3)); g.setAttribute('blade', new T.BufferAttribute(new Float32Array(at1), 4)); g.setAttribute('plot', new T.InstancedBufferAttribute(new Float32Array(place.flat()), 4)); g.userData.all = g.instanceCount = place.length
     const o = new T.Mesh(g, turf); o.frustumCulled = false; o.receiveShadow = true; o.raycast = () => {}; o.userData = { extra: 'lawn', half }; o.visible = false; return o
@@ -547,36 +575,44 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
   const spun = (pts, n = 40) => new T.LatheGeometry(new T.SplineCurve(pts.map(p => new T.Vector2(...p))).getPoints(pts.length * 5).map(p => new T.Vector2(Math.max(0, p.x), p.y)), n)
   const tube = (pts, r, n = 8, m = 20) => new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), m, r, n)
   function plump(w, h, d, r, x, y, z, id = 0) { const g = new T.BoxGeometry(1, 1, 1, 5, 5, 5).toNonIndexed(), p = g.attributes.position, o = g.attributes.normal, u = g.attributes.uv, v = new T.Vector3(); r = Math.min(r, w / 2, h / 2, d / 2); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const s = [Math.sign(v.x) * (w / 2 - r), Math.sign(v.y) * (h / 2 - r), Math.sign(v.z) * (d / 2 - r)]; v.normalize(); o.setXYZ(i, v.x, v.y, v.z); p.setXYZ(i, s[0] + v.x * r + x, s[1] + v.y * r + y, s[2] + v.z * r + z); u.setXY(i, id + 0.5, 0.5) } return g } // a block with soft round edges
-  // Copacabana: fat little coconut palms. Nothing under them: the trunk fades in
+  // Copacabana: slim coconut palms, built after the owner's photo of the promenade. Nothing under them: the trunk fades in
   const palms = [], FIBRE = 'float fib = 0.6 * n1(vU.x * 78.0) + 0.4 * n1(vU.x * 190.0 + 7.0);'
-  const bark = toy('bark', { roughness: 0.55, clearcoat: 0.25, transparent: true }, `${FIBRE} if (vU.y > 1.5) { float v = vU.y - 2.0; diffuseColor.rgb = mix(${lin('#a35f28')}, ${lin('#efb668')}, v) * (0.8 + 0.4 * fib); high = fib * 0.003; } else { float b = vU.y * 6.0 + 0.16 * (n1(vU.x * 26.0) - 0.5), f = fract(b); vec3 c = mix(${lin('#b9712f')}, ${lin('#e9a24c')}, smoothstep(0.05, 0.75, f)) * (0.84 + 0.32 * fib); c = mix(c, ${lin('#ffd48a')}, 0.75 * smoothstep(0.84, 0.9, f)); c = mix(c, ${lin('#7d4720')}, 0.7 * smoothstep(0.16, 0.0, f)); diffuseColor.rgb = c ; high = fib * 0.003; } diffuseColor.a *= smoothstep(0.02, 0.52, vP.y);`)
-  const leaf = toy('leaf', { roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.35, side: T.DoubleSide }, `if (vU.y < 0.0) diffuseColor.rgb = mix(${lin('#e3e55a')}, ${lin('#3fb540')}, smoothstep(0.05, 0.55, -vU.y)); else { float a = vU.y, id = floor(vU.x), u = fract(vU.x), s = u * 2.0 - 1.0, fib = 0.6 * n1(u * 17.0 + id * 9.0) + 0.4 * n1(u * 41.0 + id * 5.0), e = a + 0.09 * (fib - 0.5);
-    vec3 c = mix(${lin('#128a43')}, ${lin('#2fbb48')}, smoothstep(0.4, 0.5, e)); c = mix(c, ${lin('#c3f04a')}, smoothstep(0.7, 0.86, e)); c = mix(c, ${lin('#8fdc9c')}, 0.42 * smoothstep(0.5, 0.9, fib) * smoothstep(0.8, 0.15, a)); c *= (0.86 + 0.28 * h1(id)) * (1.0 - 0.4 * smoothstep(0.16, 0.0, a)) * (1.0 - 0.28 * pow(abs(s), 5.0)); diffuseColor.rgb = c; glow1 = c * 0.08 * (1.0 - 0.6 * dusk1); high = 0.0032 * fib; }`,
+  const bark = toy('bark', { roughness: 0.86, clearcoat: 0, transparent: true }, `float b = vU.y * 19.0, f = fract(b), k9 = h1(floor(b) + 3.0), k8 = h1(floor(b) + 41.0); vec3 r9 = rub(2.4); float around9 = vU.x * 30.0, fib = 0.55 * n1(vU.x * 60.0 + k9 * 9.0) + 0.45 * n1(vU.x * 140.0 + k9 * 5.0), lip = smoothstep(0.6, 0.9, f), under = smoothstep(0.4, 0.0, f), stain = n1(vU.x * 5.0 + vU.y * 9.0) * 0.6 + 0.4 * r9.b; vec3 c9 = mix(${lin('#6e5f4e')}, ${lin('#a08b72')}, 0.15 + 0.3 * k9 + 0.3 * f + 0.35 * (fib - 0.5) + 0.3 * (stain - 0.4)); c9 = mix(c9, ${lin('#7f7d5c')}, 0.3 * smoothstep(0.45, 0.9, n1(vU.y * 6.0 + vU.x * 3.0))); c9 = mix(c9, ${lin('#c8b596')}, lip * (0.3 + 0.3 * k8) * (0.6 + 0.6 * fib)); c9 *= mix(1.0, 0.46, under * under); c9 *= 1.0 - 0.3 * smoothstep(0.72, 0.8, n1(around9 + k8 * 17.0)) * smoothstep(0.15, 0.4, f); diffuseColor.rgb = c9; high = 0.0034 * fib + 0.002 * r9.b; diffuseColor.rgb *= mix(vec3(1.0), vec3(0.17, 0.25, 0.42), dusk1); diffuseColor.a *= smoothstep(0.06, 0.44, vP.y);`)
+  const leaf = toy('leaf', { roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.35, side: T.DoubleSide }, `float id = floor(vU.x), old = floor(id / 64.0) / 25.0, deepin = smoothstep(0.02, 0.36, length(vP)); // the oldest leaves hang lowest and turn yellow
+    if (vU.y < 0.0) diffuseColor.rgb = mix(mix(${lin('#c4bd62')}, ${lin('#c79a4c')}, smoothstep(0.5, 1.0, old)), ${lin('#86ad45')}, smoothstep(0.1, 0.7, -vU.y)) * mix(0.62, 1.0, deepin); else { float a = vU.y, s = fract(vU.x) * 2.0 - 1.0, own = h1(id);
+    vec3 c = mix(${lin('#14521f')}, ${lin('#3f8426')}, 0.7 * own + 0.3 * a); c = mix(c, ${lin('#93b83c')}, 0.4 * smoothstep(0.3, 0.0, old) + 0.22 * smoothstep(0.6, 1.0, a)); c = mix(c, ${lin('#c9b04a')}, smoothstep(0.72, 1.0, old) * (0.45 + 0.4 * own)); c = mix(c, ${lin('#a97b42')}, smoothstep(0.9, 1.0, old) * 0.6 * step(0.35, own)); c *= mix(0.35, 1.0, deepin) * (1.0 + 0.16 * smoothstep(0.3, 0.0, abs(s))); diffuseColor.rgb = c; glow1 = c * 0.1 * (1.0 - dusk1); high = 0.0; } diffuseColor.rgb *= mix(vec3(1.0), vec3(0.17, 0.25, 0.42), dusk1);`,
     'float far = length(position.xz), ph = dot(modelMatrix[3].xz, vec2(0.9, 1.3)), an = atan(position.z, position.x); transformed.y += far * far * (0.13 * sin(tick * 1.5 + ph + an) + 0.05 * sin(tick * 3.3 + ph * 3.0 + an * 2.0)); transformed.xz += far * 0.07 * vec2(sin(tick * 1.1 + ph), cos(tick * 0.9 + ph * 1.4)); if (uv.y > 0.0) transformed += normal * 0.022 * uv.y * uv.y * sin(tick * 4.0 + floor(uv.x) * 1.9);')
-  const nut = toy('nut', { roughness: 0.4 }, `float fib = n1(vU.x * 46.0) * 0.6 + 0.4 * n1(vU.x * 110.0); diffuseColor.rgb = mix(${lin('#6f9e2a')}, ${lin('#c3dd55')}, smoothstep(0.15, 0.85, vU.y)) * (0.85 + 0.3 * fib); high = fib * 0.002;`)
+  const nut = toy('nut', { roughness: 0.4 }, `float fib = n1(vU.x * 46.0) * 0.6 + 0.4 * n1(vU.x * 110.0); diffuseColor.rgb = mix(${lin('#6f9e2a')}, ${lin('#c3dd55')}, smoothstep(0.15, 0.85, vU.y)) * (0.85 + 0.3 * fib); high = fib * 0.002; diffuseColor.rgb *= mix(vec3(1.0), vec3(0.17, 0.25, 0.42), dusk1);`)
   let palm = null
   function growPalm() {
-    const crown = [], V = (...a) => new T.Vector3(...a), up = V(0, 1, 0); let id = 1
-    for (let f = 0; f < 6; f++) { const turn = f / 6 * 6.283 + 0.35 + 0.12 * (f % 2), reach = 0.56 - 0.06 * (f % 2), lift = 0.3 - 0.1 * (f % 2), out = V(Math.cos(turn), 0, Math.sin(turn)), spine = t => out.clone().multiplyScalar(0.04 + reach * t * (1 - 0.1 * t)).add(V(0, lift * Math.sin(2.6 * t) - 0.05 * t * t, 0)), flat = V(-out.z, 0, out.x)
-      crown.push(weave(7, 14, (u, v) => { const c = spine(v), r = 0.03 * (1 - 0.72 * v), a = u * 6.283; return [c.x + flat.x * Math.cos(a) * r, c.y + Math.sin(a) * r, c.z + flat.z * Math.cos(a) * r] }, (u, v) => [0, -0.01 - 0.98 * v]))
-      for (let k = 0; k <= 6; k++) for (const e of k === 6 ? [0] : [-1, 1]) { const t = 0.24 + 0.76 * k / 6, base = spine(t), along = spine(Math.min(1, t + 0.02)).sub(spine(t - 0.02)).normalize(), way = e ? flat.clone().multiplyScalar(e * 0.88).add(out.clone().multiplyScalar(0.42)).normalize() : out.clone(), across = e ? along : flat, L = (0.15 + 0.2 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.7 * t))) * (e ? 1 : 0.8), W = 0.054, n = id++
-        crown.push(weave(4, 7, (u, a) => { const s = u * 2 - 1, w = W * Math.min(1, 0.55 + 2.2 * a) * (1 - a ** 2.1 * 0.985) ** 0.62, h = L * (Math.sin(1.35 * a + 0.2) - Math.sin(0.2)) / 1.35, d = L * (Math.cos(0.2) - Math.cos(1.35 * a + 0.2)) / 1.35, p = base.clone().addScaledVector(way, h).addScaledVector(across, s * w).addScaledVector(up, -d + 0.34 * w * (1 - s * s)); return [p.x, p.y, p.z] }, (u, a) => [n + 0.02 + 0.96 * u, Math.max(a, 0.002)])) } }
-    const bend = new T.CatmullRomCurve3([V(0, 0, 0), V(0.01, 0.3, 0), V(0.06, 0.66, 0), V(0.18, 1.0, 0)]), ring = v => (0.128 - 0.045 * v + 0.05 * Math.exp(-v * 9)) * (0.95 + 0.1 * (v * 6 % 1)), wood = [weave(28, 66, (u, v) => { const c = bend.getPoint(v), d = bend.getTangent(v), a = -u * 6.283, r = ring(Math.min(v, 0.9999)); return [c.x + d.y * Math.cos(a) * r, c.y - d.x * Math.cos(a) * r, Math.sin(a) * r] }, (u, v) => [u, v])]
-    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + 0.2, l = 0.13 + 0.05 * (i % 2); wood.push(weave(4, 4, (u, v) => { const b = a + (u - 0.5) * (0.95 - 0.35 * v), r = 0.082 + 0.05 * v * v + 0.012 * (1 - (2 * u - 1) ** 2); return [0.18 + Math.cos(b) * r, 0.94 + l * v - 0.02 * (2 * u - 1) ** 2 * v, Math.sin(b) * r] }, (u, v) => [i + u * 0.3, 2 + v])) }
-    const husk = wood.map(g => g); palm = { wood: fuse(husk), crown: fuse(crown), nuts: fuse([0, 1, 2].map(i => new T.SphereGeometry(0.094, 26, 18).scale(1, 0.95, 1).rotateZ(0.4).rotateY(-i * 2.1).translate(Math.cos(i * 2.1 + 0.6) * 0.145, -0.055, Math.sin(i * 2.1 + 0.6) * 0.145))) } }
-  function palmTrees(half) { if (!palm) growPalm(); const all = new T.Group(); for (const side of [-1, 1]) [1.55, 4.02].forEach((z, i) => { const g = new T.Group(), crown = new T.Group(); crown.position.set(0.18, 1.02, 0); crown.add(new T.Mesh(palm.crown, leaf), new T.Mesh(palm.nuts, nut)); const tree1 = new T.Group(); tree1.position.y = -0.2; tree1.add(new T.Mesh(palm.wood, bark), crown); tree1.rotation.y = Math.PI / 2 + side * 0.6 + 0.3 * i; g.add(tree1); g.position.set(side * 4.9, 0, half ? z : -z); g.traverse(o => { o.receiveShadow = !!o.isMesh; o.raycast = () => {} }); palms.push([crown, side * 1.7 + z * (half ? 1 : -1)]); all.add(g) })
+    const crown = [], V = (...a) => new T.Vector3(...a), up = V(0, 1, 0), F = 25, M = 23
+    for (let f = 0; f < F; f++) { const old = f / (F - 1), turn = f * 2.39996 + 0.2, out = V(Math.cos(turn), 0, Math.sin(turn)), flat = V(-out.z, 0, out.x), long = 0.56 + 0.17 * Math.sin(Math.PI * Math.min(1, old * 1.15)) + 0.04 * Math.sin(f * 1.9), start = 1.42 - 1.62 * old ** 0.85 + 0.09 * Math.sin(f * 4.1), droop = 0.75 + 0.55 * old + 0.2 * Math.sin(f * 2.7) // young leaves stand straight up in the middle, the next ones arch outwards, the oldest hang along the trunk
+      const way1 = [V(0, -0.05, 0)], S = 24; for (let i = 0; i < S; i++) { const a = start - droop * ((i + 0.5) / S) ** 1.4; way1.push(way1[i].clone().addScaledVector(out, Math.cos(a) * long / S).addScaledVector(up, Math.sin(a) * long / S)) }
+      const spine = t => { const x = Math.min(0.9999, Math.max(0, t)) * S, i = Math.floor(x); return way1[i].clone().lerp(way1[i + 1], x - i) }, tag1 = f * 64
+      crown.push(weave(5, 12, (u, v) => { const c = spine(v), r = 0.017 * (1 - v) ** 0.8 + 0.0014, a = u * 6.283; return [c.x + flat.x * Math.cos(a) * r, c.y + Math.sin(a) * r, c.z + flat.z * Math.cos(a) * r] }, (u, v) => [tag1 + 0.5, -0.02 - 0.96 * v]))
+      for (let k = 0; k < M; k++) for (const e of [-1, 1]) { const n = tag1 + 1 + k * 2 + (e > 0 ? 1 : 0), odd = Math.sin(n * 12.9898) * 43758.5453 % 1, t = 0.17 + 0.82 * (k + 0.25 * e + 0.2 * odd) / (M - 0.2), base = spine(t), along = spine(t + 0.03).sub(spine(t - 0.03)).normalize(), top = flat.clone().cross(along).multiplyScalar(-1); if (top.y < 0) top.negate()
+        const lean = 0.5 + 0.45 * t * t + 0.45 * t ** 8 + 0.08 * odd, way = flat.clone().multiplyScalar(e * Math.cos(lean)).addScaledVector(along, Math.sin(lean)).addScaledVector(top, 0.32 * (1 - old)).normalize(), across = along.clone().addScaledVector(way, -along.dot(way)).normalize(), L = (0.05 + 0.185 * Math.sin(Math.PI * (0.16 + 0.76 * t)) ** 0.7) * (0.94 + 0.1 * odd), W = 0.0112 * (1 - 0.4 * t), sag = L * (0.12 + 0.42 * old + 0.08 * odd) * (1 - 0.65 * t * t) // fine leaflets in a shallow V that run out in a point
+        crown.push(weave(2, 3, (u, a) => { const s1 = u * 2 - 1, w = W * Math.min(1, 0.45 + 3 * a) * (1 - a) ** 1.1, p = base.clone().addScaledVector(way, L * a * (1 - 0.1 * a)).addScaledVector(across, s1 * w).addScaledVector(up, 0.5 * w * (1 - s1 * s1) - sag * a * a); return [p.x, p.y, p.z] }, (u, a) => [n + 0.02 + 0.96 * u, Math.max(a, 0.002)])) } }
+    const bend = new T.CatmullRomCurve3([V(0, -0.1, 0), V(-0.045, 0.45, 0), V(-0.015, 1.08, 0), V(0.1, 1.72, 0)]), RINGS = 19, IN = 9
+    const wood = [weave(36, RINGS * IN, (u, w) => { const b = w * RINGS, n = Math.min(RINGS - 1, Math.floor(b + 1e-6)), f = Math.min(1, Math.max(0, b - n)), a = -u * 6.283, ends = Math.min(1, b, RINGS - b), v = Math.min(1, Math.max(0, w + ends * 0.1 * Math.sin(u * 6.283 + b * 2.1) / RINGS)) // the rows of the shape follow the tilted rings themselves, so every lip stays one clean line
+      const c = bend.getPoint(v), d = bend.getTangent(v), swell = 1 + 0.025 * Math.sin(n * 5.3), r = (0.06 - 0.017 * v + 0.03 * Math.exp(-v * 7) + 0.012 * Math.exp(-(((v - 0.98) / 0.04) ** 2))) * swell * (0.95 + 0.13 * f ** 1.5 * (f > 0.75 ? 1 - 0.55 * ((f - 0.75) / 0.25) ** 2 : 1)); return [c.x + d.y * Math.cos(a) * r, c.y - d.x * Math.cos(a) * r, Math.sin(a) * r] }, (u, v) => [u, v])]
+    const face = g => { const p = g.attributes.position, n = g.attributes.normal; let sum = 0; for (let i = 0; i < p.count; i++) { const c = bend.getPoint(Math.min(1, Math.max(0, (p.getY(i) + 0.1) / 1.82))); sum += n.getX(i) * (p.getX(i) - c.x) + n.getZ(i) * (p.getZ(i) - c.z) } if (sum < 0) { const x = g.index.array; for (let i = 0; i < x.length; i += 3) [x[i], x[i + 1]] = [x[i + 1], x[i]]; g.computeVertexNormals() } return g } // the outside of the bark looks outwards
+    const husk = wood.map(face); palm = { wood: fuse(husk), crown: fuse(crown), nuts: fuse([0, 1, 2].map(i => new T.SphereGeometry(0.05, 22, 16).scale(1, 0.95, 1).rotateZ(0.4).rotateY(-i * 2.1).translate(Math.cos(i * 2.1 + 0.6) * 0.078, -0.085, Math.sin(i * 2.1 + 0.6) * 0.078))) } }
+  function palmTrees(half) { if (!palm) growPalm(); const all = new T.Group(); for (const side of [-1, 1]) [1.2, 3.4].forEach((z, i) => { const g = new T.Group(), crown = new T.Group(); crown.position.set(0.1, 1.73, 0); crown.add(new T.Mesh(palm.crown, leaf), new T.Mesh(palm.nuts, nut)); const tree1 = new T.Group(); tree1.position.y = -0.2; tree1.add(new T.Mesh(palm.wood, bark), crown); tree1.rotation.y = Math.PI / 2 + side * 0.6 + 0.3 * i; g.add(tree1); g.rotation.set(0.03 * Math.sin(z * 3 + side + half), 0, -side * (0.085 + 0.02 * Math.sin(z * 2.3 + side * 1.7 + half * 2))); g.scale.setScalar(0.9 + 0.05 * Math.sin(side * 1.3 + i * 2.1 + (half ? 0 : 1.7))); g.position.set(side * 5.02, 0, (half ? z : -z) + 0.1); g.traverse(o => { o.receiveShadow = !!o.isMesh; o.raycast = () => {} }); palms.push([crown, side * 1.7 + z * (half ? 1 : -1)]); all.add(g) })
     all.userData = { extra: 'rio', half }; all.visible = false; return all }
   // Sakura: a brick wall under a temple roof, a chunky lantern standing on each corner with the same roof for a hat, cherry trees behind it that fade out towards the ground
-  const REDGLOW = 'vec3 to9 = vec3(4.36 * sign(vP.x), 0.58, 4.36) - vP; float d9 = dot(to9, to9); glow1 += dusk1 * vec3(1.0, 0.05, 0.02) * (0.05 + diffuseColor.rgb) * (0.06 + 0.94 * max(dot(normalize(vF), normalize(to9)), 0.0)) * 1.7 / (0.25 + d9 * 2.2);' // at night the lanterns paint the wall red
+  const REDGLOW = 'vec3 to9 = vec3(4.24 * sign(vP.x), 0.84, 4.24) - vP; float d9 = dot(to9, to9); glow1 += dusk1 * vec3(1.0, 0.05, 0.02) * (0.05 + diffuseColor.rgb) * (0.06 + 0.94 * max(dot(normalize(vF), normalize(to9)), 0.0)) * 1.7 / (0.25 + d9 * 2.2);' // at night the lanterns paint the wall red
   // bricks and roof tiles are drawn onto simple smooth shapes: colour, height and gloss come from the pattern
-  const wallmap = { value: null }, brick = toy('brick', { transparent: true, roughness: 0.46, clearcoat: 0.5, clearcoatRoughness: 0.24 }, `vec3 n9 = abs(vF); vec2 at9 = n9.y > max(n9.x, n9.z) ? vP.xz : vec2(n9.x > n9.z ? vP.z : vP.x, vP.y + 0.052); vec2 u9 = at9 / 0.8; vec2 gx9 = dFdx(at9) / 0.8, gy9 = dFdy(at9) / 0.8; float jump = max(length(gx9), length(gy9)); if (jump > 0.05) { gx9 *= 0.05 / jump; gy9 *= 0.05 / jump; }
-    vec4 s9 = textureGrad(wallmap, u9, gx9, gy9); vec3 mean9 = max(textureLod(wallmap, vec2(0.5), 10.0).rgb, vec3(0.01)), c = s9.rgb / mean9; float block = smoothstep(0.42, 0.62, s9.a); c = mix(vec3(dot(c, vec3(0.333))), c, 0.45); c = pow(c, vec3(1.3));
-    diffuseColor.rgb = ${lin('#b7b3ae')} * c * mix(0.42, 1.0, block); high = 0.02 * smoothstep(0.3, 0.75, s9.a) + 0.012 * s9.a; gloss = mix(0.4, 0.0, block); ${REDGLOW}`)
-  { const base = brick.onBeforeCompile; brick.onBeforeCompile = p => { base(p); p.uniforms.wallmap = wallmap; p.fragmentShader = 'uniform sampler2D wallmap;\n' + p.fragmentShader } }
-  const glazed = toy('glazed', { transparent: true, roughness: 0.34, clearcoat: 0.7, clearcoatRoughness: 0.16 }, `float k = h1(floor(vU.x)), k2 = h1(floor(vU.x) * 3.7 + 4.0), v = clamp(vU.y, 0.0, 1.0); vec3 r9 = rub(2.6), r8 = rub(8.0), c = mix(${lin('#474c56')}, ${lin('#5c626d')}, k2); c *= (0.92 + 0.16 * k) * (0.88 + 0.24 * r9.b) * (0.96 + 0.08 * r8.r); c *= mix(0.62, 1.0, smoothstep(0.0, 0.45, v)); c += ${lin('#c3c9d3')} * 0.16 * smoothstep(0.8, 0.92, v) * smoothstep(1.0, 0.97, v); // smoked clay, silvery grey: each tile fired a little differently, dark where the next one lies over it, pale along its lip
-    if (vU.x < 2.0) c *= 0.5; diffuseColor.rgb = c; high = 0.0016 * r9.b + 0.0006 * r8.b; gloss = 0.16 * (k2 - 0.5) + (vU.x < 2.0 ? 0.4 : 0.0); ${REDGLOW}`), timber = toy('timber', { transparent: true, color: '#8e3324', roughness: 0.4, clearcoat: 0.6 }, 'float f9 = n1((abs(vF.x) > 0.6 ? vP.y : vP.x) * 6.0 + vP.y * 90.0 + vP.z * 60.0); diffuseColor.rgb *= 0.82 + 0.32 * f9; high = f9 * 0.0015; ' + REDGLOW), gilt = toy('gilt', { color: '#ffb52e', transparent: true, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.07 }, ''), lacquer = toy('lacquer', { color: '#2b1a1c', transparent: true, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.1 }, 'glow1 += dusk1 * vec3(0.12, 0.004, 0.0);')
+  const wallmap = { value: null }, wallsize = { value: 0.8 }, brick = toy('brick', { transparent: true, roughness: 0.68, clearcoat: 0, envMapIntensity: 0.8 }, `float id9 = floor(vU.x), k9 = h1(id9 * 1.31), k8 = h1(id9 * 2.17 + 3.0); vec3 n9 = abs(vF), w9 = pow(n9, vec3(6.0)); w9 /= w9.x + w9.y + w9.z; vec3 p9 = vP / wallsize + vec3(k9, k8, k9 + k8) * 7.0; // every block is a stone of its own: another piece of the scan, another tone
+    vec3 s9 = texture2D(wallmap, p9.zy).rgb * w9.x + texture2D(wallmap, p9.xz).rgb * w9.y + texture2D(wallmap, p9.xy).rgb * w9.z, b9 = texture2D(wallmap, p9.zy * 0.23).rgb * w9.x + texture2D(wallmap, p9.xz * 0.23).rgb * w9.y + texture2D(wallmap, p9.xy * 0.23).rgb * w9.z, mean9 = max(textureLod(wallmap, vec2(0.5), 10.0).rgb, vec3(0.01)); float c = dot(s9 / mean9, vec3(0.333)), c2 = dot(b9 / mean9, vec3(0.333)); vec3 r9 = rub(1.1), r8 = rub(4.5);
+    vec3 tone9 = mix(${lin('#69646c')}, ${lin('#8d8683')}, k8); tone9 = mix(tone9, ${lin('#9c876a')}, 0.75 * step(0.87, k9)); tone9 = mix(tone9, ${lin('#858b80')}, 0.75 * step(k9, 0.16)); if (id9 > 2.5 && id9 < 3.5) tone9 = ${lin('#a5a09b')}; diffuseColor.rgb = tone9 * (0.88 + 0.24 * h1(id9 * 3.3 + 1.0)) * mix(1.0, c, 0.3) * (0.93 + 0.14 * r9.b);
+    if (id9 < 2.0) diffuseColor.rgb = vec3(0.012, 0.0105, 0.012); high = 0.002 * c + 0.007 * r9.b; // chipped by hand: broad hollows, then the grain of the stone
+    float post9 = step(3.9, abs(vP.x)) * step(3.9, abs(vP.z)); if (n9.y < 0.7) diffuseColor.rgb *= post9 > 0.5 ? 1.0 - 0.4 * smoothstep(0.34, 0.5, vP.y) * step(vP.y, 0.5) : 1.0 - 0.6 * smoothstep(0.06, 0.27, vP.y); diffuseColor.rgb *= mix(0.84, 1.0, smoothstep(-0.36, -0.12, vP.y)); ${REDGLOW}`)
+  { const base = brick.onBeforeCompile; brick.onBeforeCompile = p => { base(p); p.uniforms.wallmap = wallmap; p.uniforms.wallsize = wallsize; p.fragmentShader = 'uniform sampler2D wallmap; uniform float wallsize;\n' + p.fragmentShader } }
+  const glazed = toy('glazed', { transparent: true, roughness: 0.52, clearcoat: 0.22, clearcoatRoughness: 0.3 }, `float k = h1(floor(vU.x)), k2 = h1(floor(vU.x) * 3.7 + 4.0), v = clamp(vU.y, 0.0, 1.0); vec3 r9 = rub(2.6), r8 = rub(8.0), c = mix(${lin('#474c56')}, ${lin('#5c626d')}, k2); c *= (0.92 + 0.16 * k) * (0.88 + 0.24 * r9.b) * (0.96 + 0.08 * r8.r); c *= mix(0.62, 1.0, smoothstep(0.0, 0.45, v)); c += ${lin('#c3c9d3')} * 0.16 * smoothstep(0.8, 0.92, v) * smoothstep(1.0, 0.97, v); // smoked clay, silvery grey: each tile fired a little differently, dark where the next one lies over it, pale along its lip
+    if (vU.x < 2.0) c *= 0.5; diffuseColor.rgb = c; high = 0.0016 * r9.b + 0.0006 * r8.b; gloss = 0.16 * (k2 - 0.5) + (vU.x < 2.0 ? 0.4 : 0.0); ${REDGLOW}`), timber = toy('timber', { transparent: true, color: '#5a2417', roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.4 }, 'float f9 = n1((abs(vF.x) > 0.6 ? vP.y : vP.x) * 6.0 + vP.y * 90.0 + vP.z * 60.0); diffuseColor.rgb *= 0.82 + 0.32 * f9; high = f9 * 0.0015; ' + REDGLOW), gilt = toy('gilt', { color: '#e0901c', metalness: 1, envMapIntensity: 1.25, transparent: true, roughness: 0.15, clearcoat: 0 }, 'vec3 r9 = rub(7.0), r8 = rub(2.2), V9 = normalize(vViewPosition), R9 = reflect(-V9, normalize(vNormal)); high = 0.0034 * r9.b + 0.003 * r8.b; gloss = 0.22 * (r8.b - 0.45); float up9 = R9.y + 0.22 * (r9.b - 0.5), sky9 = smoothstep(0.02, 0.5, up9), low9 = smoothstep(-0.15, -0.75, up9); diffuseColor.rgb *= mix(0.5, 1.0, max(sky9, 0.6 * low9)) * (0.88 + 0.24 * r8.b); glow1 += (vec3(1.0, 0.56, 0.1) * 0.3 * sky9 + vec3(0.75, 0.24, 0.02) * 0.16 * low9 + vec3(1.0, 0.86, 0.5) * 0.9 * pow(max(dot(R9, normalize(vec3(-0.35, 0.75, 0.55))), 0.0), 60.0)) * (1.0 - 0.5 * dusk1); ' + REDGLOW), plank = toy('plank', { color: '#4a2413', transparent: true, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 }, 'bool z9 = abs(vP.x) > 3.96 && abs(vP.z) < 3.98; float l9 = z9 ? vP.z : vP.x, a9 = (z9 ? vP.x : vP.z) + vP.y, f9 = 0.6 * n1(a9 * 110.0 + 2.0 * n1(l9 * 1.7)) + 0.4 * n1(a9 * 260.0 + 3.0 * n1(l9 * 3.1)); diffuseColor.rgb *= 0.68 + 0.55 * f9; high = f9 * 0.0011; ' + REDGLOW), lacquer = toy('lacquer', { color: '#2b1a1c', transparent: true, roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.1 }, 'glow1 += dusk1 * vec3(0.12, 0.004, 0.0);')
   const paperlamp = toy('paperlamp', { color: '#b3120d', transparent: true, roughness: 0.6, clearcoat: 0.15 }, 'float h9 = (vP.y - 0.57) / 0.16, f = saturate(dot(normalize(vNormal), normalize(vViewPosition))), hot = exp(-h9 * h9 * 1.5) * (0.45 + 0.55 * f); diffuseColor.rgb *= 0.9 + 0.2 * skin1.b; glow1 = mix(vec3(0.5, 0.008, 0.006), vec3(1.0, 0.2, 0.05), hot * hot) * mix(0.42, 1.5, dusk1) * (0.94 + 0.06 * sin(tick * 2.3 + sin(tick * 5.1)));')
-  const twig = toy('twig', { color: '#6d4239', roughness: 0.5, clearcoat: 0.35, transparent: true }, 'float f9 = n1(vP.y * 46.0 + 3.0 * n1(vU.y * 9.0)); diffuseColor.rgb *= 0.75 + 0.5 * f9; high = f9 * 0.003; diffuseColor.a *= smoothstep(-0.3, 0.34, vP.y);') // no ground under a tree: the trunk fades and you imagine it
+  const twig = toy('twig', { color: '#ffffff', roughness: 0.78, clearcoat: 0.08, transparent: true }, `float a9 = vU.y * 6.283, l9 = vU.x, r9 = 0.5 + 0.5 * sin(a9 * 5.0 + l9 * 5.0 + 0.8 * sin(l9 * 13.0)), f9 = n1(20.0 + 5.0 * sin(a9 + 1.0) + 4.0 * cos(a9 * 2.0) + 1.6 * n1(l9 * 24.0)), row9 = floor(l9 * 46.0), m9 = h1(row9 * 1.7), at9 = fract(vU.y + m9), mark9 = step(0.45, h1(row9 + 9.0)) * smoothstep(0.1 + 0.08 * m9, 0.05, abs(at9 - 0.5)) * smoothstep(0.32, 0.12, abs(fract(l9 * 46.0) - 0.5)); vec3 g9 = rub(3.0); diffuseColor.rgb = mix(${lin('#35241f')}, ${lin('#7c5f52')}, 0.55 * r9 + 0.45 * f9) * (0.82 + 0.36 * g9.b); diffuseColor.rgb = mix(diffuseColor.rgb, ${lin('#b39685')}, 0.55 * mark9); high = 0.009 * f9 + 0.006 * r9 + 0.003 * mark9 + 0.003 * g9.b; diffuseColor.a *= smoothstep(-0.66, -0.36, vP.y);`) // no ground under a tree: the trunk fades and you imagine it
   const FLUTTER = 'float ph = dot((modelMatrix * instanceMatrix[3]).xz, vec2(1.1, 1.7)) + instanceMatrix[3].y * 3.0; transformed.y += uv.y * uv.y * (0.03 * sin(tick * 2.1 + ph) + 0.014 * sin(tick * 4.7 + ph * 2.3)); transformed.x += uv.y * 0.014 * sin(tick * 1.4 + ph);'
   const bloom1 = toy('petal', { roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.35, side: T.DoubleSide }, `float a = vU.y, s = vU.x * 2.0 - 1.0; vec3 c = mix(${lin('#e4508e')}, ${lin('#ff9cc3')}, smoothstep(0.05, 0.62, a)); c = mix(c, ${lin('#ffc9de')}, smoothstep(0.62, 1.0, a)); c *= 1.0 - 0.12 * smoothstep(0.16, 0.0, abs(s)) * smoothstep(0.95, 0.5, a);
     #ifdef USE_INSTANCING_COLOR
@@ -584,31 +620,54 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
     #endif
     diffuseColor.rgb = c; glow1 = c * mix(0.1, 0.05, dusk1);`, FLUTTER), puff = toy('puff', { color: '#d9528a', roughness: 0.8, clearcoat: 0 }, '')
   let sakuras = [false, false], tree = null, wall = null
-  function buildWall() { // for the near half; the far one is the same, turned round. Measured from the middle of the board
-    const M = 4.36, A = 0.52, body = [], roof = [], wood = [], gold = [], black = [], lamp1 = []; let id = 10
+  function* buildWall() { // for the near half; the far one is the same, turned round. Measured from the middle of the board
+    const M = 4.24, A = 0.52, body = [], roof = [], wood = [], gold = [], black = [], lamp1 = [], rail = []; let id = 10, seed = 91; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
+    // a dry stone wall like the foot of an old castle: every boulder has its own outline, cut by its neighbours, and bulges out of the wall; only dark gaps between them
+    const boulders = (w, h, set) => { const rows = [0.3, 0.26, 0.24, 0.2], seeds = []; let y = 0; for (const [k, part] of rows.entries()) { const tall = part * h, n = Math.max(1, Math.round(w / (tall * (1.3 + 0.12 * k)))); for (let i = 0; i < n; i++) seeds.push([-w / 2 + (i + 0.5 + (k % 2 ? 0.22 : -0.22) + 0.5 * (rnd() - 0.5)) * w / n, y + tall * (0.5 + 0.42 * (rnd() - 0.5))]); y += tall }
+      for (const [k, a] of seeds.entries()) { let poly = [[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]]
+        for (const [j, b] of seeds.entries()) { if (j === k || Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.7) continue; const nx = b[0] - a[0], ny = b[1] - a[1], d = (nx * (a[0] + b[0]) + ny * (a[1] + b[1])) / 2, side = p => nx * p[0] + ny * p[1] - d, next = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], u = side(p), v = side(q); if (u <= 0) next.push(p); if (u * v < 0) next.push([p[0] + (q[0] - p[0]) * u / (u - v), p[1] + (q[1] - p[1]) * u / (u - v)]) }); poly = next; if (poly.length < 3) break }
+        if (poly.length < 3) continue; for (let c = 0; c < 2; c++) poly = poly.flatMap((p, i) => { const q = poly[(i + 1) % poly.length], t = c ? 0.25 : 0.17; return [[p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], [q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t]] })
+        const cx = poly.reduce((t, p) => t + p[0], 0) / poly.length, cy = poly.reduce((t, p) => t + p[1], 0) / poly.length, size = Math.min(...poly.map(p => Math.hypot(p[0] - cx, p[1] - cy))), high = 0.032 + 0.026 * rnd(), tx = (rnd() - 0.5) * 0.16, ty = (rnd() - 0.5) * 0.16, f = rnd() * 6, keep = 1 - 0.004 / Math.max(size, 0.02), m = poly.length, n = id++
+        set(weave(m, 7, (u, v) => { const p = poly[Math.round((1 - u) * m) % m], t = [1, 1, 0.965, 0.88, 0.7, 0.45, 0.2, 0][Math.round(v * 7)] * keep, x = cx + (p[0] - cx) * t, z = cy + (p[1] - cy) * t; return [x, z, v < 0.1 ? -0.09 : high * (1 - t ** 5) + (1 - t) * (tx * (p[0] - cx) + ty * (p[1] - cy)) + 0.006 * (1 - t ** 4) * Math.sin(x * 31 + f) * Math.cos(z * 27 + f * 2)] }, () => [n + 0.5, 0.5])) } }
     const barrel = [[0, -0.09], [0.042, -0.09], [0.047, -0.08], [0.05, 0.06], [0.054, 0.072], [0.055, 0.086], [0.05, 0.095], [0, 0.095]].map(p => new T.Vector2(...p)), run = (len, place) => { const put = (list, g) => list.push(place(g)), down = (g, e, t, x) => g.rotateX(e * (Math.PI / 2 + A)).translate(x, 0.44 - t * Math.sin(A), e * t * Math.cos(A))
-      put(body, plump(len, 0.3, 0.5, 0.045, 0, -0.2, 0)); put(body, plump(len, 0.4, 0.29, 0.03, 0, 0.1, 0)); put(wood, plump(len, 0.06, 0.35, 0.022, 0, 0.285, 0)) // a broad foot, the wall on it, a beam, and the roof well above
+      for (const [y, d] of [[-0.29, 0.46], [-0.15, 0.4], [0, 0.35], [0.15, 0.3]]) put(body, plump(len, 0.17, d, 0.01, 0, y, 0.045 + (d - 0.3) * 0.32, 1)) // the dark inside
+      const lay = e => boulders(len, 0.62, g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) - 0.37, z = 0.155 + p.getZ(i) + (e > 0 ? 0.24 * (0.25 - y) ** 1.25 : 0); p.setXYZ(i, e * x, y, 0.045 + e * z) } g.computeVertexNormals(); put(body, g) }); lay(1); lay(-1) // it leans inwards as it rises
+      put(wood, plump(len, 0.06, 0.33, 0.022, 0, 0.285, 0.02))
       for (const e of [-1, 1]) for (let c = 0; c < 2; c++) put(roof, plump(len, 0.03, 0.125, 0.012, 0, 0, 0, 1).rotateX(e * (A - 0.08)).translate(0, 0.418 - (0.055 + c * 0.1) * Math.sin(A), e * (0.055 + c * 0.1) * Math.cos(A)))
-      const n = Math.round(len / 0.17); for (let i = 0; i < n; i++) for (const e of [-1, 1]) { const x = (i + 0.5) / n * len - len / 2; put(roof, tag(down(new T.LatheGeometry(barrel, 14).scale(1, 0.7, 1), e, 0.165, x), id++)); put(roof, tag(down(new T.LatheGeometry(barrel, 14).scale(1.05, 0.7, 1.05), e, 0.065, x), id++)); put(roof, tag(down(new T.SphereGeometry(0.057, 16, 10).scale(1, 0.4, 1), e, 0.232, x), id++)) }
+      const n = Math.round(len / 0.17); for (let i = 0; i < n; i++) for (const e of [-1, 1]) { const x = (i + 0.5) / n * len - len / 2; put(roof, tag(down(new T.LatheGeometry(barrel, 14).scale(1, 0.7, 1), e, 0.165, x), id++)); put(roof, tag(down(new T.LatheGeometry(barrel, 14).scale(1.05, 0.7, 1.05), e, 0.065, x), id++)); put(roof, tag(down(new T.SphereGeometry(0.057, 16, 10).scale(1, 0.4, 1), e, 0.232, x), id++)); put(wood, down(new T.CylinderGeometry(0.043, 0.043, 0.02, 20), e, 0.25, x)) }
       put(roof, plump(len, 0.07, 0.13, 0.025, 0, 0.462, 0, 6)); put(roof, tag(new T.CapsuleGeometry(0.05, len - 0.1, 8, 18).rotateZ(Math.PI / 2).translate(0, 0.51, 0), 7)); for (const [k, y] of [[7, 0]]) { const m = Math.round(len / 0.68); for (let i = 0; i < m; i++) put(roof, tag(new T.TorusGeometry(0.05, 0.013, 10, 24).rotateY(Math.PI / 2).translate((i + 0.5) / m * len - len / 2, 0.51, y), k + 1)) } }
-    const L = 4.08; for (const e of [-1, 1]) run(L, g => g.rotateY(Math.PI / 2).translate(e * M, 0, L / 2)); run(2 * L, g => g.translate(0, 0, M))
-    const dome = t => [0.05 + 0.25 * t ** 0.86, 1.05 - 0.29 * Math.sin(t * 1.5) ** 0.8 + 0.05 * t ** 4], round = (a, r) => { const c = Math.cos(a), q = Math.sin(a), k = (Math.abs(c) ** 7 + Math.abs(q) ** 7) ** (-1 / 7); return [c * k * r, q * k * r] }
-    for (const e of [-1, 1]) { const at = (list, g) => list.push(g.translate(e * M, 0, M)); at(body, plump(0.6, 0.72, 0.6, 0.06, 0, -0.02, 0)); at(body, plump(0.68, 0.075, 0.68, 0.034, 0, 0.365, 0)) // a brick pillar with a stone on top, and the lantern standing on that
-      at(black, plump(0.44, 0.05, 0.44, 0.024, 0, 0.425, 0)); at(lamp1, plump(0.35, 0.34, 0.35, 0.045, 0, 0.6, 0)); for (const x of [-1, 1]) for (const z of [-1, 1]) at(black, plump(0.06, 0.34, 0.06, 0.024, x * 0.168, 0.6, z * 0.168)); for (const [w, d] of [[0.33, 0.364], [0.364, 0.33]]) at(black, plump(w, 0.02, d, 0.009, 0, 0.61, 0)); at(black, plump(0.42, 0.045, 0.42, 0.02, 0, 0.765, 0))
-      const curve = (x, q, r0) => { const list = []; for (let i = 0; i <= 8; i++) { const t = r0 + (1 - r0) * i / 8, [r, y] = dome(t); list.push(x === null ? (() => { const [a, b] = round(Math.PI / 4, r); return [a, y + 0.045 * t ** 3 + 0.01, b] })() : [x, y + 0.045 * t ** 3 * (Math.abs(x) / r) ** 3 + 0.004, r]) } return list }
-      at(roof, tag(weave(64, 22, (u, v) => { const t = Math.min(1, v / 0.9), [r, y] = dome(t), k = Math.max(0, v - 0.9) / 0.1, [x, z] = round(-u * 6.2832, r - 0.05 * k * k), c = Math.min(Math.abs(x), Math.abs(z)) / r; return [x, y + 0.045 * t ** 3 * c ** 3 - 0.06 * k, z] }, (u, v) => [0, 0.3 + 0.45 * v]), 3))
-      for (let q = 0; q < 4; q++) { const turn = g => g.rotateY(q * Math.PI / 2); at(roof, tag(turn(tube(curve(null, q, 0.08), 0.032, 12, 18)), 4)); const [cx, cy, cz] = curve(null, q, 0.08).at(-1); at(roof, tag(turn(new T.SphereGeometry(0.043, 18, 12).translate(cx, cy, cz)), 5)); for (const x of [-0.125, 0, 0.125]) { const p = curve(x, q, x ? 0.5 : 0.12); at(roof, tag(turn(tube(p, 0.024, 10, 14)), 4)); at(roof, tag(turn(new T.SphereGeometry(0.033, 14, 10).translate(...p.at(-1))), 5)) } }
-      at(gold, new T.TorusGeometry(0.052, 0.021, 12, 32).rotateX(Math.PI / 2).translate(0, 1.055, 0)); at(gold, new T.SphereGeometry(0.072, 28, 20).translate(0, 1.12, 0)) }
-    wall = [[fuse(body), brick], [fuse(roof), glazed], [fuse(wood), timber], [fuse(gold), gilt], [fuse(black), lacquer], [fuse(lamp1), paperlamp]] }
-  function buildTree() { // a few round clouds of large simple petals
-    const blobs = [[0, 0.98, 0, 0.31], [0.29, 0.86, 0.06, 0.23], [-0.27, 0.88, 0.1, 0.24], [0.05, 0.84, 0.3, 0.22], [-0.04, 0.86, -0.3, 0.23], [0.17, 1.16, -0.09, 0.2], [-0.13, 1.17, 0.07, 0.2]], seats = [], hues = [], n = new T.Vector3(), tip = new T.Vector3(), side = new T.Vector3(), c = new T.Vector3(), mid = new T.Vector3(0, 0.95, 0); let seed = 5; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
-    blobs.forEach((b, k) => { const N = Math.round(b[3] ** 2 * 760); for (let i = 0; i < N; i++) { const y = 1 - 2 * (i + 0.5) / N, a = i * 2.39996 + k, r = Math.sqrt(1 - y * y); n.set(Math.cos(a) * r, y, Math.sin(a) * r); c.set(b[0], b[1], b[2]).addScaledVector(n, b[3]); if (blobs.some((o, j) => j !== k && Math.hypot(c.x - o[0], c.y - o[1], c.z - o[2]) < o[3] * 0.9)) continue
-      tip.copy(c).sub(mid).setY(0).normalize().multiplyScalar(0.6).add(new T.Vector3((rnd() - 0.5) * 0.7, -1, (rnd() - 0.5) * 0.7)); tip.addScaledVector(n, -tip.dot(n)).normalize(); n.addScaledVector(tip, -0.2).normalize(); tip.addScaledVector(n, -tip.dot(n)).normalize(); side.crossVectors(n, tip); const s = 1.38 + 0.3 * rnd(); seats.push(new T.Matrix4().makeBasis(side, n, tip).scale(new T.Vector3(s, s, s)).setPosition(c)); hues.push(new T.Color(1, 1, 1).lerp(new T.Color('#ffc2dc'), rnd() * 0.8)) } })
-    const flower = weave(4, 5, (u, a) => { const s = u * 2 - 1, w = 0.076 * Math.sin(Math.PI * (0.13 + 0.77 * a)) ** 0.7; return [s * w, 0.02 * (1 - s * s) + 0.014 * a, 0.158 * a * (1 - 0.09 * (1 - Math.abs(s)) * a ** 4) - 0.05] }, (u, a) => [u, a])
-    tree = { limbs: fuse([tube([[0.03, -0.36, 0], [0.0, 0.0, 0.01], [-0.03, 0.4, 0.02], [0.01, 0.8, 0]], 0.074, 16, 26), tube([[-0.02, 0.42, 0.01], [0.13, 0.62, 0.03], [0.27, 0.82, 0.05]], 0.042, 10), tube([[-0.02, 0.48, 0.01], [-0.14, 0.66, 0.05], [-0.26, 0.84, 0.1]], 0.04, 10)]), puffs: fuse(blobs.map(([x, y, z, r]) => new T.SphereGeometry(r * 0.97, 20, 14).translate(x, y, z))), flower, seats, hues } }
-  function temple(half) { if (!wall) buildWall(); if (!tree) buildTree(); const all = new T.Group(), w = new T.Group(); for (const [g, m] of wall) { const o = new T.Mesh(g, m); o.castShadow = true; o.receiveShadow = m !== paperlamp; if (m.transparent) o.renderOrder = 4; w.add(o) } if (!half) w.rotation.y = Math.PI; all.add(w)
-    for (const side of [-1, 1]) [0.95, 2.75].forEach((z, i) => { const g = new T.Group(), crown = new T.Group(), many = new T.InstancedMesh(tree.flower, bloom1, tree.seats.length); tree.seats.forEach((m, j) => { many.setMatrixAt(j, m); many.setColorAt(j, tree.hues[j]) }); const mesh = (x, m) => { const o = new T.Mesh(x, m); o.receiveShadow = true; return o }; many.receiveShadow = true; // no shadow of a tree on the empty background: there is no ground there
-      many.frustumCulled = false; crown.add(mesh(tree.puffs, puff), many); g.add(crown, mesh(tree.limbs, twig)); g.scale.setScalar(i ? 0.86 : 0.84); g.position.set(side * 4.97, -0.02, half ? z : -z); g.rotation.y = side * 1.3 + z + half; palms.push([crown, side * 1.7 + z]); all.add(g) })
+    const L = 4.02, U = 0.255, P = 4.29; for (const e of [-1, 1]) { run(L, g => g.rotateY(e * Math.PI / 2).translate(e * M, 0, L / 2)); yield } run(2 * L, g => g.translate(0, 0, M))
+    yield; for (const e of [-1, 1]) rail.push(plump(0.1, 0.13, 4.0, 0.024, e * 4.04, -0.008, 2.0)); rail.push(plump(8.16, 0.13, 0.1, 0.024, 0, -0.008, 4.04)) // a dark beam lies where the floor meets the wall
+    const dome = t => [0.05 + 0.29 * t ** 0.9, 1.06 - 0.285 * Math.sin(t * 1.5) ** 0.8 + 0.05 * t ** 4], round = (a, r) => { const c = Math.cos(a), q = Math.sin(a), k = (Math.abs(c) ** 9 + Math.abs(q) ** 9) ** (-1 / 9); return [c * k * r, q * k * r] }
+    for (const e of [-1, 1]) { yield; const at = (list, g) => list.push(g.translate(e * P, list === body ? 0 : U, P)); const S = 0.262, R = 0.1, F = 2 * (S - R), Q = R * Math.PI / 2, around = u => { let q = Math.round(u / (F + Q)), t = u - q * (F + Q), x, z, n; if (Math.abs(t) <= F / 2) { x = t; z = S; n = 0 } else { const g = Math.sign(t), a = (Math.abs(t) - F / 2) / R; x = g * (F / 2 + R * Math.sin(a)); z = F / 2 + R * Math.cos(a); n = g * a } const c = Math.cos(q * Math.PI / 2), k = Math.sin(q * Math.PI / 2), nx = Math.sin(n), nz = Math.cos(n); return [x * c + z * k, z * c - x * k, nx * c + nz * k, nz * c - nx * k] } // once around a square pillar with round corners
+      boulders(4 * (F + Q), 0.89, g => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) - 0.37, [x, z, nx, nz] = around(p.getX(i)), k = 1 + 0.3 * Math.max(0, 0.52 - y) ** 1.25, d = p.getZ(i); p.setXYZ(i, x * k + nx * d, y, z * k + nz * d) } g.computeVertexNormals(); at(body, g) }) // the same boulders as in the wall, only bigger; they bend around the corners
+      for (let c = 0; c < 4; c++) { const w = 2 * S * (1 + 0.3 * (0.65 - c * 0.2) ** 1.25) - 0.05; at(body, plump(w, 0.23, w, 0.07, 0, -0.262 + c * 0.21, 0, 1)) }
+      at(body, plump(0.64, 0.13, 0.64, 0.04, 0, 0.585, 0, 3))
+      at(black, plump(0.46, 0.055, 0.46, 0.024, 0, 0.425, 0)); at(lamp1, plump(0.35, 0.34, 0.35, 0.045, 0, 0.6, 0)); for (const x of [-1, 1]) for (const z of [-1, 1]) at(black, plump(0.062, 0.34, 0.062, 0.02, x * 0.17, 0.6, z * 0.17)); for (const [w, d] of [[0.33, 0.364], [0.364, 0.33]]) { at(black, plump(w, 0.02, d, 0.009, 0, 0.61, 0)) } for (const [w, d] of [[0.02, 0.364], [0.364, 0.02]]) at(black, plump(w, 0.3, d, 0.009, 0, 0.6, 0))
+      at(black, plump(0.46, 0.05, 0.46, 0.02, 0, 0.768, 0)); at(wood, plump(0.6, 0.036, 0.6, 0.012, 0, 0.779, 0)) // a solid wooden eave: the roof lies on it all the way round
+      const LIFT = 0.024, curve = (x, r0, over = 0) => { const list = [], R = 0.34 + over; for (let i = 0; i <= 10; i++) { const r = r0 + (R - r0) * i / 10, t = Math.max(0, (Math.min(r, 0.34) - 0.05) / 0.29) ** 1.111, [, y] = dome(t), c = Math.min(1, Math.abs(x) / Math.max(r, 0.05)); list.push([x, y + LIFT * t ** 3 * c ** 3, r]) } return list }
+      at(roof, tag(weave(64, 26, (u, v) => { const t = Math.min(1, v / 0.86), [r, y] = dome(t), k = Math.max(0, v - 0.86) / 0.14, [x, z] = round(-u * 6.2832, r - 0.05 * k * k), c = Math.min(Math.abs(x), Math.abs(z)) / r; return [x, y + LIFT * t ** 3 * c ** 3 - 0.034 * Math.min(1, k * 1.8), z] }, (u, v) => [0, 0.3 + 0.45 * v]), 3))
+      for (let q = 0; q < 4; q++) { const turn = g => g.rotateY(q * Math.PI / 2)
+        for (let j = -3; j <= 3; j++) { const x = j * 0.0925, p = curve(x, Math.max(0.055, Math.abs(x) - 0.01), 0.012), [ex, ey, ez] = p.at(-1); at(roof, tag(turn(tube(p, 0.0315, 14, 20)), id++)); at(roof, tag(turn(new T.CylinderGeometry(0.036, 0.036, 0.03, 24).rotateX(Math.PI / 2).translate(ex, ey, ez)), 5)); at(gold, turn(new T.SphereGeometry(0.029, 20, 12).scale(1, 1, 0.34).translate(ex, ey, ez + 0.014))) } // round tiles begin under the ridges and end in a gold cap
+        const hip = []; for (let i = 0; i <= 12; i++) { const t = i / 12, [r, y] = dome(t), [a, b] = round(Math.PI / 4, r); hip.push([a, y + LIFT * t ** 3 + 0.016, b]) } const [hx, hy, hz] = hip.at(-1), put = g => turn(g.rotateY(Math.PI / 4).translate(hx, hy, hz)); hip.push([hx + 0.012, hy + 0.003, hz + 0.012])
+        at(roof, tag(turn(tube(hip, 0.045, 16, 26)), 4)); at(roof, tag(turn(tube(hip.map(([a, y, b]) => [a, y + 0.036, b]).slice(0, -1), 0.024, 12, 26)), 6)); at(roof, tag(put(new T.CylinderGeometry(0.056, 0.056, 0.04, 28).rotateX(Math.PI / 2).translate(0, 0.004, 0.014)), 5)); at(gold, put(new T.SphereGeometry(0.044, 24, 14).scale(1, 1, 0.32).translate(0, 0.004, 0.032))) } // a heavy ridge on each corner, with its own cap
+      at(roof, plump(0.2, 0.07, 0.2, 0.02, 0, 1.066, 0, 6)); at(roof, plump(0.145, 0.05, 0.145, 0.018, 0, 1.115, 0, 7)); at(gold, new T.TorusGeometry(0.046, 0.019, 14, 36).rotateX(Math.PI / 2).translate(0, 1.146, 0)); at(gold, new T.SphereGeometry(0.08, 40, 28).translate(0, 1.218, 0)) }
+    const done1 = []; for (const [list, m] of [[body, brick], [roof, glazed], [wood, timber], [gold, gilt], [black, lacquer], [lamp1, paperlamp], [rail, plank]]) { yield; done1.push([fuse(list), m]) } wall = done1 }
+  function* buildTree() { // four trees that grew differently: round clouds of large simple petals on crooked, tapering limbs
+    const old1 = [0, 1].map(v => { const M = 54; return Array.from({ length: M }, (_, i) => { const up = 1 - 1.32 * (i + 0.4) / M, wide = Math.sqrt(1 - up * up), a = i * 2.39996 + v * 1.3, lump = 1 + 0.1 * Math.sin(a * 3 + v * 2 + up * 2) + 0.07 * Math.sin(a * 5 + 1.7 + v); return [Math.cos(a) * wide * 0.84 * lump, 0.66 + up * (up > 0 ? 0.56 : 0.5) * lump, Math.sin(a) * wide * 0.78 * lump, 0.2 + 0.03 * Math.sin(i * 3.7 + v * 2)] }) }) // one broad soft dome, about twice as wide as it is tall, coming down low around the trunk
+    const grown = [0, 1, 2, 3].map(i => ({ blobs: old1[i % 2].map(([x, y, z, r], j) => i < 2 ? [x, y, z, r] : [-x, y + 0.05 * Math.sin(j * 2.3 + i), -z * (0.94 + 0.05 * Math.sin(j * 1.7)), r * (1 + 0.08 * Math.sin(j * 3.1 + i))]), bend: [0.07, -0.08, -0.06, 0.08][i], foot: [0.02, -0.02, 0.03, -0.02][i] }))
+    const limb = (pts, r0, r1, m = 22) => { const line = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), g = new T.TubeGeometry(line, m, r0, 12), at = g.attributes.position, c = new T.Vector3(); for (let i = 0; i <= m; i++) { line.getPointAt(i / m, c); const t = i / m, k = (1 + (r1 / r0 - 1) * t ** 0.8) * (1 + 0.09 * Math.sin(t * 17 + r0 * 90)); for (let j = 0; j <= 12; j++) { const n = i * 13 + j; at.setXYZ(n, c.x + (at.getX(n) - c.x) * k, c.y + (at.getY(n) - c.y) * k, c.z + (at.getZ(n) - c.z) * k) } } g.computeVertexNormals(); return g }
+    const grow1 = ({ blobs, bend, foot }, v) => { const seats = [], hues = [], n = new T.Vector3(), tip = new T.Vector3(), side = new T.Vector3(), c = new T.Vector3(), mid = new T.Vector3(0, 0.55, 0); let seed = 5 + v * 31; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
+    blobs.forEach((b, k) => { const N = Math.round(b[3] ** 2 * 1250); for (let i = 0; i < N; i++) { const y = 1 - 2 * (i + 0.5) / N, a = i * 2.39996 + k, r = Math.sqrt(1 - y * y); n.set(Math.cos(a) * r, y, Math.sin(a) * r); c.set(b[0], b[1], b[2]).addScaledVector(n, b[3]); if (blobs.some((o, j) => j !== k && Math.hypot(c.x - o[0], c.y - o[1], c.z - o[2]) < o[3] * 0.9)) continue
+      tip.copy(c).sub(mid).setY(0).normalize().multiplyScalar(0.6).add(new T.Vector3((rnd() - 0.5) * 0.7, -1, (rnd() - 0.5) * 0.7)); tip.addScaledVector(n, -tip.dot(n)).normalize(); n.addScaledVector(tip, -0.2).normalize(); tip.addScaledVector(n, -tip.dot(n)).normalize(); side.crossVectors(n, tip); const s = 0.86 + 0.26 * rnd(); seats.push(new T.Matrix4().makeBasis(side, n, tip).scale(new T.Vector3(s, s, s)).setPosition(c)); hues.push(new T.Color(1, 1, 1).lerp(new T.Color('#f7a3c6'), rnd() * 0.85)) } })
+      const top = blobs[0], stem = [[foot, -0.75, 0], [foot + bend * 0.5, -0.3, 0.02], [-bend * 0.35, 0.08, -0.02], [bend * 0.3, 0.42, 0.01], [-bend * 0.2, 0.85, 0], [top[0], top[1] - 0.05, top[2]]], line = new T.CatmullRomCurve3(stem.map(p => new T.Vector3(...p)))
+      const bole = weave(56, 60, (u, v) => { const c = line.getPointAt(v), a = u * 6.283, y = v * 2.2 - 0.75, r = (0.16 * (1 - v) ** 0.75 + 0.02) * (1 + 0.1 * Math.sin(a * 5 + v * 5 + 0.8 * Math.sin(v * 13)) + 0.045 * Math.sin(a * 3 - v * 11) + 0.03 * Math.sin(a * 9 + v * 17)) + 0.13 * Math.exp(-(y + 0.72) * 5.5) * (0.55 + 0.45 * Math.sin(a * 5 + 0.7)); return [c.x + Math.cos(a) * r, c.y, c.z + Math.sin(a) * r] }, (u, v) => [v, u]), limbs = [bole, ...[[34, 0.36, 0.085], [37, 0.42, 0.08], [40, 0.38, 0.08], [43, 0.44, 0.07], [46, 0.4, 0.075], [49, 0.46, 0.06], [51, 0.41, 0.065], [53, 0.45, 0.06]].map(([i, t, r]) => { const a = line.getPointAt(t), b = blobs[i], lift = (rnd() - 0.3) * 0.12; return limb([[a.x, a.y, a.z], [a.x + (b[0] - a.x) * 0.38, a.y + (b[1] - a.y) * 0.24 - lift * 0.5, a.z + (b[2] - a.z) * 0.38], [a.x + (b[0] - a.x) * 0.72, a.y + (b[1] - a.y) * 0.66 + lift, a.z + (b[2] - a.z) * 0.7], b.slice(0, 3)], r, r * 0.45, 14) })]
+      return { limbs: fuse(limbs), puffs: fuse(blobs.map(([x, y, z, r]) => new T.SphereGeometry(r * 0.97, 20, 14).translate(x, y, z))), seats, hues } }, four = []; for (const [v, o] of grown.entries()) { yield; four.push(grow1(o, v)) }
+    const flower = weave(2, 4, (u, a) => { const s = u * 2 - 1, w = 0.076 * Math.sin(Math.PI * (0.13 + 0.77 * a)) ** 0.7; return [s * w, 0.02 * (1 - s * s) + 0.014 * a, 0.158 * a * (1 - 0.09 * (1 - Math.abs(s)) * a ** 4) - 0.05] }, (u, a) => [u, a])
+    four.flower = flower; tree = four }
+  function temple(half) { while (!wall && !shape('wall')); while (!tree && !shape('tree')); const all = new T.Group(), w = new T.Group(); for (const [g, m] of wall) { const o = new T.Mesh(g, m); o.castShadow = true; o.receiveShadow = m !== paperlamp; if (m.transparent) o.renderOrder = 4; w.add(o) } if (!half) w.rotation.y = Math.PI; all.add(w)
+    for (const side of [-1, 1]) [1.75].forEach(z => { const v = (side > 0 ? 1 : 0) + (half ? 2 : 0), own1 = tree[v], g = new T.Group(), crown = new T.Group(), many = new T.InstancedMesh(tree.flower, bloom1, own1.seats.length); own1.seats.forEach((m, j) => { many.setMatrixAt(j, m); many.setColorAt(j, own1.hues[j]) }); const mesh = (x, m) => { const o = new T.Mesh(x, m); o.receiveShadow = true; return o }; many.receiveShadow = true; // no shadow of a tree on the empty background: there is no ground there
+      many.frustumCulled = false; crown.add(mesh(own1.puffs, puff), many); g.add(crown, mesh(own1.limbs, twig)); g.scale.setScalar([0.94, 0.88, 0.92, 0.96][v]); g.position.set(side * 5.4, 0.1, (z + [0.08, -0.16, 0.05, -0.1][v]) * (half ? 1 : -1)); g.rotation.set(-0.34, [0.12, -0.16, 3.0, 0.1][v], 0); palms.push([crown, side * 1.7 + z]); all.add(g) })
     all.traverse(o => { o.raycast = () => {} }); all.userData = { extra: 'temple', half }; all.visible = false; return all }
   const drifting = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { tick: clockwork, dusk1: flame.uniforms.dusk1 }, vertexShader: 'attribute vec4 plot; uniform float tick; varying vec2 vAt; varying float vLit; void main() { float t = tick * (0.085 + 0.05 * plot.w) + plot.z, fall = fract(t), a = tick * (1.1 + plot.w) + plot.z * 40.0, b = tick * (0.7 + plot.z) + plot.w * 30.0; vec3 p = vec3(position.x * 0.62, 0.22 * position.y * position.y, position.y) * 0.088 * smoothstep(0.0, 0.05, fall) * smoothstep(1.0, 0.985, fall); float ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b); p = vec3(p.x, ca * p.y - sa * p.z, sa * p.y + ca * p.z); p = vec3(cb * p.x - sb * p.z, p.y, sb * p.x + cb * p.z); vLit = 0.93 + 0.07 * ca * cb; vAt = position.xy; vec3 at = vec3(plot.x + 0.35 * sin(t * 9.0 + plot.w * 20.0) + 0.9 * (fall - 0.5), 1.75 * (1.0 - fall) + 0.01, plot.y + 0.3 * cos(t * 7.0 + plot.z * 20.0)); gl_Position = projectionMatrix * viewMatrix * vec4(at + p, 1.0); }', fragmentShader: 'uniform float dusk1; varying vec2 vAt; varying float vLit; void main() { vec3 c = mix(vec3(0.94, 0.45, 0.63), vec3(1.0, 0.82, 0.89), 0.5 + 0.5 * vAt.y) * vLit; gl_FragColor = vec4(c * mix(vec3(1.0), vec3(0.72, 0.6, 0.78), dusk1), 1.0); }' })
   function petalfall(half) { const N = 46, g = new T.InstancedBufferGeometry(), plot = new Float32Array(N * 4); for (let i = 0; i < N; i++) plot.set([(Math.random() * 2 - 1) * 4.7, Math.random() * 4.4 * (half ? 1 : -1), Math.random(), Math.random()], i * 4)
@@ -618,7 +677,7 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
   const pouring = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { tick: clockwork }, vertexShader: `attribute vec4 plot; uniform float tick; varying float vUp, vWarm; void main() { float fall = fract(tick * (1.5 + 0.5 * plot.w) + plot.z); vec3 at = vec3(plot.x + position.x * 0.0075 + 0.12 * (1.0 - fall), 3.4 * (1.0 - fall) + position.y * 0.34, plot.y); vUp = position.y * smoothstep(0.0, 0.08, 1.0 - fall) * smoothstep(0.0, 0.25, fall); vec3 lamp = vec3(sign(at.x) * 4.12, 1.0, sign(at.z) * (abs(at.z) < 2.76 ? 1.55 : 3.98)); vWarm = exp(-distance(lamp, at) * 0.9); gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0); }`, fragmentShader: 'varying float vUp, vWarm; void main() { gl_FragColor = vec4(mix(vec3(0.62, 0.72, 0.86), vec3(1.0, 0.72, 0.4), min(vWarm * 2.0, 1.0)), vUp * (0.2 + 0.7 * vWarm)); }' })
   function rainfall(half) { const N = 210, g = new T.InstancedBufferGeometry(), plot = new Float32Array(N * 4); for (let i = 0; i < N; i++) plot.set([Math.random() * 8.6 - 4.3, (Math.random() * 4.3) * (half ? 1 : -1), Math.random(), Math.random()], i * 4)
     g.setIndex([0, 1, 2, 1, 3, 2]); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0]), 3)); g.setAttribute('plot', new T.InstancedBufferAttribute(plot, 4)); g.instanceCount = N; const o = new T.Mesh(g, pouring); o.frustumCulled = false; o.renderOrder = 5; o.raycast = () => {}; o.userData = { extra: 'rain', half }; o.visible = false; return o }
-  const overLawn = i => lawns[board.cells[i].mid[1] > 0 ? 1 : 0] ? 0.075 : 0 // marks lie on the tips of the grass, not under it
+  const overLawn = i => lawns[board.cells[i].mid[1] > 0 ? 1 : 0] ? 0.12 : 0 // marks lie on the tips of the grass, not under it
   function brush(list) { painted.fill(0); const c = new T.Color(); for (const [i, color, k] of list) { const [x, z] = board.cells[i].mid, n = ((Math.floor(z) + 4) * 8 + Math.floor(x) + 4) * 4; if (n < 0 || n > 252) continue; c.set(color); painted.set([c.r * 255, c.g * 255, c.b * 255, Math.max(painted[n + 3], k * 255)], n) } paintMap.needsUpdate = true } // the blades of a marked square take its colour
   let sheer = 0, pools3 = [false, false] // which half, far and near, is a pool
   const sunk = (x, z) => (pools3[0] || pools3[1]) && Math.max(Math.abs(x), Math.abs(z)) < 4 ? 0.034 * (() => { const k = Math.min(1, Math.max(0, (z + 0.3) / 0.6)); return pools3[0] * (1 - k) + pools3[1] * k })() : 0
@@ -653,25 +712,35 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
     const o = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, uniforms: { beats: { value: beats }, soaked: { value: soaked }, page }, vertexShader: `attribute vec4 plot; uniform vec3 beats[3]; uniform float soaked[3]; varying float vLight, vAlpha; void main() { int i = int(plot.x + 0.5); vec3 b = beats[i]; float t = b.z, up = 1.15 + 1.25 * plot.z, out1 = 0.35 + 0.5 * plot.w, high = up * t - 4.6 * t * t, on = step(0.0, t) * step(0.0, high + 0.02) * soaked[i]; vec2 dir = vec2(cos(plot.y), sin(plot.y));
       vec3 at = vec3(b.x, 0.0, b.y) + vec3(dir.x, 0.0, dir.y) * (0.3 + out1 * t) + vec3(0.0, high, 0.0), p = position * (0.011 + 0.017 * plot.w * plot.w) * on; p.y *= 1.0 + 0.5 * abs(up - 9.2 * t); vLight = 0.5 + 0.5 * position.y; vAlpha = 0.9 * on; gl_Position = projectionMatrix * viewMatrix * vec4(at + p, 1.0); }`,
       fragmentShader: 'uniform vec3 page; varying float vLight, vAlpha; void main() { gl_FragColor = vec4(mix(vec3(0.42, 0.74, 0.95), vec3(0.96, 1.0, 1.0), vLight) * mix(0.8, 1.0, smoothstep(0.02, 0.7, page.r)), vAlpha); }' })); o.frustumCulled = false; o.visible = false; o.raycast = () => {}; scene.add(o); return o })()
-  function smoulder(now) { // every few seconds one small flare, never under a piece
-    if (!burning.some(Boolean) || ended) { return }
-    if (!nextFlare) nextFlare = now + 1200
-    if (now > nextFlare) { nextFlare = now + (FLARE.wait + FLARE.life) * 1000 + 1500 + Math.random() * 3000; const free = cracked().open.filter(p => burning[p[2] > 0 ? 1 : 0] && ![...pieces.values()].some(q => Math.hypot(q.x - p[0], q.z - p[1]) < 0.5)), p = free[Math.floor(Math.random() * free.length)]; if (p) { const s = flare(p[0], p[1], 0.9 + Math.random() * 0.25); s.at = now; s.warm = true; strikes.add(s.group); struck.push(s) } }
-    const s = struck.find(s => s.warm), end = FLARE.wait + FLARE.life; if (s && (now - s.at) / 1000 < end - FLARE.out && [...pieces.values()].some(q => Math.hypot(q.x - s.x, q.z - s.z) < 0.5)) s.at = now - (end - FLARE.out) * 1000 // a piece steps on it: out
-    const t = s ? (now - s.at) / 1000 : 0; heat.value.set(s?.x || 0, s?.z || 0, s ? Math.min(1, t / FLARE.wait) ** 2 * Math.min(1, Math.max(0, end - t) / FLARE.out) : 0)
-  }
   function dressed(m, deep) {
     mirrored(m); const base = m.onBeforeCompile, skin = { value: 0 }, own = { scan: { value: null }, cutAt: { value: 0 }, web: { value: null }, waves: { value: null }, real: { value: new T.Vector4() }, inlay: { value: new T.Color(0) }, vary: { value: 1 }, pal: { value: [new T.Color(), new T.Color()] }, room: { value: new T.Vector4(4, BEND, 0, 0) } }; m.userData.own = own; m.customProgramCacheKey = () => 'dressed' + skin.value // every surface is its own small program: one big one took seconds to compile
     m.onBeforeCompile = p => {
-      base(p); Object.assign(p.uniforms, own, { fine, grain, deep: { value: deep }, tick: clockwork, teams, page, sky, heat, party, tape1, tape2, beats: { value: beats }, feet: { value: feetMap }, lava: { value: skin.value === 7 ? cracked().map : null } })
+      base(p); Object.assign(p.uniforms, own, { fine, grain, deep: { value: deep }, tick: clockwork, teams, page, sky, heat, party, tape1, tape2, beats: { value: beats }, feet: { value: feetMap }, prints: { value: printMap }, lava: { value: null } })
       p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWhere; varying float vTall;').replace('#include <project_vertex>', '#include <project_vertex>\n  vWhere = transformed.xz; vTall = transformed.y;')
       // how a surface mirrors the pieces follows from how rough it is: polished = clear and strong, rough = blurred and faint. Metal mirrors most, in its own colour
       p.fragmentShader = p.fragmentShader.replace('* 0.0008;', '* (skin > 0 ? 0.0006 + 0.013 * roughnessFactor : 0.0008);')
         .replace('  outgoingLight = outgoingLight * (1.0 - seen.a * strength)', '  if (skin > 0) { float polish = 1.0 - min(roughnessFactor, 1.0), rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0); strength = mix(polish * polish * (0.46 + 0.5 * rim), polish * (0.8 + 0.2 * rim), shiny); if (skin == 6) strength = min(strength * 1.5, 0.8); if (skin == 19) strength = min(strength * 2.1, 0.85); seen.rgb *= mix(vec3(1.0), min(diffuseColor.rgb * 1.15, vec3(1.0)), shiny); if (skin == 10 || skin > 15) outgoingLight = max(outgoingLight - haze1 * seen.a, vec3(0.0)); }\n  outgoingLight = outgoingLight * (1.0 - seen.a * strength)')
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vWhere.y * cutAt < 0.0) discard;') // each half of the frame belongs to one player
         .replace('#include <common>', `#include <common>
-varying vec2 vWhere; varying float vTall; uniform float fine; uniform sampler2D grain, party; uniform vec3 tape1, tape2; uniform sampler2D scan; uniform vec4 real; uniform vec3 inlay; uniform float vary, cutAt; const int skin = ${skin.value}; uniform float deep, tick; uniform vec3 pal[2], heat, teams[2], page, beats[3]; uniform vec4 room, sky; uniform sampler2D feet, lava, waves; uniform mediump sampler2DArray web; // room: half the width, corner, which side of the middle is a wall, 1 = a small sample
+varying vec2 vWhere; varying float vTall; uniform float fine; uniform sampler2D grain, party; uniform vec3 tape1, tape2; uniform sampler2D scan; uniform vec4 real; uniform vec3 inlay; uniform float vary, cutAt; const int skin = ${skin.value}; uniform float deep, tick; uniform vec3 pal[2], heat, teams[2], page, beats[3]; uniform vec4 room, sky; uniform sampler2D feet, lava, waves, prints; uniform mediump sampler2DArray web; // room: half the width, corner, which side of the middle is a wall, 1 = a small sample
 ${NOISE}vec4 cells(vec2 c) { vec2 cell = floor(c), who = vec2(0.0); float a = 9.0, b = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = cell + vec2(x, y), at = o + vec2(h3(vec3(o, 1.0)), h3(vec3(o, 2.0))); float d = distance(c, at); if (d < a) { b = a; a = d; who = o; } else b = min(b, d); } return vec4(b - a, h3(vec3(who, 7.0)), h3(vec3(who, 4.0)) - 0.5, h3(vec3(who, 6.0)) - 0.5); } // distance to the crack, tone, lean
+float promenade(vec2 q, float b0) { // how far along the border a point lies, once around the board. At a corner the wave swings inwards and hugs it in one curve, so no small shape has to bend around the tight point. The pattern is centred on the diagonal and flows into both straight sides without a kink
+  vec2 box = abs(q) - b0; const float A = 0.236382, L = 8.000628; float t; if (box.y <= 0.0) t = abs(q.y); else if (box.x <= 0.0) t = L - abs(q.x); else { float x = atan(box.y, box.x) / 0.785398, a = min(length(box) * 0.785398 / A, 2.9), e = max(0.0, 1.6 - 0.6 * a), y = x > 1.0 ? 2.0 - x : x, g = A * (a * y * (1.0 - y) * (1.0 - y) + y * y * (3.0 - 2.0 * y) - e * y * y * (1.0 - y)); t = x > 1.0 ? L - b0 - g : b0 + g; }
+  { const float D1 = 0.5; bool flip = box.y > box.x; vec2 c = flip ? box.yx : box; float r = c.y > 0.0 ? length(c) : c.x, far = r * (0.785398 - (c.y > 0.0 ? atan(c.y, c.x) : 0.0)) + max(-c.y, 0.0), S = r * 0.785398 + D1, T = A + D1, k = far / S, e = c.y <= -D1 ? A - c.y : T * (k + (S / T - 1.0) * (k * k * k - k * k)); t = mix(t, 0.5 * L + (flip ? e : -e), 0.4); } // only the last half square gives a little of its length to the corner, so the waves beside it stay upright
+  return q.y >= 0.0 ? (q.x >= 0.0 ? t : 2.0 * L - t) : (q.x < 0.0 ? 2.0 * L + t : 4.0 * L - t); }
+${SPECTRUM[skin.value === 22 ? GLOOM : RIFT]}
+vec3 lamp1(vec3 c) { float hi = max(c.r, max(c.g, c.b)); return c * mix(1.0, 0.85 / max(hi, 0.05), 0.7 * smoothstep(0.02, 0.2, hi)); } // the colour of the pieces as a light: the same hue, dark ones only a little brighter
+float lattice1(vec2 m) { vec2 p = m * 3.4641, sk = vec2(p.x - p.y * 0.57735, p.y * 1.1547), f = fract(sk); vec3 ba = f.x + f.y < 1.0 ? vec3(1.0 - f.x - f.y, f) : vec3(f.x + f.y - 1.0, 1.0 - f); float lo = min(ba.x, min(ba.y, ba.z)), hi = max(ba.x, max(ba.y, ba.z)); return min(lo * 0.866, (1.0 - lo * 2.0 - hi) * 0.5) / 3.4641; } // how far to the nearest bar of a hemp-leaf lattice
+vec3 plank1(vec2 p, float s1) { vec2 u = p * vec2(0.36, 0.5) + vec2(h3(vec3(s1, 2.0, 3.0)), h3(vec3(s1, 5.0, 7.0))); vec3 m = max(textureLod(waves, vec2(0.5), 10.0).rgb, vec3(0.004)); return textureGrad(waves, u, dFdx(p) * vec2(0.36, 0.5), dFdy(p) * vec2(0.36, 0.5)).rgb / m; } // real walnut
+float sheen(vec3 V, vec2 tilt) { vec3 R = reflect(-V, normalize(vec3(tilt.x, 1.0, tilt.y))); float a = dot(R.xz / max(R.y, 0.2), vec2(0.8, 0.6)); return smoothstep(-0.75, 0.05, a) * smoothstep(0.75, 0.05, a) * (0.35 + 0.65 * pow(1.0 - saturate(V.y), 1.5)); } // a big soft window mirrored in polished stone
+float high1(vec2 uv, vec2 gx, vec2 gy) { vec4 t = textureGrad(scan, uv, gx, gy); return skin == 7 ? t.g : t.a; }
+vec3 dig(vec2 uv, vec2 go, vec2 gx, vec2 gy) { // walk down the line of sight until it meets the stone: near things cover what lies behind them
+  float level = 1.0, was = 1.0, h = high1(uv, gx, gy), before = h; vec2 d = go / 14.0;
+  for (int i = 0; i < 14; i++) { if (h >= level) break; was = level; before = h; level -= 1.0 / 14.0; uv += d; h = high1(uv, gx, gy); }
+  float t = clamp((h - level) / (h - level + was - before + 0.00001), 0.0, 1.0); return vec3(uv - d * t, h); }
+float shaded1(vec2 uv, float h, vec2 to, vec2 gx, vec2 gy) { float s1 = 1.0; for (int i = 1; i < 6; i++) { float up = h + (1.0 - h) * float(i) / 6.0; s1 = min(s1, 1.0 - 3.0 * (high1(uv + to * (up - h), gx, gy) - up)); } return clamp(s1, 0.0, 1.0); } // does something higher stand in the light
+vec2 leanof(vec2 uv, vec2 gx, vec2 gy, float e) { float h = high1(uv, gx, gy); return vec2(high1(uv + vec2(e, 0.0), gx, gy), high1(uv + vec2(0.0, e), gx, gy)) - h; }
+float mask1(int i, vec2 uv, float soft1) { float w = max(max(length(dFdx(uv)), length(dFdy(uv))), soft1); vec4 t = textureGrad(scan, uv, vec2(w, 0.0), vec2(0.0, w)); return i == 3 ? t.a : pow(i == 0 ? t.r : i == 1 ? t.g : t.b, 0.4545); }
 float ridge(vec3 p, float sharp) { return pow(1.0 - abs(2.0 * n3(p) - 1.0), sharp); }
 float cut(float at, float v) { float w = max(fwidth(v), 0.001); return smoothstep(at - w, at + w, v); } // a hard edge, as soft as one pixel
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
@@ -699,14 +768,21 @@ float h1(float x) { return fract(sin(x * 12.71 + 3.117) * 43758.5453); }
 vec3 leaning(float s) { return normalize(vec3(h1(s), h1(s + 17.3), h1(s + 41.9)) - 0.4999); }
 vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bits = 0.0; for (int i = 0; i < 3; i++) { float s = float(i) + id * 3.0 + float(r) * 50.0; bits += exp2(float(i)) * step(0.0, dot(q, leaning(s)) + (h1(s + 7.7) - 0.5) * 1.5); } id = floor(h1(id * 8.0 + bits + float(r) * 31.0) * 400.0); }
   float turn = 6.283 * h1(id + 0.3) + 2.5 * dot(d, leaning(id + 0.5)); vec3 t = 0.5 + 0.5 * sin(turn + vec3(-0.14, 0.0, 0.14) * 1.4); return max(t * t * t - 0.1, 0.0) * 1.11; }`)
+        .replace('#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>
+#ifdef USE_ENVMAP
+vec3 roomlight(vec3 d, float rough) { vec3 v = normalize((viewMatrix * vec4(d, 0.0)).xyz); return getIBLRadiance(v, v, rough); }
+#else
+vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
+#endif
+`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
   vec2 q = vWhere; vec3 lit = vec3(0.0), haze1 = vec3(0.0); vec2 bump = vec2(0.0); float shiny = 0.0; if (fine > 0.0 && (skin == 0 || (skin == 11 && real.w < 0.5))) { vec3 g3 = texture2D(grain, q * 0.7).rgb - 0.5; bump += g3.xy * 0.05 * fine; roughnessFactor = max(roughnessFactor + g3.z * 0.34 * fine, 0.04); }
   if (skin > 0) {
     vec2 square = floor(q); float one = h3(vec3(square, 3.0)), n = n3(vec3(q * 1.3, 1.0)) * 0.6 + n3(vec3(q * 3.1, 5.0)) * 0.4; vec3 V = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
-    if (skin == 11 || skin == 7) { // a photographed surface, cut and laid like the real thing: every square is its own piece, the frame has mitred corners
+    if (skin == 11) { // a photographed surface, cut and laid like the real thing: every square is its own piece, the frame has mitred corners
       bool edge = deep > 1.5, poured = real.w < -2.5, slabs = real.w < -0.5 && !poured, tall = edge && abs(q.x) > abs(q.y); vec2 p = edge ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, away = edge && slabs ? vec2(h3(vec3(floor(tall ? q.y : q.x), tall ? 1.0 : 2.0, sign(tall ? q.x : q.y))), 0.3) * 5.0 : edge ? vec2(tall ? 0.37 : 0.0, sign(tall ? q.x : q.y) * 0.21) : vec2(one, h3(vec3(square, 8.0))) * 7.0;
       vec2 spot = p * real.y + (poured ? vec2(0.0) : away); // poured concrete is one piece, not cut
-      vec3 look = textureGrad(scan, spot, dFdx(p * real.y), dFdy(p * real.y)).rgb / max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); if (real.w > 0.5) look = vec3(look.g); if (skin == 7) look = vec3(look.r); float cloud = 1.0; if (poured && real.w > -3.5) { cloud = clamp(textureLod(scan, p * 0.13 + 0.3, 5.0).g / max(textureLod(scan, vec2(0.5), 12.0).g, 0.01), 0.7, 1.3); cloud = pow(cloud, 4.5); look *= cloud; } // big soft clouds, as a trowel leaves them
+      vec3 look = textureGrad(scan, spot, dFdx(p * real.y), dFdy(p * real.y)).rgb / max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); if (real.w > 0.5) look = vec3(look.g); float cloud = 1.0; if (poured && real.w > -3.5) { cloud = clamp(textureLod(scan, p * 0.13 + 0.3, 5.0).g / max(textureLod(scan, vec2(0.5), 12.0).g, 0.01), 0.7, 1.3); cloud = pow(cloud, 4.5); look *= cloud; } // big soft clouds, as a trowel leaves them
       diffuseColor.rgb *= max(mix(vec3(1.0), look, real.x), vec3(0.03)); roughnessFactor = clamp(real.z + (1.0 - look.g) * 0.12 + (real.w > 0.5 ? 0.0 : (texture2D(grain, q * 0.7).b - 0.5) * 0.16 * fine), 0.05, 1.0); shiny = max(real.w, 0.0);
       if (edge && real.w < -0.03 && real.w > -0.09) { // fine varnished wood. Its fibres rise and dip in waves, so bands of it light up and go dark as you look around (after Marschner and others, 2005)
         vec3 N1 = inverseTransformDirection(normalize(vNormal), viewMatrix); float run = p.x + (tall ? 40.0 : 0.0), wander = n3(vec3(run * 0.8, p.y * 2.0, 7.0)), wave1 = n3(vec3(run * 3.1 + wander * 3.0, p.y * 1.3 + wander * 1.5, 2.0)) * 0.7 + n3(vec3(run * 11.0 + wander * 7.0, p.y * 2.6, 5.0)) * 0.3 - 0.5;
@@ -729,17 +805,17 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
         if (real.w < -1.2) { // splashed by the pool, from a photograph of real splashes: soaked right at the water, then patches, then single drops further out. Around them the stone has drunk some of it: darker, but no longer shiny
           vec2 u2 = q * 0.31 + 0.13; vec4 thrown = texture2D(waves, u2); float off2 = max(out1, 0.0), heavy = smoothstep(0.3, 0.7, n3(vec3(q * 0.7, 3.0))), far2 = 0.16 + 0.36 * heavy;
           float level = thrown.r * 0.9 + 0.75 * smoothstep(far2, 0.0, off2) + 0.3 * (thrown.g - 0.4) * smoothstep(0.55, 0.0, off2) - 0.46 - 0.5 * smoothstep(far2 * 0.8, far2 * 1.9, off2) - 1.2 * (1.0 - smoothstep(0.55, 0.92, inverseTransformDirection(normalize(vNormal), viewMatrix).y)), w2 = max(fwidth(level), 0.02); // one height for drops and soaked edge together, so near drops melt into the edge like water does
-          wet = smoothstep(-w2, w2, level); float damp1 = smoothstep(-0.34, 0.0, level) * 0.5;
-          diffuseColor.rgb = mix(diffuseColor.rgb, pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.35)) * vec3(0.72, 0.72, 0.72), max(wet, damp1)); roughnessFactor = mix(mix(roughnessFactor, 0.4, damp1), 0.04, wet);
-          vec2 slope2 = (vec2(texture2D(waves, u2 + vec2(0.008, 0.0)).r, texture2D(waves, u2 + vec2(0.0, 0.008)).r) - thrown.r) * vec2(-1.0, 1.0); float brim = wet * smoothstep(0.3, 0.0, level); bump += slope2 * brim * 0.9; // the water has a round edge that catches the light
-          lit += wet * vec3(0.75, 0.9, 1.0) * (0.05 + 0.2 * brim * smoothstep(0.05, 0.3, dot(slope2, vec2(-0.7, 0.7)))) * mix(1.0, 0.55, smoothstep(0.02, 0.7, page.r));
+          float sunny = smoothstep(0.02, 0.7, page.r); wet = smoothstep(-w2, w2, level) * sunny; float damp1 = smoothstep(-0.34, 0.0, level) * 0.22 * sunny; // splashes show by day. After dark the edge is clean, only the glow of the water lies on it
+          diffuseColor.rgb = mix(diffuseColor.rgb, pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.2)) * vec3(0.8, 0.84, 0.86), max(wet, damp1) * mix(0.35, 1.0, smoothstep(0.02, 0.7, page.r))); roughnessFactor = mix(mix(roughnessFactor, 0.4, damp1), mix(0.16, 0.04, smoothstep(0.02, 0.7, page.r)), wet);
+          vec2 slope2 = (vec2(texture2D(waves, u2 + vec2(0.008, 0.0)).r, texture2D(waves, u2 + vec2(0.0, 0.008)).r) - thrown.r) * vec2(-1.0, 1.0); float brim = wet * smoothstep(0.3, 0.0, level); bump += slope2 * brim * mix(0.12, 0.9, smoothstep(0.02, 0.7, page.r)); // the water has a round edge that catches the light
+          lit += wet * vec3(0.75, 0.9, 1.0) * (0.05 + 0.2 * brim * smoothstep(0.05, 0.3, dot(slope2, vec2(-0.7, 0.7)))) * 0.55 * smoothstep(0.02, 0.7, page.r);
           #ifdef USE_ENVMAP
-            vec3 N2 = normalize(normalize(vNormal) + vec3(bump, 0.0)); lit += getIBLRadiance(normalize(vViewPosition), N2, 0.08) * wet * (0.05 + 0.6 * pow(1.0 - saturate(dot(N2, normalize(vViewPosition))), 4.0));
+            vec3 N2 = normalize(normalize(vNormal) + vec3(bump, 0.0)); lit += getIBLRadiance(normalize(vViewPosition), N2, 0.08) * wet * mix(0.25, 1.0, smoothstep(0.02, 0.7, page.r)) * (0.05 + 0.6 * pow(1.0 - saturate(dot(N2, normalize(vViewPosition))), 4.0));
           #endif
         }
         if (real.w < -1.2) { // round a pool: light from the water plays over the stone, and after dark the lamps in it shine on the edge
           float day = smoothstep(0.02, 0.7, page.r), off1 = max(out1, 0.0), r1 = 1.0 - abs(2.0 * n3(vec3(q * 2.3, tick * 0.35)) - 1.0), r2 = 1.0 - abs(2.0 * n3(vec3(q * 3.7 + 9.0, tick * 0.5)) - 1.0), play1 = pow(r1 * r2, 4.0) * exp(-off1 * 3.0), grey1 = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-          lit += diffuseColor.rgb * play1 * vec3(0.7, 0.8, 0.75) * day + (1.0 - day) * grey1 * vec3(0.05, 0.42, 1.0) * (0.95 * exp(-off1 * 3.8) + 1.4 * play1); diffuseColor.rgb = mix(mix(vec3(grey1), diffuseColor.rgb, 0.4) * vec3(0.5, 0.52, 0.6), diffuseColor.rgb, day); } }
+          lit += diffuseColor.rgb * play1 * vec3(0.7, 0.8, 0.75) * day + (1.0 - day) * grey1 * vec3(0.05, 0.42, 1.0) * 1.05 * exp(-off1 * 3.8); diffuseColor.rgb = mix(mix(vec3(grey1), diffuseColor.rgb, 0.4) * vec3(0.5, 0.52, 0.6), diffuseColor.rgb, day); } }
       else if (edge) { float mitre = abs(q.x) - abs(q.y); diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.014, 0.004, abs(mitre));
         if (real.w < -0.1 && !poured) { // construction plywood: a plain face, its thin layers show on the side, screwed down
           float side = 1.0 - smoothstep(0.3, 0.65, abs(inverseTransformDirection(normalize(vNormal), viewMatrix).y)), ply = (vTall + 0.4) / 0.052, odd = mod(floor(ply), 2.0), glue = min(fract(ply), 1.0 - fract(ply));
@@ -752,18 +828,48 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
           bump = (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.014 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.004, far) * 0.21 - clamp(rise * 0.022, -0.1, 0.1); }
         if (inlay.r > 0.0) { float w = fwidth(gap), strip = 1.0 - smoothstep(0.018 - w * 0.5, 0.018 + w, gap); diffuseColor.rgb = mix(diffuseColor.rgb, inlay, strip); shiny = mix(shiny, 1.0, strip); roughnessFactor = mix(roughnessFactor, 0.3, strip); } }
       if (shiny > 0.0) { float sheen = q.x * 0.16 - q.y * 0.1; lit += diffuseColor.rgb * shiny * (0.3 + 0.3 * exp(-sheen * sheen * 5.0)); } // metal has nothing bright to mirror from above, so it gets a soft broad light across it
-      if (skin == 7) { // dark rock, a scan with its own height, and real lava that lies deep in the cracks
-        vec2 gx = dFdx(p * real.y), gy = dFdy(p * real.y); const float E = 0.004; float h0 = sqrt(textureGrad(scan, spot, gx, gy).g); vec2 rise = (vec2(sqrt(textureGrad(scan, spot + vec2(E, 0.0), gx, gy).g), sqrt(textureGrad(scan, spot + vec2(0.0, E), gx, gy).g)) - h0) / E * real.y * 0.11; if (tall) rise = rise.yx; bump -= clamp(rise, -0.5, 0.5);
-        diffuseColor.rgb *= 0.72 + 0.5 * h0;
-        float near = texture2D(lava, (q + vec2(-2.1, 1.5) * room.w) / 8.0 + 0.5).r, hot = heat.z * smoothstep(0.8, 0.0, distance(q, heat.xy)), slow = n3(vec3(q * 1.1, tick * 0.22)), v = near + (h0 - 0.6) * 0.2 + (slow - 0.5) * 0.03;
-        vec2 dive = -V.xz / max(V.y, 0.35), at = q + dive * 0.08; float crack = cut(0.5, v), wall = smoothstep(0.66, 0.5, v), mid = smoothstep(0.55, 0.95, v); // wide rivers; the rock's own shape breaks their banks
-        at += (vec2(n3(vec3(at * 1.6, tick * 0.09)), n3(vec3(at * 1.6 + 9.0, tick * 0.09))) - 0.5) * 0.5; // it is thick and folds as it creeps
-        float a1 = sqrt(texture2D(scan, at * 0.34 + vec2(tick * 0.012, tick * 0.004)).b), a2 = sqrt(texture2D(scan, at * 0.8 + 0.4 - vec2(tick * 0.007, tick * 0.010)).b), T = clamp(0.2 + (a1 * 0.6 + a2 * 0.4 - 0.5) * 1.5 + 0.55 * mid + 0.25 * hot - 0.35 * wall, 0.0, 1.0);
-        if (crack > 0.0) { vec4 plate = cells(at * 4.2 + vec2(tick * 0.05, tick * 0.02)); float skinned = smoothstep(0.1, 0.17, plate.x) * step(0.5, plate.y); T = mix(T, 0.1 + 0.14 * a2, skinned * (0.92 - 0.25 * hot)); } // plates of cooled crust drift on it
-        vec3 magma = mix(mix(vec3(0.05, 0.006, 0.002), vec3(0.85, 0.07, 0.004), smoothstep(0.08, 0.38, T)), mix(vec3(1.0, 0.33, 0.02), vec3(1.0, 0.82, 0.34), smoothstep(0.62, 0.95, T)), smoothstep(0.36, 0.66, T));
-        diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.6 * smoothstep(0.34, 0.49, v)), vec3(0.01), crack); roughnessFactor = mix(roughnessFactor, 0.7, crack); bump *= 1.0 - crack;
-        lit += magma * crack * (1.15 + 0.3 * hot) + vec3(1.0, 0.22, 0.03) * near * near * (1.0 - crack) * (0.34 + 0.14 * slow) * (0.4 + h0) + diffuseColor.rgb * mix(vec3(1.0, 0.42, 0.12), vec3(0.2, 0.5, 1.0), smoothstep(0.35, 0.05, distance(q, heat.xy)) * 0.7) * hot * hot * 2.2; }
     }
+    else if (skin == 7) { // cut slabs of honed basalt lying on a lava field that is just going cold. The crust is a scan with its own height: you look down into its folds, and there it still glows
+      bool rim = deep > 1.5, crust = deep > 0.5 && !rim, tall = rim && abs(q.x) > abs(q.y); float day = smoothstep(0.02, 0.7, page.r), k = mix(0.62, 1.0, day); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0; float gap = min(far.x, far.y), field = n3(vec3(q * 0.42 + 2.0, tick * 0.05)), breath = 0.8 + 0.4 * n3(vec3(q * 1.3, tick * 0.3)), hot1 = smoothstep(0.28, 0.68, field) * breath;
+      if (crust) { const float S = 0.36, DEPTH = 0.16; vec2 uv = q * S + 0.13, gx = dFdx(uv), gy = dFdy(uv), go = -V.xz / max(V.y, 0.35) * DEPTH * S; vec3 hit = dig(uv, go, gx, gy); vec3 t = textureGrad(scan, hit.xy, gx, gy).rgb; float shade1 = shaded1(hit.xy, hit.z, vec2(-0.55, -0.5) * DEPTH * S * 1.6, gx, gy); vec2 lean1 = leanof(hit.xy, gx, gy, 0.004);
+        float heat1 = clamp(t.b * (0.35 + 1.15 * hot1), 0.0, 1.0), fold = 1.0 - hit.z; vec3 magma = mix(vec3(0.32, 0.012, 0.001), vec3(1.0, 0.16, 0.008), smoothstep(0.04, 0.3, heat1)); magma = mix(magma, vec3(1.0, 0.56, 0.1), smoothstep(0.3, 0.75, heat1)); magma = mix(magma, vec3(1.0, 0.86, 0.5), smoothstep(0.75, 1.0, heat1));
+        diffuseColor.rgb = vec3(0.032, 0.03, 0.031) * (0.5 + 2.2 * t.r) * mix(0.4, 1.0, shade1) * (0.45 + 0.75 * hit.z) * k; bump = -clamp(lean1 / 0.004 * S * 0.13, -0.75, 0.75); roughnessFactor = 0.42 + 0.2 * fold; float shut = smoothstep(0.0, 0.2, gap); diffuseColor.rgb *= 0.35 + 0.65 * shut; // the slabs stand higher and shade it
+        lit = magma * smoothstep(0.02, 0.2, heat1) * (0.3 + 1.2 * heat1) + vec3(1.0, 0.16, 0.015) * 0.05 * hot1 * fold; }
+      else { const float S = 0.36; vec2 uv = p * S + (rim ? vec2(0.0) : vec2(h3(vec3(square, 3.0)), h3(vec3(square, 4.0)))), gx = dFdx(p) * S, gy = dFdy(p) * S; vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.01)); float t = textureGrad(scan, uv, gx, gy).g / mean1.g, tx = textureGrad(scan, uv + vec2(0.0016, 0.0), gx, gy).g / mean1.g, ty = textureGrad(scan, uv + vec2(0.0, 0.0016), gx, gy).g / mean1.g, pit = smoothstep(0.75, 0.3, t);
+        diffuseColor.rgb = (rim ? vec3(0.05, 0.048, 0.049) : vec3(0.27, 0.258, 0.25)) * (rim ? 1.0 : 0.94 + 0.12 * h3(vec3(square, 5.0))) * mix(1.0, t, 0.55) * k; vec2 dent = vec2(tx - t, ty - t); if (tall) dent = dent.yx; bump = -clamp(dent * 0.22, -0.35, 0.35); roughnessFactor = 0.24 + 0.4 * pit;
+        if (!rim) { bump += side1 * (1.0 - smoothstep(0.0, 0.06, far)) * 0.55; lit = vec3(1.0, 0.2, 0.02) * hot1 * (0.3 * exp(-gap * 34.0) + 0.05 * exp(-gap * 9.0)) * mix(1.6, 1.0, day); } else { float in2 = room.x - max(abs(q.x), abs(q.y)); lit = vec3(1.0, 0.2, 0.02) * hot1 * 0.16 * exp(in2 * 16.0) * mix(1.6, 1.0, day); } } }
+    else if (skin == 21) { // a temple the jungle took back. Calm worn slabs, deep soft moss between them, stacked old stones only in the border. All scans with their own height; you look down into them and they shade themselves
+      bool rim = deep > 1.5, moss = deep > 0.5 && !rim, tall = rim && abs(q.x) > abs(q.y); float day = smoothstep(0.02, 0.7, page.r); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0, uv, S; float gap = rim ? 1.0 : min(far.x, far.y), DEPTH = rim ? 0.1 : moss ? 0.12 : 0.02;
+      if (rim) { S = vec2(0.5); uv = p * S + 0.1; } else if (moss) { S = vec2(0.42); uv = q * S; }
+      else { float n = floor(h3(vec3(square, 9.0)) * 6.0); vec2 mid1 = n < 1.0 ? vec2(0.25, 0.17) : n < 2.0 ? vec2(0.86, 0.17) : n < 3.0 ? vec2(0.24, 0.51) : n < 4.0 ? vec2(0.86, 0.51) : n < 5.0 ? vec2(0.48, 0.84) : vec2(0.82, 0.84); S = vec2(0.2) * (h3(vec3(square, 10.0)) > 0.5 ? vec2(1.0, 1.0) : vec2(-1.0, 1.0)); uv = mid1 + (in1 - 0.5) * S; } // each slab is cut out of one real paving stone
+      vec2 gx = dFdx(p) * S, gy = dFdy(p) * S, dive = -V.xz / max(V.y, 0.35), toL = vec2(-0.55, -0.5); if (tall) { dive = dive.yx; toL = toL.yx; } vec3 hit = dig(uv, dive * DEPTH * S, gx, gy); vec3 c = textureGrad(scan, hit.xy, gx, gy).rgb; float shade1 = shaded1(hit.xy, hit.z, toL * DEPTH * S * 1.5, gx, gy); vec2 lean1 = leanof(hit.xy, gx, gy, 0.004) / 0.004 * S; if (tall) lean1 = lean1.yx; float g0 = dot(c, vec3(0.3, 0.55, 0.15));
+      float creep = n3(vec3(q * 2.3, 3.0)) * 0.65 + n3(vec3(q * 8.0, 6.0)) * 0.35, grown = moss || rim ? 0.0 : smoothstep(0.1, 0.0, min(length(far) * 0.7, gap + 0.05) + (creep - 0.42) * 0.3) * 0.85;
+      if (moss) { c = mix(vec3(0.018, 0.042, 0.01), vec3(0.085, 0.15, 0.022), smoothstep(0.35, 0.95, hit.z)) * (0.65 + 0.7 * smoothstep(0.03, 0.16, g0)); c *= mix(0.45, 1.0, shade1); c += vec3(0.05, 0.06, 0.005) * smoothstep(0.86, 1.0, hit.z); bump = -clamp(lean1 * 0.075, -0.6, 0.6); roughnessFactor = 0.86; c *= 0.55 + 0.45 * smoothstep(0.0, 0.14, gap); }
+      else if (rim) { float green = smoothstep(0.0, 0.07, c.g - max(c.r * 0.92, c.b * 1.5)); c = mix(mix(vec3(g0), c, 0.55) * 1.1, vec3(0.06, 0.105, 0.018) * (0.5 + 4.0 * g0), green * 0.85) * mix(0.4, 1.0, shade1) * (0.45 + 0.8 * hit.z); bump = -clamp(lean1 * 0.11, -0.75, 0.75); roughnessFactor = mix(0.5, 0.88, green); }
+      else { c = mix(vec3(g0), c, 0.45) / 0.2 * vec3(0.43, 0.415, 0.335) * (0.94 + 0.12 * h3(vec3(square, 5.0))); c = mix(c, vec3(0.045, 0.085, 0.015) * (0.6 + 0.8 * creep), grown); bump = -clamp(lean1 * 0.03, -0.3, 0.3) + side1 * (1.0 - smoothstep(0.0, 0.055, far)) * 0.5; roughnessFactor = mix(0.42, 0.85, grown); }
+      vec2 sway = vec2(sin(tick * 0.5), cos(tick * 0.37)) * 0.09; float leaf1 = n3(vec3((q + sway) * vec2(0.55, 0.42) + 4.0, 1.0)) * 0.7 + n3(vec3((q + sway * 1.8) * 1.3, 5.0)) * 0.3, sun1 = smoothstep(0.36, 0.66, leaf1); c *= mix(vec3(0.46, 0.52, 0.56), mix(vec3(0.74, 0.82, 0.78), vec3(1.14, 1.09, 0.95), sun1), day); diffuseColor.rgb = c;
+      if (!rim) { vec2 cell = floor(q * 0.5), k = vec2(h3(vec3(cell, 31.0)), h3(vec3(cell, 32.0))), fly = (cell + 0.5 + 0.34 * vec2(sin(tick * (0.3 + 0.3 * k.x) + k.y * 40.0), cos(tick * (0.25 + 0.3 * k.y) + k.x * 40.0))) * 2.0; float d2 = distance(q, fly), blink = smoothstep(0.1, 0.7, sin(tick * (0.9 + k.x) + k.y * 30.0)); lit += (1.0 - day) * blink * vec3(0.75, 1.0, 0.2) * (exp(-d2 * d2 * 900.0) * 1.6 + 0.35 * exp(-d2 * 5.0) * c * 5.0); } }
+    else if (skin == 4) { // quartz: gem() from our crystal lab (v0.3), the owner's crack and flow pictures read at three depths, each slid along the bent line of sight and dimmer. Clean and polished on top
+      bool rim = deep > 1.5; float day = smoothstep(0.02, 0.7, page.r), up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0; bool tall = rim && abs(q.x) > abs(q.y); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q;
+      vec2 in1 = fract(q), far = min(in1, 1.0 - in1), home1 = rim ? vec2(0.0) : vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))) * 3.0; float turn1 = rim ? 0.0 : 6.283 * h3(vec3(square, 13.0)); mat2 r1 = mat2(cos(turn1), -sin(turn1), sin(turn1), cos(turn1));
+      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.645), S1 = normalize(vec3(-0.5, 0.8, -0.45)), H1 = normalize(S1 + V), L = vec3(0.0); vec2 at = r1 * p * 0.21 + home1, slide = r1 * ray.xz / max(-ray.y, 0.25) * 0.21; float left1 = 1.0, zone = mask1(1, at * 0.5 + slide * 0.35 + 0.31, 0.05);
+      vec3 pale0, mid0, dark0; if (deep < 0.5) { pale0 = vec3(0.8, 0.81, 0.85); mid0 = vec3(0.47, 0.485, 0.54); dark0 = vec3(0.2, 0.215, 0.265); } else { pale0 = vec3(0.3, 0.15, 0.56); mid0 = vec3(0.085, 0.02, 0.23); dark0 = vec3(0.018, 0.003, 0.065); }
+      vec3 c = mix(dark0, mid0, smoothstep(0.2, 0.5, zone)); c = mix(c, pale0, smoothstep(0.5, 0.88, zone)); if (rim) c *= 0.6;
+      L = c * 0.6; // clear stone. In it, deeper and deeper: big flat growth faces, a healed crack here and there, and a veil that only lights up when it faces the lamp
+      for (int i = 0; i < 3; i++) { float fi = float(i); vec2 w = (at + slide * (0.12 + fi * 0.3)) * (1.0 + 0.3 * fi) + fi * 0.37; float plane1 = mask1(2, w * 0.8 + 0.6, 0.012) - 0.5, patchy = mask1(1, w * 0.6 + 0.2, 0.03), crack1 = smoothstep(0.42, 0.85, mask1(3, w * 0.8 + 0.15, 0.0015)) * smoothstep(0.45, 0.7, patchy);
+        vec3 n = normalize(vec3(plane1 * 1.5, 1.0, (patchy - 0.5) * 1.1)); n.xz = n.xz * r1; float flash = pow(max(dot(n, H1), 0.0), 40.0) * smoothstep(0.4, 0.7, patchy); L += left1 * (c * plane1 * 1.7 + mix(c, pale0, 0.55) * (flash * 0.3 + crack1 * (0.4 + 0.6 * flash))); left1 *= 0.7; }
+      L = max(L, dark0 * 0.35); float k = mix(0.6, 1.0, day); vec2 tip = rim ? vec2(0.0) : vec2(h3(vec3(square, 21.0)), h3(vec3(square, 22.0))) - 0.5; diffuseColor.rgb = L * 0.3; lit = L * 0.52 * k * (0.55 + 0.45 * up1) + vec3(0.9, 0.93, 1.0) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day); roughnessFactor = 0.035; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.0, far) * 0.24; }
+    else if (skin > 21) { // the boards of Nondescript and of the Advanced AI: polished glass over the same drifting light as in their pieces. Light squares are full of it, dark ones are nearly empty
+      bool rim = deep > 1.5; float up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0, t1 = tick * 0.24; vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = rim ? 1.0 : min(far.x, far.y);
+      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66), home1 = rim ? vec3(2.0) : vec3(one, h3(vec3(square, 8.0)), h3(vec3(square, 9.0))) * 5.0, at = vec3(q.x, rim ? vTall : 0.0, q.y), deep1 = vec3(0.0), soft1 = vec3(0.0);
+      for (int i = 0; i < 5; i++) { vec3 s = (at + ray * (0.04 + 0.13 * float(i))) * (rim ? 0.7 : 1.05) + home1; s += 0.42 * sin(s.yzx * 2.1 + t1 * vec3(1.0, 1.3, 0.8)); s += 0.2 * sin(s.zxy * 4.3 - t1 * vec3(1.7, 1.1, 1.4)); float f1 = dot(sin(s * 2.0), cos(s.zxy * 1.6)), veil = pow(0.5 + 0.5 * sin(f1 * 4.4 + t1), 4.0); vec3 c = spectrum(f1 * 0.3 + (s.x + s.z) * 0.17 + t1 * 0.35 + 0.05 * float(i)); deep1 += c * veil * (1.0 - 0.13 * float(i)); soft1 += c * 0.2; }
+      vec3 full = skin == 22 ? vec3(0.3, 0.295, 0.31) + soft1 * 0.5 + deep1 * 0.34 : vec3(0.17, 0.09, 0.42) + soft1 * 0.62 + deep1 * 0.4, none = (skin == 22 ? vec3(0.008) : vec3(0.007, 0.002, 0.02)) + deep1 * deep1 * 0.05 + soft1 * soft1 * 0.06;
+      diffuseColor.rgb = vec3(0.004); lit = (deep < 0.5 ? full : none * (rim ? 1.7 : 1.0)) * mix(0.62, 1.0, smoothstep(0.02, 0.7, page.r)) + vec3(0.9, 0.9, 1.0) * sheen(V, vec2(0.0)) * up1 * 0.07; lit += spectrum(at.x * 0.13 + at.z * 0.11 + t1 * 0.3) * (rim ? 0.0 : exp(-gap * 34.0) * 0.35); roughnessFactor = 0.05; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.04, 0.0, far) * 0.2; }
+    else if (skin == 13) { // jade: light sinks in and comes out again a little further on. Soft clouds at three depths, no lines; the edges are thin, so they glow
+      bool rim = deep > 1.5; float day = smoothstep(0.02, 0.7, page.r), up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0; bool tall = rim && abs(q.x) > abs(q.y); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), home1 = rim ? vec2(0.0) : vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))) * 3.0; float gap = rim ? 1.0 : min(far.x, far.y);
+      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.6); vec2 at = p * 0.2 + home1, slide = ray.xz / max(-ray.y, 0.3) * 0.2; float a1 = mask1(1, at + slide * 0.06, 0.018), a2 = mask1(1, (at + slide * 0.3) * 1.5 + 0.4, 0.03), a3 = mask1(1, at * 3.1 + slide * 0.12 + 0.7, 0.012), cloud = smoothstep(0.2, 0.82, a1 * 0.5 + a2 * 0.35 + a3 * 0.15), snow1 = smoothstep(0.55, 0.9, a1 * 0.45 + a3 * 0.55);
+      vec3 c = deep < 0.5 ? mix(vec3(0.2, 0.44, 0.17), vec3(0.5, 0.68, 0.42), cloud) : mix(vec3(0.004, 0.06, 0.012), vec3(0.035, 0.22, 0.045), cloud); c = mix(c, deep < 0.5 ? vec3(0.7, 0.8, 0.62) : vec3(0.13, 0.36, 0.13), snow1 * 0.45);
+      float thin1 = rim ? 0.8 * (1.0 - up1) : exp(-gap * 9.0); vec2 tip = rim ? vec2(0.0) : vec2(h3(vec3(square, 21.0)), h3(vec3(square, 22.0))) - 0.5; vec3 glow1 = deep < 0.5 ? vec3(0.62, 0.95, 0.42) : vec3(0.16, 0.62, 0.1); diffuseColor.rgb = c * 0.34; lit = (c * (0.36 + 0.2 * cloud) + glow1 * thin1 * 0.26) * mix(0.5, 1.0, day) + vec3(0.93, 1.0, 0.95) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day); roughnessFactor = 0.035; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.05, 0.0, far) * 0.22; }
     else if (skin == 3) { // a shallow pool: you look down through the surface at tiles on its floor. Depth gives the colour, light draws lines on the floor, foam sits wherever the water touches something
       vec2 flow = vec2(tick * 0.05, tick * 0.035); float e = 0.05, w0 = n3(vec3(q * 1.5 + flow, tick * 0.28)), wx = n3(vec3((q + vec2(e, 0.0)) * 1.5 + flow, tick * 0.28)), wz = n3(vec3((q + vec2(0.0, e)) * 1.5 + flow, tick * 0.28)); vec2 slope = vec2(w0 - wx, w0 - wz) / e;
       vec3 N = normalize(vec3(slope.x * 0.09, 1.0, slope.y * 0.09)), ray = refract(-V, N, 0.752); float depth = 0.618, low = depth / max(-ray.y, 0.2), side = 9.0; vec2 wall = vec2(ray.x > 0.0 ? room.x : -room.x, ray.z > 0.0 ? room.x : -room.x); if (room.z * ray.z < 0.0) wall.y = 0.0;
@@ -809,6 +915,18 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       float m = max(run.z * (0.56 + 0.3 * patch1), (1.0 - wide) * (0.45 + 0.5 * patch1) * exp(-max(edge, 0.0) / (0.07 + 0.1 * ebb * patch1))), foam = 0.62 * lace * smoothstep(0.0, 0.9, 1.35 * m + 0.75 * lace - 0.85) * smoothstep(0.03, 0.4, m) + 0.1 * m;
       float rest1 = abs(run.w - 0.325 - 0.012 * fine.x), wpx = length(fwidth(q)); float line = (1.0 - wide) * max(smoothstep(0.012 + wpx, 0.0, abs(edge - 0.018)), 0.8 * smoothstep(0.01 + wpx, 0.0, rest1)); lit += vec3(0.86, 0.95, 1.0) * day * line * 0.2; // the water climbs a hair up whatever stands in it, and that edge catches the light
       diffuseColor.rgb *= 1.0 - 0.3 * (1.0 - wide) * smoothstep(0.09, 0.0, edge); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.86, 0.86) * day, foam); roughnessFactor = mix(0.04, 0.6, foam); bump = slope * 0.16 * (1.0 - foam); }
+    else if (skin == 12) { // neon: frosted glass over a light in each player's own colour, the two meet in a narrow band. A solid shape too
+      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66); float grain = n3(vec3(q * 46.0, vTall * 46.0)) * 0.6 + n3(vec3(q * 95.0, vTall * 95.0)) * 0.4, big = room.x; vec2 low = q + ray.xz * 1.1; // low: where you look at the light, well below the glass
+      float half1 = smoothstep(-0.8, 0.8, low.y / big * 1.15 + 0.35 * (n3(vec3(low / big * 1.6, 2.0)) - 0.5)); vec3 glow = mix(lamp1(teams[0]), lamp1(teams[1]), half1);
+      float pool = exp(-1.1 * dot(low - vec2(0.42, -0.5) * big, low - vec2(0.42, -0.5) * big) / (big * big * 0.42)) + exp(-1.1 * dot(low - vec2(-0.42, 0.5) * big, low - vec2(-0.42, 0.5) * big) / (big * big * 0.42)); vec3 through = mix(page, mix(vec3(1.0), glow, 0.8) * max(page, vec3(0.25)), clamp(0.52 + 0.5 * pool, 0.0, 1.0));
+      if (deep > 1.5) { // the rim: the same glass, a little brighter to the side
+        float side = 1.0 - smoothstep(0.0, 0.9, inverseTransformDirection(normalize(vNormal), viewMatrix).y); diffuseColor.rgb *= through * mix(vec3(1.0), glow, 0.35 + 0.4 * side); lit = glow * (0.1 + 0.25 * side); roughnessFactor = 0.2; }
+      else {
+        float clear = step(0.5, deep);
+        vec3 milk = mix(mix(vec3(0.3), glow, 0.3) * 0.85, vec3(0.95, 0.98, 1.0), smoothstep(0.02, 0.7, page.r)); diffuseColor.rgb = mix(milk, through * mix(vec3(1.0), glow, 0.25) * 0.8, mix(0.32, 0.95, clear)) * (0.96 + 0.08 * grain);
+        lit = glow * (0.03 + 0.07 * pool) * (0.55 + 0.45 * clear); roughnessFactor = 0.5 - 0.3 * clear; bump = 0.04 * (vec2(grain, n3(vec3(q * 46.0 + 20.0, 1.0))) - 0.5);
+        vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); diffuseColor.rgb *= (0.97 + 0.06 * h3(vec3(square, 5.0))) * (1.0 - 0.55 * smoothstep(0.017, 0.006, gap)); lit += glow * (0.13 * exp(-gap * 21.0) - 0.05 * smoothstep(0.017, 0.006, gap));
+        bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.055, 0.004, far) * 0.24; } }
     else if (skin == 10) { // (night look picked by the owner, 29 December: leave it) clear glass, not paint: you see the floor below through it, with the real shadows of the pieces lying down there and not on the glass. Half of the tiles are lightly etched
       vec3 tint = diffuseColor.rgb, ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66); float etched = deep < 0.5 ? 1.0 : 0.0, shade = 0.0, day = smoothstep(0.02, 0.7, page.r); vec3 back = page;
       // what the glass mirrors: no picture, just one big soft light high up behind the board. Each point looks up at it from its own angle, so it falls off across the glass and moves a little with the camera
@@ -829,8 +947,8 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const float TALL = 0.085; vec2 slide = V.xz / max(V.y, 0.35), px = vec2(length(dFdx(q)), length(dFdy(q))); float blur = max(log2(max(px.x, px.y) * real.y * 1024.0), 0.0), gust = n3(vec3(q * 0.55 - vec2(tick * 0.42, tick * 0.17), tick * 0.1)) + 0.4 * n3(vec3(q * 1.9 - tick * 0.7, 3.0)) - 0.7, level = 1.0, h = 0.0; vec2 at = q, uv = q; float pale = 1.0;
       for (int i = 0; i < 12; i++) { level = 1.0 - float(i) / 12.0; at = q + slide * level * TALL; vec2 cell = floor(q + 0.0001); pale = 1.0 - mod(cell.x + cell.y, 2.0); vec2 lean = vec2(0.5 * gust, (pale > 0.5 ? -1.0 : 1.0) * 0.75 + 0.35 * gust); uv = (at - lean * level * TALL) * real.y + (pale > 0.5 ? vec2(0.0) : vec2(0.37, 0.61)); h = textureLod(scan, uv, blur).a; if (h >= level) break; }
       vec3 look = textureLod(scan, uv, blur).rgb / max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float foot = room.w > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(q + 4.0), 0.0, 7.0)), 0).r, trod = foot * smoothstep(0.47, 0.27, length(in1 - 0.5));
-      diffuseColor.rgb = pal[pale > 0.5 ? 0 : 1] * mix(vec3(1.0), look, 0.85) * (0.42 + 0.85 * level) * (0.94 + 0.12 * h3(vec3(square, 5.0))) * (1.0 - 0.5 * trod) * (1.0 + 0.16 * gust);
-      lit += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * 0.14 * level * smoothstep(0.02, 0.7, page.r); bump = (vec2(dFdx(level), -dFdy(level)) * 0.5 + vec2(gust * 0.05, pale > 0.5 ? -0.05 : 0.05)); roughnessFactor = 0.92; } // thin blades let some sun through
+      diffuseColor.rgb = pal[pale > 0.5 ? 0 : 1] * mix(vec3(1.0), look, 0.4) * (0.34 + 0.42 * level) * (0.94 + 0.12 * h3(vec3(square, 5.0))) * (1.0 - 0.5 * trod) * (1.0 + 0.16 * gust);
+      if (room.w < 0.5) { diffuseColor.rgb = pal[pale > 0.5 ? 0 : 1] * 0.3 * (1.0 - 0.3 * trod); level = 0.0; } diffuseColor.rgb *= mix(vec3(0.34, 0.6, 1.05), vec3(1.0), smoothstep(0.02, 0.7, page.r)); lit += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * 0.14 * level * smoothstep(0.02, 0.7, page.r); bump = (vec2(dFdx(level), -dFdy(level)) * 0.5 + vec2(gust * 0.05, pale > 0.5 ? -0.05 : 0.05)); roughnessFactor = 0.92; } // thin blades let some sun through
     else if (skin == 16) { // an infinity mirror dance floor. Light squares: milky plastic lit from below, colours drift and breathe. Black squares: a mirrored shaft with small lights along its walls, repeated down until they are lost. Where a piece lands a rainbow runs out, square by square
       float day = smoothstep(0.02, 0.7, page.r); vec3 up1 = inverseTransformDirection(normalize(vNormal), viewMatrix); bool rim = deep > 1.5, tall = abs(q.x) > abs(q.y);
       if (rim) { // the frame: black plastic, rubbed grey along its edges where feet and hands touch it. The marks are scans
@@ -886,16 +1004,44 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       lit += haze1; }
     else if (skin == 19) { // the court of a temple: large pale slabs and charcoal ones laid in fours, a scan of granite, polished like a mirror, with a few cherry petals lying on them
       float day = smoothstep(0.02, 0.7, page.r), little = step(0.5, room.w), low = room.x; bool rim = deep > 1.5;
-      if (rim) { bool tall = abs(q.x) > abs(q.y); float run = tall ? q.y : q.x, x1 = abs(fract(run / 0.17) - 0.5) * 2.0; if (little > 0.5) { diffuseColor.rgb = vec3(0.095, 0.103, 0.122) * mix(0.6, 1.0, day) * mix(0.55, 1.3, 1.0 - x1 * x1); bump = (tall ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) * (fract(run / 0.17) - 0.5) * 0.9; roughnessFactor = 0.3; } else { diffuseColor.rgb = vec3(0.3, 0.3, 0.32) * mix(vec3(0.42, 0.42, 0.62), vec3(1.0), day); roughnessFactor = 0.4; } }
+      if (rim) { bool tall = abs(q.x) > abs(q.y); float run = tall ? q.y : q.x, x1 = abs(fract(run / 0.17) - 0.5) * 2.0; if (little > 0.5) { diffuseColor.rgb = vec3(0.095, 0.103, 0.122) * mix(0.6, 1.0, day) * mix(0.55, 1.3, 1.0 - x1 * x1); bump = (tall ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) * (fract(run / 0.17) - 0.5) * 0.9; roughnessFactor = 0.3; } else { if (max(abs(q.x), abs(q.y)) > room.x + 0.03) discard; diffuseColor.rgb = vec3(0.03, 0.028, 0.027); roughnessFactor = 0.9; } }
       else {
         float pale = 1.0 - step(0.5, deep); vec2 cell = floor(q), in1 = q - cell, who = vec2(0.0), side1 = in1 - 0.5; if (pale < 0.5) { who = floor(in1 * 2.0); side1 = (fract(in1 * 2.0) - 0.5) * 0.5; } vec2 far1 = (pale > 0.5 ? 0.5 : 0.25) - abs(side1), lean = far1.x < far1.y ? vec2(sign(side1.x), 0.0) : vec2(0.0, sign(side1.y)); float gap = min(far1.x, far1.y);
         float k1 = h3(vec3(who + cell * 7.0, 5.0)), k2 = h3(vec3(who + cell * 7.0, 6.0)), w = fwidth(q.x) + fwidth(q.y); vec3 kind = pale > 0.5 ? vec3(0.6, 0.582, 0.555) : vec3(0.082, 0.087, 0.099); // one pale granite, one charcoal
         float a1 = k2 * 6.283; mat2 r1 = mat2(cos(a1), -sin(a1), sin(a1), cos(a1)); vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)), look = textureGrad(scan, r1 * q * real.y + k1 * 7.0, r1 * dFdx(q) * real.y, r1 * dFdy(q) * real.y).rgb / mean1; look = mix(vec3(dot(look, vec3(0.333))), look, 0.35);
         vec3 own = kind * mix(vec3(1.0), look, pale > 0.5 ? 1.0 : 1.15) * (0.95 + 0.1 * k2); own *= mix(vec3(0.36, 0.37, 0.56), vec3(1.0), day); float flat1 = smoothstep(0.006 - w * 0.3, 0.012 + w * 0.5, gap); own = mix(own * 0.24, own, flat1);
         float foot = little > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(q + 4.0), 0.0, 7.0)), 0).r; diffuseColor.rgb = own; roughnessFactor = mix(0.5, 0.05 + 0.05 * k2, flat1); bump = lean * smoothstep(0.034, 0.006, gap) * 0.34 + (vec2(k1, k2) - 0.5) * 0.01;
+        float idea = floor(real.z + 0.5), calm1 = 1.0, leaf1 = 0.0; vec3 glow2 = vec3(0.0);
+        if (idea > 0.5) { vec2 m = in1 - 0.5; float g0 = min(0.5 - abs(m.x), 0.5 - abs(m.y)), id1 = h3(vec3(cell, 31.0)), rim1 = smoothstep(0.004 - w * 0.3, 0.012 + w * 0.5, g0), ww = w * 0.5; vec3 base1 = vec3(0.0), GOLD = vec3(0.83, 0.52, 0.17); flat1 = rim1; bump = (abs(m.x) > abs(m.y) ? vec2(sign(m.x), 0.0) : vec2(0.0, sign(m.y))) * smoothstep(0.034, 0.006, g0) * 0.34;
+          bool lacquer1 = pale < 0.5 && (idea < 1.5 || (idea > 4.5 && idea < 5.5));
+          if (lacquer1) { base1 = vec3(0.011, 0.0075, 0.0085); roughnessFactor = 0.06; // black lacquer, on some squares blossoms sprinkled in gold
+            if (id1 < 0.62) for (int i = 0; i < 4; i++) { float fi = float(i), size2 = mix(0.2, 0.085, fi / 3.0) * (0.85 + 0.3 * h3(vec3(cell, 40.0 + fi))); vec2 c2 = (vec2(h3(vec3(cell, 50.0 + fi)), h3(vec3(cell, 60.0 + fi))) - 0.5) * 0.62; vec2 d2 = m - c2; float r2 = length(d2) / size2, a2 = atan(d2.y, d2.x) + id1 * 6.0, pet = 0.56 + 0.44 * pow(abs(cos(a2 * 2.5)), 0.55) - 0.1 * smoothstep(0.9, 1.0, abs(cos(a2 * 2.5))), aw = ww / size2 * 1.2;
+              float in2 = smoothstep(aw, -aw, r2 - pet), line2 = smoothstep(0.05 + aw, 0.02, abs(r2 - pet + 0.04)), vein2 = smoothstep(0.1, 0.0, abs(sin(a2 * 2.5)) * r2) * step(0.18, r2) * step(r2, 0.55), heart2 = smoothstep(0.14 + aw, 0.14 - aw, r2); leaf1 = max(leaf1, max(max(line2, in2 * (i % 2 == 0 ? 0.32 + 0.5 * r2 * r2 : 0.1)), max(vein2 * 0.8, heart2)) ); } }
+          else if (idea < 1.5) { // tatami: woven rush, laid crosswise from square to square, with a cloth border
+            bool turn2 = mod(cell.x, 2.0) > 0.5; vec2 p2 = turn2 ? m.yx : m; float N2 = 30.0, k2a = 1.0 - smoothstep(0.3, 0.8, w * N2), rib = abs(fract(p2.y * N2) - 0.5) * 2.0, t2 = h3(vec3(floor(p2.y * N2), cell + 7.0)), over2 = step(0.5, fract(p2.x * 11.0 + 0.5 * mod(floor(p2.y * N2), 2.0)));
+            base1 = mix(vec3(0.43, 0.415, 0.2), vec3(0.6, 0.545, 0.3), 0.25 + 0.5 * t2 + 0.25 * n3(vec3(p2 * vec2(3.0, 60.0), id1 * 9.0))); base1 *= 1.0 - k2a * (0.42 * rib * rib + 0.1 * over2); roughnessFactor = 0.72; calm1 = 0.25; bump += (turn2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (fract(p2.y * N2) - 0.5) * 0.5 * k2a;
+            float hem = smoothstep(0.405 - ww, 0.405 + ww, abs(p2.y)), di = abs(fract(p2.x * 9.0) - 0.5) + abs(abs(p2.y) - 0.4525) * 9.0; base1 = mix(base1, vec3(0.014, 0.017, 0.03), hem); leaf1 = hem * smoothstep(0.27 + w * 4.0, 0.27 - w * 4.0, di) * 0.9; }
+          else if (idea < 2.5) { // shoji: a hemp-leaf lattice of wood over paper with a lamp behind it; and dark polished wood
+            bool turn3 = mod(cell.x + cell.y * 0.0, 2.0) > 0.5; vec3 grain3 = plank1(turn3 ? m.yx : m, id1 * 31.0);
+            if (pale > 0.5) { const float B2 = 0.0092, F2 = 0.052; float d2 = lattice1(m), shut2 = g0 - F2, bar = max(smoothstep(B2 + ww, B2 - ww, d2), smoothstep(ww, -ww, shut2)), shade2 = smoothstep(B2 + 0.012, B2 - 0.004, lattice1(m + vec2(0.011, 0.013))) + smoothstep(0.02, -0.004, min(shut2, 0.5 - F2 - max(-m.x, -m.y) - 0.012)), fib = n3(vec3(q * vec2(17.0, 44.0), 3.0)) * 0.6 + n3(vec3(q * vec2(60.0, 21.0), 8.0)) * 0.4;
+              float round2 = shut2 < 0.0 ? 1.0 : 1.18 - 0.5 * smoothstep(0.0, B2, d2); vec3 wood1 = vec3(0.17, 0.066, 0.026) * mix(vec3(1.0), grain3, 0.8) * round2; // every bar is round on top and throws a small shadow on the paper
+              base1 = mix(vec3(0.8, 0.765, 0.68) * (0.95 + 0.07 * fib) * (1.0 - 0.3 * min(shade2, 1.0)), wood1, bar); roughnessFactor = mix(0.75, 0.24, bar); calm1 = mix(0.08, 0.5, bar); float lip2 = smoothstep(0.012, 0.0, abs(shut2)); bump += (abs(m.x) > abs(m.y) ? vec2(sign(m.x), 0.0) : vec2(0.0, sign(m.y))) * -lip2 * 0.3 * step(shut2, 0.002);
+              float lamp2 = 1.0 - 0.5 * dot(m, m) * 2.4; glow2 = mix(vec3(1.0, 0.5, 0.17) * (0.98 - 0.25 * min(shade2, 1.0)) * (0.92 + 0.1 * fib) * lamp2 * mix(0.9, 0.04, day), wood1 * 0.25 * (1.0 - day), bar) * rim1; }
+            else { base1 = vec3(0.046, 0.0165, 0.0085) * mix(vec3(1.0), grain3, 1.1) * (0.88 + 0.24 * id1); roughnessFactor = 0.1; calm1 = 0.62; } }
+          else if (idea < 3.5) { // kintsugi: porcelain, broken and mended with gold
+            base1 = pale > 0.5 ? vec3(0.7, 0.69, 0.665) : vec3(0.011, 0.013, 0.019); roughnessFactor = 0.07; vec2 c2 = m * 1.55 + id1 * 37.0; c2 += 0.1 * (vec2(n3(vec3(c2 * 5.0, 2.0)), n3(vec3(c2 * 5.0, 9.0))) - 0.5); vec4 bit = cells(c2); float wide2 = 0.02 + 0.022 * n3(vec3(q * 6.0, 4.0)); if (id1 > 0.18) { leaf1 = smoothstep(wide2 + w * 1.6, wide2 - w * 0.8, bit.x); base1 *= 1.0 - 0.3 * smoothstep(0.1, 0.02, bit.x); }
+            bump += vec2(bit.z, bit.w) * 0.02; }
+          else if (idea < 4.5) { // seigaiha: the sea as overlapping circles, glazed
+            vec2 p2 = in1 * 4.0; float row2 = floor((p2.y + 0.5) * 4.0), d2 = 9.0; vec2 to2 = vec2(0.0); for (int i = 0; i < 5; i++) { float r2 = row2 - float(i), sh = 0.5 * mod(r2, 2.0); vec2 c2 = vec2(floor(p2.x - sh + 0.5) + sh, r2 * 0.25); to2 = p2 - c2; d2 = length(to2) * 2.0; if (d2 < 1.0) break; }
+            float aw = w * 4.0, ring2 = abs(fract(d2 * 3.6 + 0.15) - 0.5) * 2.0, line2 = smoothstep(0.42 - aw * 3.6, 0.42 + aw * 3.6, ring2), edge2a = smoothstep(0.94 - aw, 0.98 + aw, d2); line2 = max(line2, edge2a); base1 = pale > 0.5 ? mix(vec3(0.7, 0.71, 0.7), vec3(0.07, 0.17, 0.42), (1.0 - line2) * 0.75) : mix(vec3(0.012, 0.032, 0.115), vec3(0.42, 0.53, 0.68), (1.0 - line2) * 0.7); base1 *= 0.86 + 0.14 * smoothstep(1.0, 0.2, d2);
+            roughnessFactor = 0.09; bump += normalize(to2 + 0.001) * (line2 - 0.5) * 0.16 * (1.0 - smoothstep(0.1, 0.35, aw)); }
+          else { // gold leaf: thin sheets laid three by three, each a little different, bright where they overlap
+            vec2 g2 = in1 * 3.0, c2 = floor(g2), f2 = fract(g2); float h2 = h3(vec3(c2 + cell * 3.0, 71.0)), seam2 = min(min(f2.x, 1.0 - f2.x), min(f2.y, 1.0 - f2.y)) + 0.05 * (n3(vec3(q * 14.0, 2.0)) - 0.5), wr = n3(vec3(q * 9.0 + h2 * 30.0, h2 * 9.0)); leaf1 = 0.62 + 0.16 * h2 + 0.12 * wr + 0.3 * smoothstep(0.045, 0.0, seam2); base1 = vec3(0.02, 0.012, 0.005); roughnessFactor = 0.32; bump += (vec2(h2, h3(vec3(c2 + cell * 3.0, 72.0))) - 0.5) * 0.07 + (vec2(wr, n3(vec3(q * 9.0 + 40.0, h2 * 9.0))) - 0.5) * 0.1; calm1 = 0.4; }
+          vec3 tone1 = mix(vec3(0.36, 0.37, 0.56), vec3(1.0), day); own = base1 * tone1 * mix(0.2, 1.0, rim1); leaf1 *= rim1; float str2 = 0.5 + 0.5 * n3(vec3(q * 0.8 + V.xz * 2.4, 8.0));
+          own = mix(own, GOLD * tone1 * 0.8, min(leaf1, 1.0)); diffuseColor.rgb = own; shiny = 0.75 * min(leaf1, 1.0); roughnessFactor = mix(roughnessFactor, 0.3, min(leaf1, 1.0)); lit += GOLD * tone1 * leaf1 * (0.14 + 0.5 * str2 * str2) + glow2; }
         vec3 N = normalize(vec3(bump.x, 1.0, bump.y)), R = reflect(-V, N); float f1 = 0.035 + 0.965 * pow(1.0 - saturate(dot(N, V)), 5.0), side2 = smoothstep(0.35, 1.05, abs(q.x + R.x * 0.9) / low), crown = side2 * smoothstep(0.3, 0.62, n3(vec3(q * vec2(1.1, 1.5) + k1 * 0.3, 6.0)));
-        haze1 = flat1 * mix(mix(vec3(0.16, 0.14, 0.38), vec3(0.86, 0.92, 1.0), day) * (mix(0.05, 0.1, day) + 2.6 * f1), mix(vec3(0.5, 0.16, 0.4), vec3(1.0, 0.56, 0.74), day), crown * mix(0.08, 0.14, day)) * mix(0.8, 0.42, day); lit += haze1;
-        for (int i = 0; i < 4; i++) { vec2 at1 = vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0); if (abs(room.z) > 0.5 && at1.y * room.z < 0.0) continue; vec3 to = vec3(at1.x * 4.36, 0.58, at1.y * 4.36) * low / 4.0 - vec3(q.x, 0.0, q.y); float d2 = dot(to, to); to = normalize(to); float s1 = saturate(dot(N, normalize(to + V))); lit += (1.0 - day) * (1.0 - 0.85 * little) * vec3(1.0, 0.07, 0.03) * (own * 15.0 / (0.5 + d2 * (0.6 + 0.08 * d2)) + 1.8 * flat1 * pow(s1, 160.0) / (0.6 + 0.2 * d2)); } // the red lanterns on the corners
+        haze1 = flat1 * mix(mix(vec3(0.16, 0.14, 0.38), vec3(0.86, 0.92, 1.0), day) * (mix(0.05, 0.1, day) + 2.6 * f1), mix(vec3(0.5, 0.16, 0.4), vec3(1.0, 0.56, 0.74), day), crown * mix(0.08, 0.03, day)) * mix(0.8, 0.36, day) * calm1; lit += haze1;
+        for (int i = 0; i < 4; i++) { vec2 at1 = vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0); if (abs(room.z) > 0.5 && at1.y * room.z < 0.0) continue; vec3 to = vec3(at1.x * 4.24, 0.84, at1.y * 4.24) * low / 4.0 - vec3(q.x, 0.0, q.y); float d2 = dot(to, to); to = normalize(to); float s1 = saturate(dot(N, normalize(to + V))); lit += (1.0 - day) * (1.0 - 0.85 * little) * vec3(1.0, 0.07, 0.03) * (own * 15.0 / (0.5 + d2 * (0.6 + 0.08 * d2)) + 1.8 * flat1 * pow(s1, 160.0) / (0.6 + 0.2 * d2)); } // the red lanterns on the corners
         for (int i = 0; i < 2; i++) { float size1 = 1.7 + 0.7 * float(i); vec2 p1 = q * size1 + float(i) * 13.7, c1 = floor(p1); float k3 = h3(vec3(c1, 1.0 + float(i))), want1 = mix(0.05, 0.4, smoothstep(0.55, 1.0, max(abs(q.x), abs(q.y)) / low)); if (k3 > want1) continue;
           vec2 d1 = fract(p1) - 0.25 - 0.5 * vec2(h3(vec3(c1, 21.0)), h3(vec3(c1, 22.0))); float a2 = h3(vec3(c1, 23.0)) * 6.283, co = cos(a2), si = sin(a2); vec2 l1 = mat2(co, -si, si, co) * d1 / size1 / 0.082, l2 = mat2(co, -si, si, co) * (d1 / size1 - vec2(0.013, 0.016)) / 0.082;
           #define PETAL(v) (length(vec2((v).x * (1.5 - 0.4 * (v).y), (v).y)) - 1.0 + 0.45 * smoothstep(0.32, 0.0, abs((v).x)) * smoothstep(0.5, 1.0, (v).y))
@@ -908,7 +1054,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
         float inside = min(v1, rows - v1), row = v1, C1 = room.x - room.y, R1 = room.y + 0.19, s1 = p.x, turn1 = 1.5708 * R1; bool over1 = abs(p.x) < C1 && p.y < 0.0; // it runs down one side, past you and up the other, and round the corners as a bent strip does: measured along its middle line. The far side stands upright for you too
         if (over1) row = rows - v1; else if (abs(p.x) >= C1) s1 = sign(p.x) * (p.y > C1 ? C1 + R1 * atan(abs(p.x) - C1, p.y - C1) : p.y > -C1 ? C1 + turn1 + C1 - p.y : 3.0 * C1 + turn1 + R1 * atan(-C1 - p.y, abs(p.x) - C1));
         if (inside > 0.0 && up1.y > 0.9) {
-          float col = floor(s1 / P1), r1 = floor(row), on1; float away1 = abs(col + 0.5) + (over1 ? 420.0 : 0.0), moved = floor(tick * 13.0); bool line9 = away1 < tape2.x && away1 >= tape2.y; float at1 = line9 ? mod(col + tape2.z + tape1.z, tape1.y) : mod(col + moved + (over1 ? 77.0 : 0.0), tape1.x);
+          float col = floor(s1 / P1), r1 = floor(row), on1; float away1 = abs(col + 0.5) + (over1 ? 420.0 : 0.0), moved = floor(tick * 13.0); bool line9 = away1 < tape2.x && away1 >= tape2.y; float at1 = line9 ? mod(col + tape2.z - tape1.z, tape1.y) : mod(col - moved + (over1 ? 77.0 : 0.0), tape1.x);
           on1 = little > 0.5 ? 1.0 : r1 > 0.5 && r1 < 7.5 ? texelFetch(waves, ivec2(int(at1), int(r1) - 1 + (line9 ? 7 : 0)), 0).r : 0.0; if (little < 0.5) { float edge9 = min(abs(away1 - tape2.x + 2.0), tape2.y > 0.0 ? abs(away1 - tape2.y + 2.0) : 9.0); if (edge9 < 2.0 && tape2.x > 0.0) on1 = 1.0; } // a bar of light opens the line and closes it
           if (!sides1) gold = step(0.0, (col + 0.5) * face); // no letter is cut through the middle of a lamp
           float d1 = length(vec2(fract(s1 / P1), fract(row)) - 0.5), dot1 = mix(smoothstep(0.44 + aa * 0.6, 0.38 - aa * 0.6, d1), 0.56, smoothstep(0.4, 0.9, aa)), hot1 = smoothstep(0.32, 0.0, d1); vec3 hue1 = gold > 0.5 ? rainbow(fract(col * 0.011 - floor(tick * 13.0) * 0.0035)) + 0.04 : vec3(1.0, 0.055, 0.03);
@@ -921,7 +1067,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
           const float N1 = 13.0; vec2 g1 = in1 * N1, c1 = floor(g1), tile = floor(q) + (c1 + 0.5) / N1; float aa = fwidth(q.x) * N1, dot1 = mix(smoothstep(0.4 + aa * 0.5, 0.34 - aa * 0.5, length(fract(g1) - 0.5)), 0.4, smoothstep(0.4, 1.0, aa)), hit = 0.0, inset = step(0.5, min(c1.x, c1.y)) * step(max(c1.x, c1.y), N1 - 1.5);
           for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0) { float front = distance(tile, beats[i].xy) - beats[i].z * 4.2; hit += exp(-front * front * (front > 0.0 ? 30.0 : 5.0)) * exp(-beats[i].z * 1.5); }
           vec3 hue1 = gold > 0.5 ? rainbow(fract((tile.x + 4.0) * 0.125 + 0.02)) + 0.04 : vec3(1.0, 0.055, 0.03);
-          diffuseColor.rgb = vec3(0.0075, 0.0075, 0.009); roughnessFactor = 0.09; bump = toward * smoothstep(0.04, 0.008, gap) * 0.35; lit = hue1 * min(hit * 1.2, 1.2) * dot1 * inset;
+          diffuseColor.rgb = vec3(0.0075, 0.0075, 0.009); roughnessFactor = 0.09; bump = toward * smoothstep(0.04, 0.008, gap) * 0.35; lit = hue1 * min(hit * 1.2, 1.2) * dot1 * inset + vec3(0.62, 0.7, 0.86) * mix(0.55, 1.0, day) * 0.026 * sheen(V, (vec2(one, h3(vec3(square, 8.0))) - 0.5) * 0.12 + vec2(0.1 * sin(tick * 0.31), 0.0)) * (1.0 - 0.5 * length(mid));
           #ifdef USE_ENVMAP
             float side = 1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))); haze1 = getIBLRadiance(normalize(vViewPosition), normalize((viewMatrix * vec4(bump.x + mid.x * 0.05, 1.0, bump.y + mid.y * 0.05, 0.0)).xyz), 0.12) * (0.045 + 0.7 * pow(side, 4.0)) * mix(0.6, 1.0, day); lit += haze1; // the room lies on it as on a black phone
           #endif
@@ -934,41 +1080,45 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     else if (skin == 18) { // Copacabana: squares of dry and of wet sand, and around them the wave pavement of the promenade in small hand-cut stones
       float day = smoothstep(0.02, 0.7, page.r);
       if (deep > 1.5) {
-        bool tall = abs(q.x) > abs(q.y); vec2 box = abs(q) - (room.x - room.y); float out1 = length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y, run = tall ? q.y : q.x, down1 = out1 - vTall, S = 0.036, side3 = (tall ? 1.0 : 3.0) + (tall ? sign(q.x) : sign(q.y)); // the promenade of Copacabana: tall waves lying one inside the other, laid in small stones cut to fit the line
-        vec2 g = vec2(run, down1) / S, c0 = floor(g), who = vec2(0.0), at0 = vec2(0.0); float best = 9.0, gap = 9.0; vec2 lean = vec2(0.0);
-        for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = c0 + vec2(x, y), pt = o + 0.5 + 0.5 * (vec2(h3(vec3(o, side3)), h3(vec3(o, side3 + 9.0))) - 0.5); float d = distance(g, pt); if (d < best) { best = d; who = o; at0 = pt; } }
-        for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x == 0 && y == 0) continue; vec2 o = who + vec2(x, y), pt = o + 0.5 + 0.5 * (vec2(h3(vec3(o, side3)), h3(vec3(o, side3 + 9.0))) - 0.5), way = normalize(pt - at0); float d = dot(0.5 * (at0 + pt) - g, way) * S; if (d < gap) { gap = d; lean = way; } }
-        float k1 = h3(vec3(who, side3 + 20.0)), k2 = h3(vec3(who, side3 + 40.0)), w = fwidth(run) + fwidth(down1), over = (at0.y * S + 0.19 * cos(at0.x * S * 6.2832 / 1.3333)) / 0.19, black = mod(floor(over), 2.0), stone1 = smoothstep(0.0018 - w * 0.4, 0.0046 + w * 0.4, gap);
-        vec3 one1 = black > 0.5 ? vec3(0.03, 0.032, 0.038) * (0.6 + 0.9 * k1) : vec3(0.84, 0.82, 0.78) * (0.84 + 0.2 * k1) * mix(vec3(1.0), vec3(1.02, 0.97, 0.88), k2); float speck = texture2D(scan, q * 0.9).a - 0.5; one1 *= 1.0 + speck * 0.2;
-        diffuseColor.rgb = mix(black > 0.5 ? vec3(0.09, 0.085, 0.08) : vec3(0.4, 0.38, 0.34), one1, stone1) * mix(vec3(0.42, 0.47, 0.62), vec3(1.0), day); roughnessFactor = mix(0.9, 0.26 + 0.2 * k2, stone1);
-        vec2 l0 = lean * smoothstep(0.013, 0.002, gap) * 0.32 + (vec2(k1, k2) - 0.5) * 0.12; bump = (tall ? vec2(l0.y * sign(q.x), l0.x) : vec2(l0.x, l0.y * sign(q.y))) * stone1; }
+        // the stones lie in rows that follow the wave, as the masons lay them: each point looks for the nearest line, then counts rows away from it and stones along it
+        const float WIDE = 0.25, HIGH = 0.208, ROW = 0.043, LEN = 0.048, K = 8.638701; float b0 = room.x - room.y; vec2 box = abs(q) - b0; float out1 = length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y, run = promenade(q, b0), wideness = 0.5 * length(vec2(promenade(q + vec2(0.004, 0.0), b0) - promenade(q - vec2(0.004, 0.0), b0), promenade(q + vec2(0.0, 0.004), b0) - promenade(q - vec2(0.0, 0.004), b0))) / 0.004, fan = wideness > 1.6 ? 1.0 : clamp(wideness, 0.22, 1.6); // fan: how much the pattern is spread out here, so that distances and stones keep their true size
+        float mid1 = (out1 - 0.33) / 0.33, swell = 0.04 + 0.12 * max(0.0, 1.0 - mid1 * mid1); // the outer bend is pushed towards the corner until it is round
+        #define FROM(r) (mod(r, 8.000628) - 4.000314)
+        #define PUSH(r) (swell * exp(-FROM(r) * FROM(r) / 0.0256))
+        #define BOW(r) (0.07 * cos(3.0 * (r) * K) - cos((r) * K) + PUSH(r) / HIGH)
+        float hand = 0.007 * (n3(vec3(q * 9.0, 3.0)) - 0.5), v = out1 + hand - 0.256 + 0.5 * WIDE, u = (v + HIGH * BOW(run)) / WIDE, band = floor(u), best = 9.0, other = 9.0, foot = run, mine = band; for (int i = 0; i < 2; i++) { float id = band + float(i), r = run; for (int j = 0; j < 4; j++) { float s1 = HIGH * K * (0.21 * sin(3.0 * r * K) - sin(r * K)) * fan + PUSH(r) * 2.0 * FROM(r) / 0.0256 * fan, e = v - (id * WIDE - HIGH * BOW(r)); r += fan * clamp(((run - r) / fan + e * s1) / (1.0 + s1 * s1), -0.12, 0.12); } float d = length(vec2((run - r) / fan, v - (id * WIDE - HIGH * BOW(r)))); if (d < best) { other = best; best = d; foot = r; mine = id; } else other = d; }
+        // studied on the picture: one neat row hugs every line, and the inside is filled freely with uneven four-sided stones, wide sandy joints between them
+        float thick = best + other, wide1 = thick < 3.0 * ROW ? thick * 0.5 : ROW, w = max(length(dFdx(q)), length(dFdy(q))), upright = 1.0 - smoothstep(0.5, 0.8, inverseTransformDirection(normalize(vNormal), viewMatrix).y), gap = 0.0; vec3 id3;
+        if (best < wide1) { float key = band * 17.0 + mine * 5.0, along1 = (1.5663 * foot + -0.7142 / (2.0 * K) * sin(2.0 * foot * K) + 0.1413 / (4.0 * K) * sin(4.0 * foot * K)) / LEN * (fan < 0.38 ? 3.0 : fan < 0.7 ? 2.0 : 1.0), c = floor(along1), slant = (best / wide1 - 0.5) * 0.3;
+          #define JOIN(c) ((c) + 0.6 * (h3(vec3(c, key, 4.0)) - 0.5) + slant * (h3(vec3(c, key, 6.0)) - 0.5))
+          float jl = JOIN(c), jr = JOIN(c + 1.0); if (along1 < jl) { c -= 1.0; jr = jl; jl = JOIN(c); } else if (along1 > jr) { c += 1.0; jl = jr; jr = JOIN(c + 1.0); } id3 = vec3(c, key, 1.0); gap = min(min(along1 - jl, jr - along1) * LEN, min(best, wide1 - best + 0.006 * (h3(vec3(c, key, 8.0)) - 0.4))); }
+        else { vec2 g = q / 0.048 + 1.5 * (vec2(n3(vec3(q * 5.0, 21.0)), n3(vec3(q * 5.0, 33.0))) - 0.5), c0 = floor(g); gap = -9.0;
+          #define CORNER(o) ((o) + 0.62 * (vec2(h3(vec3(o, 3.0)), h3(vec3(o, 12.0))) - 0.5))
+          for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = c0 + vec2(x, y), A1 = CORNER(o), B1 = CORNER(o + vec2(1.0, 0.0)), C1 = CORNER(o + vec2(1.0, 1.0)), D1 = CORNER(o + vec2(0.0, 1.0)), e; float d = 9.0; e = normalize(B1 - A1); d = min(d, dot(g - A1, vec2(-e.y, e.x))); e = normalize(C1 - B1); d = min(d, dot(g - B1, vec2(-e.y, e.x))); e = normalize(D1 - C1); d = min(d, dot(g - C1, vec2(-e.y, e.x))); e = normalize(A1 - D1); d = min(d, dot(g - D1, vec2(-e.y, e.x))); if (d > gap) { gap = d; id3 = vec3(o, 2.0); } } gap = min(gap * 0.048, best - wide1); }
+        // both edges start with a row of whole stones, a whole number of them in every quarter, each in one colour: no edge ever cuts through a stone
+        #define BULGE(d) (3.0 / (d.x + d.y + sqrt((d.x + d.y) * (d.x + d.y) + 3.0 * (d.x - d.y) * (d.x - d.y)))) // the corner of the board is not a true circle, it bulges a little
+        bool outer1 = out1 > 0.25; float near1 = outer1 ? 0.541 : -0.026; if (box.x > 0.0 && box.y > 0.0) near1 = (room.y + near1) * BULGE(normalize(box)) - room.y; float deep1 = outer1 ? near1 - out1 : out1 - near1, wide2 = 0.043;
+        if (deep1 > wide2) gap = min(gap, deep1 - wide2);
+        else { vec2 way1 = vec2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0); float mid2 = (outer1 ? 0.541 : -0.026) + (outer1 ? -0.5 : 0.5) * wide2, rad = room.y + mid2, whole = 2.0 * b0 + 1.570796 * rad, many = outer1 ? 181.0 : 164.0, pace = whole / many, s2 = box.y <= 0.0 ? abs(q.y) : box.x <= 0.0 ? whole - abs(q.x) : b0 + rad * atan(box.y, box.x), at2 = s2 / pace, c = min(floor(at2), many - 1.0), key = way1.x * 3.0 + way1.y * 7.0 + (outer1 ? 50.0 : 80.0);
+          #define SEAM(c) ((c) + ((c) < 0.5 || (c) > many - 0.5 ? 0.0 : 0.5 * (h3(vec3(c, key, 4.0)) - 0.5)))
+          float jl = SEAM(c), jr = SEAM(c + 1.0); if (at2 < jl) { c -= 1.0; jr = jl; jl = SEAM(c); } else if (at2 > jr) { c += 1.0; jl = jr; jr = SEAM(c + 1.0); }
+          id3 = vec3(c, key, 3.0); gap = min(min(at2 - jl, jr - at2) * pace, min(deep1, wide2 - deep1));
+          float s3 = 0.5 * (jl + jr) * pace, turn2 = (s3 - b0) / rad; vec2 heart = way1 * (s3 < b0 ? vec2(b0 + rad, s3) : s3 > whole - b0 ? vec2(whole - s3, b0 + rad) : b0 + rad * vec2(cos(turn2), sin(turn2)) * BULGE(vec2(cos(turn2), sin(turn2))));
+          float run2 = promenade(heart, b0), mid3 = (mid2 - 0.33) / 0.33; swell = 0.04 + 0.12 * max(0.0, 1.0 - mid3 * mid3); band = floor((mid2 - 0.256 + 0.5 * WIDE + HIGH * BOW(run2)) / WIDE); best = 9.0; } // the colour is the one under the middle of the stone
+        float k1 = h3(id3 + vec3(0.0, 0.0, 20.0)), k2 = h3(id3 + vec3(0.0, 0.0, 40.0)), k3 = h3(id3 + vec3(0.0, 0.0, 60.0)), black = mix(0.5, mod(band, 2.0), clamp(best / max(w, 1e-4), 0.0, 1.0)), rough1 = 0.0026 * (n3(vec3(q * 70.0, 4.0)) - 0.5), cut1 = 0.0021 + 0.0018 * k3 * k3, stone1 = smoothstep(cut1 - w * 0.35, cut1 + 0.0012 + w * 0.35, gap + rough1), shoulder = smoothstep(cut1, cut1 + 0.007, gap + rough1);
+        vec2 wall1 = vec2(run, vTall); float speck = texture2D(scan, mix(q * 0.9 + k2, wall1 * 0.8, upright)).a - 0.5, chip = texture2D(scan, mix(q * 2.6 + k1, wall1 * 2.1, upright)).a - 0.5; vec3 white1 = mix(vec3(0.9, 0.885, 0.85), vec3(0.66, 0.645, 0.61), k1 * k1 * k1) * (0.92 + 0.1 * k2), black1 = mix(vec3(0.042, 0.043, 0.047), vec3(0.1, 0.1, 0.103), k1 * k1); vec3 one1 = mix(white1, black1, black) * (1.0 + 0.2 * speck + 0.25 * chip) * mix(0.74, 1.0, shoulder), sandy = mix(vec3(0.34, 0.32, 0.28), vec3(0.22, 0.208, 0.185), black) * (1.0 + 0.6 * chip);
+        diffuseColor.rgb = mix(mix(sandy, one1, stone1), vec3(0.46, 0.45, 0.425) * (1.0 + 0.2 * speck + 0.12 * chip), upright) * mix(vec3(0.15, 0.19, 0.3), vec3(1.0), day); roughnessFactor = mix(0.95, 0.5 + 0.25 * k2, stone1 * (1.0 - upright));
+        bump = (vec2(k1, k3) - 0.5) * 0.2 * stone1 * (1.0 - upright); }
       else {
-        bool damp1 = deep > 0.5; vec2 in1 = fract(q), uv = (damp1 ? q.yx : q) * real.y + (damp1 ? 0.37 : 0.0), gx = dFdx(q) * real.y, gy = dFdy(q) * real.y; if (damp1) { gx = gx.yx; gy = gy.yx; } const float E = 0.004; vec4 look = textureGrad(scan, uv, gx, gy); vec2 rise = (vec2(textureGrad(scan, uv + vec2(E, 0.0), gx, gy).a, textureGrad(scan, uv + vec2(0.0, E), gx, gy).a) - look.a) / E * real.y; if (damp1) rise = rise.yx;
-        float foot = room.w > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(q + 4.0), 0.0, 7.0)), 0).r, r = length(in1 - 0.5), heap = exp(-pow((r - 0.385) / 0.045, 2.0)) * foot; vec2 off2 = (in1 - 0.5) / max(r, 0.01); // a piece stands in the sand and has pushed up a little rim around itself
-        vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); diffuseColor.rgb = pal[damp1 ? 1 : 0] * mix(vec3(1.0), look.rgb / mean1, 0.42) * (0.95 + 0.1 * look.a) * mix(vec3(0.5, 0.56, 0.76), vec3(1.0), day) * (1.0 + 0.12 * heap);
-        float grit = h3(vec3(floor(q * 210.0), 3.0)); diffuseColor.rgb *= 0.95 + 0.1 * grit; { vec2 g8 = q * 38.0, c8 = floor(g8); float a8 = h3(vec3(c8, 11.0)), b8 = h3(vec3(c8, 12.0)), d8 = length(fract(g8) - 0.3 - 0.4 * vec2(b8, a8)), w8 = max(fwidth(g8.x), 0.12); lit += step(0.7, a8) * smoothstep(w8, w8 * 0.2, d8) * pow(0.5 + 0.5 * sin(tick * (0.7 + 1.5 * b8) + a8 * 90.0 + dot(V.xz, vec2(37.0, 53.0))), 9.0) * vec3(1.0, 0.94, 0.8) * mix(0.4, 1.3, day); } // single grains catch the light and lose it again
-        bump = -rise * (damp1 ? 0.014 : 0.03) + off2 * heap * 0.0 + off2 * foot * 0.55 * (smoothstep(0.385, 0.43, r) * smoothstep(0.48, 0.43, r) - smoothstep(0.33, 0.36, r) * smoothstep(0.385, 0.36, r)); roughnessFactor = damp1 ? mix(0.3, 0.55, look.a) : 0.95; } }
-    else if (skin == 13) { // jade: soft clouds at two depths, and light that sinks in at the edges and glows through the stone
-      vec3 own = diffuseColor.rgb, ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.62); bool rim = deep > 1.5; vec2 off = rim ? vec2(0.0) : vec2(one, h3(vec3(square, 8.0))) * 23.0, p = q + off; vec2 drift = vec2(n3(vec3(p * 0.9, 1.0)), n3(vec3(p * 0.9, 7.0))) * 1.5;
-      float high = n3(vec3(p * 0.8 + drift + ray.xz * 0.15, 2.0)), low = n3(vec3(p * 1.7 + drift * 1.4 + ray.xz * 0.6, 5.0)), cloud = smoothstep(0.2, 0.8, high * 0.6 + low * 0.4), wisp = smoothstep(0.55, 0.95, n3(vec3(p * vec2(2.2, 3.4) + drift * 2.2, 9.0)));
-      diffuseColor.rgb = mix(own * vec3(0.7, 0.8, 0.78), own * 1.04 + 0.03, cloud) + own * wisp * 0.12;
-      vec2 v1 = p * 0.9 + drift * 0.9 + ray.xz * 0.12; float vein = ridge(vec3(v1 * 1.3, 4.0), 22.0) * smoothstep(0.35, 0.7, n3(vec3(p * 0.7, 12.0))) + 0.5 * ridge(vec3(v1 * 2.9 + 5.0, 6.0), 26.0) * smoothstep(0.45, 0.75, n3(vec3(p * 1.1, 15.0))); diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(own) * vec3(0.8, 0.92, 0.72), vein * 0.3); diffuseColor.rgb *= 1.0 - 0.16 * ridge(vec3(v1 * 1.9 + 9.0, 8.0), 16.0) * (1.0 - cloud);
-      float e = 0.012, m0 = n3(vec3(p * 26.0, 3.0)) + 1.8 * n3(vec3(p * 6.0, 5.0)); vec2 micro = vec2(n3(vec3((p + vec2(e, 0.0)) * 26.0, 3.0)) + 1.8 * n3(vec3((p + vec2(e, 0.0)) * 6.0, 5.0)), n3(vec3((p + vec2(0.0, e)) * 26.0, 3.0)) + 1.8 * n3(vec3((p + vec2(0.0, e)) * 6.0, 5.0))) - m0; bump = micro * 0.05; roughnessFactor = 0.14 + 0.09 * n3(vec3(p * 3.3, 11.0)) + 0.03 * vein; vec3 warm = own * vec3(0.95, 1.12, 0.62) + vec3(0.03, 0.06, 0.0); float enter;
-      if (rim) enter = 1.0 - smoothstep(0.0, 0.95, inverseTransformDirection(normalize(vNormal), viewMatrix).y) * 0.85;
-      else { vec2 in1 = fract(q), far = min(in1, 1.0 - in1); enter = exp(-min(in1.x, 1.0 - in1.y) * 4.2) + 0.35 * exp(-min(far.x, far.y) * 7.0); diffuseColor.rgb *= 1.0 - 0.4 * smoothstep(0.016, 0.004, min(far.x, far.y)); bump += (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.05, 0.0, far) * 0.18; } // the lamp stands on the left, near the viewer
-      lit = warm * (0.05 + 0.3 * enter * (0.65 + 0.35 * cloud)) * mix(0.55, 1.0, smoothstep(0.02, 0.7, page.r)); }
-    else if (skin == 12) { // neon: frosted glass over a light in each player's colour. A solid shape too
-      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66); float grain = n3(vec3(q * 46.0, vTall * 46.0)) * 0.6 + n3(vec3(q * 95.0, vTall * 95.0)) * 0.4, big = room.x; vec2 low = q + ray.xz * 1.1; // low: where you look at the light, well below the glass
-      float half1 = smoothstep(-0.8, 0.8, low.y / big * 1.15 + 0.35 * (n3(vec3(low / big * 1.6, 2.0)) - 0.5)); vec3 glow = mix(teams[0], teams[1], half1);
-      float pool = exp(-1.1 * dot(low - vec2(0.42, -0.5) * big, low - vec2(0.42, -0.5) * big) / (big * big * 0.42)) + exp(-1.1 * dot(low - vec2(-0.42, 0.5) * big, low - vec2(-0.42, 0.5) * big) / (big * big * 0.42)); vec3 through = mix(page, mix(vec3(1.0), glow, 0.8) * max(page, vec3(0.25)), clamp(0.52 + 0.5 * pool, 0.0, 1.0));
-      if (deep > 1.5) { // the rim: the same glass, a little brighter to the side
-        float side = 1.0 - smoothstep(0.0, 0.9, inverseTransformDirection(normalize(vNormal), viewMatrix).y); diffuseColor.rgb *= through * mix(vec3(1.0), glow, 0.35 + 0.4 * side); lit = glow * (0.1 + 0.25 * side); roughnessFactor = 0.2; }
-      else {
-        float clear = step(0.5, deep);
-        vec3 milk = mix(mix(vec3(0.3), glow, 0.3) * 0.85, vec3(0.95, 0.98, 1.0), smoothstep(0.02, 0.7, page.r)); diffuseColor.rgb = mix(milk, through * mix(vec3(1.0), glow, 0.25) * 0.8, mix(0.32, 0.95, clear)) * (0.96 + 0.08 * grain);
-        lit = glow * (0.03 + 0.07 * pool) * (0.55 + 0.45 * clear); roughnessFactor = 0.5 - 0.3 * clear; bump = 0.04 * (vec2(grain, n3(vec3(q * 46.0 + 20.0, 1.0))) - 0.5);
-        vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); diffuseColor.rgb *= (0.97 + 0.06 * h3(vec3(square, 5.0))) * (1.0 - 0.55 * smoothstep(0.017, 0.006, gap)); lit += glow * (0.13 * exp(-gap * 21.0) - 0.05 * smoothstep(0.017, 0.006, gap));
-        bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.055, 0.004, far) * 0.24; } }
+        #define SAND1(p) texture2D(prints, ((p) + 4.0) / 8.0).r
+        #define SAND(p) (0.25 * (SAND1((p) + vec2(0.042, 0.016)) + SAND1((p) + vec2(-0.016, 0.042)) + SAND1((p) + vec2(-0.042, -0.016)) + SAND1((p) + vec2(0.016, -0.042))))
+        float real1 = 1.0 - step(0.5, room.w); vec2 low = V.xz / max(V.y, 0.35), p = q; float deep1 = real1 * SAND(q) / 32.0; p = q + low * -deep1 * 0.8; deep1 = real1 * SAND(p) / 32.0; // you look down into the prints. Their shape comes from sand.js
+        vec2 at8 = p * 0.21 + 0.13, gx = dFdx(q) * 0.21, gy = dFdy(q) * 0.21; vec4 look = textureGrad(scan, at8, gx, gy); vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); const float E = 0.0032; vec2 rise = vec2(textureGrad(scan, at8 + vec2(E, 0.0), gx, gy).a - textureGrad(scan, at8 - vec2(E, 0.0), gx, gy).a, textureGrad(scan, at8 + vec2(0.0, E), gx, gy).a - textureGrad(scan, at8 - vec2(0.0, E), gx, gy).a) / (2.0 * E) * 0.21 * 0.034;
+        const float C = 0.034; vec2 dent = real1 * vec2(SAND(p + vec2(C, 0.0)) - SAND(p - vec2(C, 0.0)), SAND(p + vec2(0.0, C)) - SAND(p - vec2(0.0, C))) / (64.0 * C); vec2 slope3 = rise + dent;
+        float g3s = h3(vec3(floor(q * 170.0), 15.0)), g1 = h3(vec3(floor(q * 170.0), 3.0)), g2 = h3(vec3(floor(q * 170.0), 8.0)); vec2 drift = (vec2(n3(vec3(q * 2.3, 1.0)), n3(vec3(q * 2.3, 7.0))) - 0.5) * 0.15 + (vec2(n3(vec3(q * 7.0, 2.0)), n3(vec3(q * 7.0, 5.0))) - 0.5) * 0.07 + (vec2(n3(vec3(q * 21.0, 2.0)), n3(vec3(q * 21.0, 5.0))) - 0.5) * 0.026, at9 = q + drift, near9 = clamp(floor(at9 + 0.5), vec2(1.0 - room.x), vec2(room.x - 1.0)), far9 = smoothstep(0.0, 0.05 + 0.05 * n3(vec3(q * 3.1, 9.0)), abs(at9 - near9)), tile = clamp(floor(at9), vec2(-room.x), vec2(room.x - 1.0)); float damp1 = 0.5 + 0.5 * (mod(tile.x + tile.y, 2.0) * 2.0 - 1.0) * far9.x * far9.y; damp1 = clamp(damp1 + (look.a - 0.5) * 0.9 * (1.0 - abs(2.0 * damp1 - 1.0)), 0.0, 1.0); if (room.w > 0.5) damp1 = step(0.5, deep); // it slides down unevenly and settles first in the hollows, so the border is soft
+        float sun1 = dot(slope3, vec2(0.62, 0.58)), hollow = clamp(1.0 + min(deep1, 0.0) * 5.5, 0.45, 1.0); vec3 own = mix(pal[0], pal[1], damp1) * mix(vec3(1.0), look.rgb / mean1, 0.9) * (0.93 + 0.14 * g2) * (0.93 + 0.14 * look.a) * hollow * clamp(1.0 + sun1 * 1.5, 0.5, 1.45); // low sun: every ripple has a bright and a dark side
+        diffuseColor.rgb = own * mix(mix(vec3(0.3, 0.46, 0.95), vec3(0.15, 0.24, 0.52), damp1), vec3(1.0), day); float glint = step(0.985, h3(vec3(floor(q * 95.0), 12.0))) * pow(0.5 + 0.5 * sin(tick * (0.5 + g1) + g2 * 90.0 + dot(V.xz, vec2(37.0, 53.0))), 12.0); lit += glint * mix(vec3(0.1, 0.14, 0.24), vec3(0.4, 0.36, 0.28), day); // single grains catch the light
+        lit += (1.0 - day) * vec3(0.05, 0.085, 0.19) * pow(clamp(0.5 + sun1 * 1.6, 0.0, 1.0), 2.0) * (1.0 - 0.5 * damp1); bump = -clamp(slope3, -0.8, 0.8); roughnessFactor = mix(0.95, 0.68, damp1); } }
     else if (skin == 6) { // a frozen lake: squares of clear ice between squares of fresh snow
       vec3 own = diffuseColor.rgb, ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.76); vec2 dive = ray.xz / max(-ray.y, 0.3); bool rim = deep > 1.5; float day = mix(0.4, 1.0, smoothstep(0.02, 0.7, page.r));
       vec2 in1 = fract(q), far = min(in1, 1.0 - in1); vec2 open1 = inner(square, in1); float gap = rim ? 1.0 : min(open1.x, open1.y), flat1 = rim ? inverseTransformDirection(normalize(vNormal), viewMatrix).y : 1.0;
@@ -1003,24 +1153,21 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
           vec3 upward = rim ? normalize(vNormal) : normalize((viewMatrix * vec4(bump.x * 0.6, 1.0, bump.y * 0.6, 0.0)).xyz); float side = 1.0 - saturate(dot(upward, normalize(vViewPosition))); lit += getIBLRadiance(normalize(vViewPosition), upward, roughnessFactor) * vec3(0.25, 0.7, 1.0) * (0.03 + 0.5 * side * side) * (1.0 - 0.7 * haze); // the light of the room in the ice
         #endif
         { vec2 box = abs(q); float line = abs(max(box.x, box.y) - room.x); diffuseColor.rgb *= 1.0 - 0.4 * smoothstep(0.02, 0.006, line); } diffuseColor.rgb *= 1.0 - 0.5 * shut; lit *= 1.0 - 0.5 * shut; } } // the snow shades the ice next to it
-    else { // slabs of clear or polished stone: you look a little way into them
-      vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.65), here = vec3((fract(q) - 0.5) * 2.0, 0.0).xzy; vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); vec3 own = diffuseColor.rgb;
-      if (skin == 4) { // amethyst
-        // from our crystal lab, made cheap: bits of clear quartz packed together. Each has its own tilted face; through it you see the cuts on its far side. Thickness gives the colour, tilted cuts flash, mist hangs inside
-        vec2 c = q * 0.92 + vec2(one, h3(vec3(square, 8.0))) * 31.0; vec4 bit = cells(c); vec3 N1 = normalize(vec3(bit.z * 0.7, 1.0, bit.w * 0.7)); ray = refract(-V, N1, 0.65); float down = 1.0 / max(-ray.y, 0.3);
-        vec4 cut1 = cells(c * 1.35 + ray.xz * down * 0.7 + bit.y * 40.0); vec3 N2 = normalize(vec3(cut1.z * 1.9, 1.0, cut1.w * 1.9)), back = reflect(ray, N2); float thick = down * (0.35 + 0.75 * cut1.y + 0.5 * bit.y);
-        vec3 body = pow(max(own, vec3(0.012)), vec3(0.62 + 0.36 * thick)), turn = 6.283 * cut1.y + 5.0 * dot(back, leaning(floor(bit.y * 90.0))) + vec3(-0.22, 0.0, 0.22), flash = 0.5 + 0.5 * sin(turn); flash *= flash * flash;
-        float mist = smoothstep(0.5, 0.85, n3(vec3(c * 2.0 + ray.xz * 0.9, 3.0)) * 0.6 + n3(vec3(c * 5.0 + ray.xz * 1.6, 6.0)) * 0.4) * smoothstep(0.25, 0.75, n3(vec3(c * 0.7, 8.0)));
-        diffuseColor.rgb = body * (0.74 + 0.5 * flash); diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(own) * 0.8 + 0.12, mist * 0.26); diffuseColor.rgb *= 1.0 - 0.14 * smoothstep(0.05, 0.0, cut1.x) * (1.0 - mist);
-        diffuseColor.rgb *= 1.0 - 0.3 * smoothstep(0.03, 0.0, bit.x); lit = sqrt(own) * flash * 0.09; bump = vec2(bit.z, bit.w) * 0.16; roughnessFactor = 0.07; }
-      else if (skin == 8) { // a dark blue stone with bands that catch the light as you look around
-        vec2 a1 = q + ray.xz * 0.4, g = mat2(0.86, 0.5, -0.5, 0.86) * a1 + one * 9.0; float fibre = n3(vec3(g.x * 1.6, g.y * 15.0, 3.0)) * 0.5 + n3(vec3(g.x * 4.0, g.y * 34.0, 5.0)) * 0.3 + n3(vec3(g * 1.3, 8.0)) * 0.4, sheen = smoothstep(0.42, 0.95, fibre + 0.32 * sin(dot(g, vec2(0.4, 1.1)) + 5.0 * dot(V, leaning(floor(one * 60.0)))) - 0.05);
-        diffuseColor.rgb = own * (0.78 + 0.4 * fibre); lit = vec3(0.03, 0.12, 0.27) * sheen * 0.75; roughnessFactor = 0.16; }
-      else { // black glass with a little dust of stars at two depths
-        float cloud = n3(vec3(q + ray.xz * 0.8, 4.0)) * n3(vec3((q + ray.xz * 0.5) * 2.1, 9.0)); diffuseColor.rgb = own * 0.9; lit = vec3(0.045, 0.02, 0.12) * smoothstep(0.05, 0.75, cloud);
-        for (int i = 0; i < 2; i++) { vec2 g = (q + ray.xz * (0.3 + float(i) * 0.6)) * (4.0 + 3.0 * float(i)) + float(i) * 7.3, c = floor(g); float big = h3(vec3(c, 6.0)); lit += mix(vec3(0.7, 0.6, 1.0), vec3(1.0, 0.85, 0.6), h3(vec3(c, 4.0))) * smoothstep(0.05 + 0.06 * big, 0.0, distance(fract(g), 0.25 + 0.5 * vec2(h3(vec3(c, 1.0)), h3(vec3(c, 2.0))))) * step(0.84, h3(vec3(c, 3.0))) * (0.25 + 0.55 * big); }
-        roughnessFactor = 0.1; }
-      diffuseColor.rgb *= (0.96 + 0.08 * h3(vec3(square, 5.0))) * (1.0 - 0.45 * smoothstep(0.016, 0.004, gap)); bump = (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.015 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.04, 0.0, far) * 0.2; }
+    else if (skin == 9) { // a satellite: gold foil blankets, solar cells under glass, brushed titanium. No painted lines: every edge is only a bend in the surface
+      float day = smoothstep(0.02, 0.7, page.r); vec2 in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0; float gap = min(far.x, far.y), w = 0.7 * (fwidth(q.x) + fwidth(q.y));
+      if (deep > 1.5) { bool tall = abs(q.x) > abs(q.y); vec2 p = tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall); float mean1 = max(textureLod(scan, vec2(0.5), 12.0).g, 0.01), brush = textureGrad(scan, p * 0.34, dFdx(p) * 0.34, dFdy(p) * 0.34).g / mean1, fine1 = textureGrad(scan, p * 0.9 + 0.3, dFdx(p) * 0.9, dFdy(p) * 0.9).g / mean1, up1 = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
+        float corner = length(max(abs(q) - 2.6, 0.0)) / 2.5, heat1 = clamp(corner * corner * 0.95 + 0.4 * (1.0 - up1) * smoothstep(0.1, 0.8, corner + 0.35 * n3(vec3(p * 0.7, 2.0))) + 0.12 * (n3(vec3(p * vec2(1.1, 3.0), 5.0)) - 0.5), 0.0, 1.0); vec3 film = mix(vec3(1.0, 0.86, 0.6), vec3(0.78, 0.56, 0.72), smoothstep(0.35, 0.65, heat1)); film = mix(film, vec3(0.5, 0.64, 0.95), smoothstep(0.65, 0.95, heat1)); // the colours hot titanium takes on: straw, violet, blue
+        vec3 metal1 = vec3(0.5, 0.485, 0.465) * mix(1.0, brush * 0.7 + fine1 * 0.3, 0.5); metal1 *= mix(vec3(1.0), film, 0.42 * smoothstep(0.08, 0.55, heat1)); diffuseColor.rgb = metal1; shiny = 1.0; roughnessFactor = 0.27 + 0.1 * (fine1 - 1.0); bump = (tall ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (fine1 + brush - 2.0) * 0.16;
+        float along = tall ? q.y : q.x, band = tall ? V.z : V.x; lit = metal1 * (0.13 + 0.42 * exp(-pow(along * 0.32 - band * 2.0 + 0.5, 2.0) * 1.6)) * mix(0.5, 1.0, day); }
+      else if (deep < 0.5) { float turn1 = floor(4.0 * h3(vec3(square, 13.0))) * 1.5708; mat2 r1 = mat2(cos(turn1), -sin(turn1), sin(turn1), cos(turn1)); vec2 base1 = r1 * q, home1 = vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))), gx = r1 * dFdx(q), gy = r1 * dFdy(q);
+        vec2 big1 = pow(textureGrad(scan, base1 * 0.07 + home1, max(abs(gx), 0.09) * 0.07, max(abs(gy), 0.09) * 0.07).rg, vec2(0.4545)) * 2.0 - 1.0, mid1 = pow(textureGrad(scan, base1 * 0.27 + home1.yx, gx * 0.27, gy * 0.27).rg, vec2(0.4545)) * 2.0 - 1.0; vec2 n = big1 * 1.9 + mid1 * 0.16; n = vec2(n.x, -n.y) * r1; // few, large folds with only a little fine crinkle in them
+        vec2 pull = side1 * (1.0 - smoothstep(0.0, 0.3, far)); bump = n * 0.62 + pull * 0.42; vec3 N = normalize(vec3(bump.x, 1.0, bump.y)), R = reflect(-V, N); float key = pow(saturate(dot(R, normalize(vec3(-0.42, 0.8, -0.42)))), 34.0), soft1 = smoothstep(-0.35, 0.75, dot(R, normalize(vec3(-0.45, 0.45, -0.75))));
+        vec3 GOLD = vec3(1.0, 0.6, 0.17), body = mix(vec3(0.3, 0.115, 0.012), GOLD, soft1); diffuseColor.rgb = body; shiny = 1.0; roughnessFactor = 0.13; lit = (body * (0.1 + 0.34 * soft1) + vec3(1.0, 0.86, 0.56) * key * 0.7) * mix(0.5, 1.0, day); }
+      else { const float RAIL = 0.045; vec2 g2 = (in1 - RAIL) / (1.0 - 2.0 * RAIL) * 2.0, f = fract(g2), a = abs(f - 0.5); float w2 = w * 2.2, inside = smoothstep(0.478 + w2 * 0.5, 0.478 - w2 * 0.5, max(a.x, a.y)) * smoothstep(0.85 + w2, 0.85 - w2, a.x + a.y), rail = smoothstep(RAIL + w * 0.5, RAIL - w * 0.5, gap); // two by two cells with cut corners
+        float bus = max(smoothstep(0.011 + w2 * 0.5, 0.011 - w2 * 0.5, abs(f.x - 0.27)), smoothstep(0.011 + w2 * 0.5, 0.011 - w2 * 0.5, abs(f.x - 0.73))), fade1 = 1.0 - smoothstep(0.35, 0.9, w2 * 26.0), thread = smoothstep(0.36, 0.5, abs(fract(f.y * 26.0) - 0.5)) * fade1; vec2 which = floor(g2) + square * 2.0; float own1 = h3(vec3(which, 4.0)) - 0.5, grain1 = textureGrad(scan, q * 0.37, dFdx(q) * 0.37, dFdy(q) * 0.37).g;
+        float edge1 = pow(1.0 - saturate(V.y), 1.4), sweep = exp(-pow(dot(q - V.xz * 5.0, vec2(0.5, 0.36)) + 1.4, 2.0) * 0.35); vec3 cell = mix(vec3(0.006, 0.016, 0.075), vec3(0.012, 0.055, 0.25), 0.35 + 0.5 * sweep + 0.12 * own1); cell = mix(cell, vec3(0.05, 0.03, 0.2), 0.55 * edge1); cell *= 0.92 + 0.16 * grain1; vec3 silver = vec3(0.6, 0.62, 0.65);
+        vec3 c = mix(vec3(0.33, 0.35, 0.39), cell, inside); c = mix(c, silver, inside * (bus * 0.85 + thread * 0.13)); diffuseColor.rgb = c; roughnessFactor = 0.06; lit = cell * inside * (0.5 + 0.9 * sweep) * mix(0.6, 1.0, day); shiny = 0.0; bump = vec2(own1, h3(vec3(which, 6.0)) - 0.5) * 0.016;
+        vec3 metal1 = vec3(0.5, 0.485, 0.465); diffuseColor.rgb = mix(diffuseColor.rgb, metal1, rail); shiny = rail; roughnessFactor = mix(roughnessFactor, 0.3, rail); lit = mix(lit, metal1 * 0.18 * mix(0.5, 1.0, day), rail); vec2 lip = smoothstep(0.0, RAIL * 0.35, far) * (1.0 - smoothstep(RAIL * 0.6, RAIL, far)); bump += side1 * ((1.0 - smoothstep(0.0, RAIL * 0.4, far)) - (1.0 - smoothstep(RAIL * 0.6, RAIL * 1.15, far)) * smoothstep(RAIL * 0.4, RAIL * 0.6, far)) * 0.4; } }
   }`)
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = max(metalnessFactor, shiny);')
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz);')
@@ -1070,9 +1217,9 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const off = Math.hypot(p.x0 - x, p.z0 - z)
       if (p.cell !== i) {
         p.cell = i; p.x = x; p.z = z
-        if (instant) { p.x0 = x; p.z0 = z; p.y0 = 0; p.move = null; p.awake = true } else { const end = jump(p, x, z, now, p === grabbed || p.dropped); if (game.last?.to === i) { hitAt = end - 45; mover = p } }
+        if (instant) { p.x0 = x; p.z0 = z; p.y0 = 0; p.move = null; p.warp = 0; p.awake = true } else if (game.last?.bent === 'blink' && game.last.to === i) { p.warp = now + 120; hitAt = now + 420; hitWith('hole', p.x0, p.z0, 0, now) } else { const end = jump(p, x, z, now, p === grabbed || p.dropped); if (game.last?.to === i) { hitAt = end - 45; mover = p } }
         p.dropped = false; p.want = 0
-      } else if (!p.move && p !== grabbed && off > 0.01) jump(p, x, z, now, true) // put back after a refused drop
+      } else if (!p.move && !p.warp && p !== grabbed && off > 0.01) jump(p, x, z, now, true) // put back after a refused drop
       if (p.k !== q.k) { p.k = q.k; p.swap = p.move ? p.move.t + p.move.ms : now }
       if (p.burst) {} else if (game.alive[q.s]) { p.mesh.material = mats[q.s]; p.stone = 0 } else if (p.mesh.material !== stone && !p.stone) {
         const k = game.at.findIndex(r => r?.k === 'k' && r.s === q.s), c = board.cells[k >= 0 ? k : board.home[q.s][4]].mid
@@ -1084,12 +1231,12 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const l = game.last && [board.cells[game.last.from].mid, board.cells[game.last.to].mid], d = l ? Math.hypot(l[1][0] - l[0][0], l[1][1] - l[0][1]) || 1 : 1
       if (mover?.move) mover.move.mute = true // the capture makes the sound
       if (instant || !l) p.mesh.removeFromParent()
-      else fading.push({ mesh: p.mesh, t: hitAt, x: p.x, z: p.z, late: p.move && { t: now, x: p.x0, y: p.y0, z: p.z0 }, dx: (l[1][0] - l[0][0]) / d, dz: (l[1][1] - l[0][1]) / d, k: p.k, s: p.s, color: p.mesh.material.userData.rain ? RAINBOW : p.mesh.material.color, by: colors[game.at[game.last?.to]?.s], how: effect, gift })
+      else fading.push({ mesh: p.mesh, t: hitAt, x: p.x, z: p.z, late: p.move && { t: now, x: p.x0, y: p.y0, z: p.z0 }, dx: (l[1][0] - l[0][0]) / d, dz: (l[1][1] - l[0][1]) / d, k: p.k, s: p.s, color: p.mesh.material.userData.rain || p.mesh.material.color, by: colors[game.at[game.last?.to]?.s], how: effect, gift })
     }
     dirty = true
   }
   function recolor(list) { // same board, new colours
-    colors = list; list.forEach((c, i) => { if (!!mats[i].userData.rain !== (c === RAINBOW)) { const old = mats[i], now = mats[i] = candy(c); for (const p of pieces.values()) if (p.mesh.material === old) p.mesh.material = now; old.dispose() } else if (c !== RAINBOW) mats[i].color.set(c) }); if (classic()) paint(); if (own >= 0) ringMat.color.set(colors[own]); dirty = true
+    colors = list; list.forEach((c, i) => { if (mats[i].userData.rain !== DREAMY.find(d => d === c)) { const old = mats[i], now = mats[i] = candy(c); for (const p of pieces.values()) if (p.mesh.material === old) p.mesh.material = now; old.dispose() } else if (!DREAMY.includes(c)) mats[i].color.set(c) }); if (classic()) paint(); if (own >= 0) ringMat.color.set(colors[own]); dirty = true
   }
   // ---------- the end: the losers explode and are left standing in grey stone, confetti flies in from outside the picture ----------
   // chunks and paper: written once, then the graphics card alone works out where each one is at any moment
@@ -1139,21 +1286,42 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
   const paper = new T.Mesh(paperShape, ink(false, true)) // the chunks of exploding pieces
   // two more layers right in front of the camera, so it falls over the whole screen: paper, and small solid pawns
   const layer = (geo, n) => { const g = new T.InstancedBufferGeometry(); g.index = geo.index; for (const k of ['position', 'normal']) g.setAttribute(k, geo.attributes[k]); for (const k in slots) g.setAttribute(k, new T.InstancedBufferAttribute(new Float32Array(n * slots[k]), slots[k])); g.instanceCount = 0; g.most = n; return g }
-  const rain = [new T.Mesh(layer(new T.PlaneGeometry(1, 1), MANY), ink(true)), new T.Mesh(layer(SHAPES.p, MINIS), ink(true, true))]
+  const few = g => { const W = 73, n = g.attributes.position.count, H = n / W; if (H % 1) return g; const rows = []; for (let i = 0; i < H - 1; i += 4) rows.push(i); rows.push(H - 1); const idx = []; for (let r = 0; r < rows.length - 1; r++) for (let j = 0; j < W - 1; j += 6) { const a = rows[r] * W + j, c = rows[r + 1] * W + j; idx.push(a, a + 6, c + 6, a, c + 6, c) } const out = new T.BufferGeometry(); for (const k in g.attributes) out.setAttribute(k, g.attributes[k]); out.setIndex(idx); return out } // the peon in the confetti: only some of its rings (bake.mjs spins it in 72 steps)
+  const rain = [new T.Mesh(layer(new T.PlaneGeometry(1, 1), MANY), ink(true)), new T.Mesh(layer(few(SHAPES.p), MINIS), ink(true, true))]
   for (const o of [paper, ...rain]) { o.frustumCulled = false; o.raycast = () => {} }
   let ended = false, endAt = 0, last = null
   const hot = new T.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
-  function prepare() { // builds the drawing programs of captures and the finale ahead of time, so nothing stalls when they first show
+  function prepare() { if (prepared === quality) return; prepared = quality // builds the drawing programs of captures and the finale ahead of time, so nothing stalls when they first show
     const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
     g.add(new T.Mesh(SHAPES.p, hot), new T.Mesh(SHAPES.p, candy(colors[0], fx)), new T.Mesh(SHAPES.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)))
-    g.add(new T.Mesh(signs['!'][0], glaze['!'])); gl.compile(g, cam, scene)
+    g.add(new T.Mesh(signs['!'][0], glaze['!']), new T.Mesh(SHAPES.p, candy('#ffffff')), new T.Mesh(SHAPES.p, candy(RAINBOW)), new T.Mesh(SHAPES.p, candy(GLOOM)), new T.Mesh(SHAPES.p, candy(RIFT)), new T.Mesh(outline.geometry, line), new T.Mesh(inside.geometry, inside.material), new T.Mesh(chip, new T.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false })))
+    both(g).then(async () => { const f = new T.Group(); for (const m of [bright, soften]) f.add(new T.Mesh(sheet.children[0].geometry, m)); gl.setRenderTarget(halos[0]); try { gl.compile(f, flatCam) } finally { gl.setRenderTarget(null) } await warm('slate') }) // the plain board too: every match can start on it
   }
+  let prepared = ''
   const any = (a, b) => a + Math.random() * (b - a)
   function bit(o, shape = paperShape) { // o: x y z, vx vy vz, t (ms), life, drag, g, a (size), sway, color
     const i = shape.instanceCount; if (i >= (shape.most || MANY)) return
     const A = shape.attributes, u = new T.Vector3(any(-1, 1), any(-1, 1), any(-1, 1)).setLength(o.a), c = tone.set(o.color)
     A.from.setXYZ(i, o.x, o.y, o.z); A.push.setXYZW(i, o.vx, o.vy, o.vz, o.drag); A.when.setXYZW(i, (o.t - endAt) / 1000, o.life, o.g, o.sway || 0); A.turn.setXYZW(i, u.x, u.y, u.z, any(3, 12)); A.ink.setXYZ(i, c.r, c.g, c.b)
     shape.instanceCount = i + 1
+  }
+  function cannons(inks, lead, share = 1) {
+    const rich = quality === 'high'
+    // two cannons beside the lower corners, then a long fall from above. Everything starts outside the picture. Near ones are big and quick, far ones small and slow
+    const t = Math.tan(cam.fov * Math.PI / 360), midX = 2 * view.x / rect.width, midY = -2 * view.y / rect.height
+    for (const [k, most] of [[0, (rich ? 760 : 260) * share], [1, (rich ? 80 : 30) * share]]) for (let i = 0; i < most; i++) {
+      const d = 5 + 15 * Math.random() ** 0.8, h = d * t, w = h * cam.aspect, X = midX * w, Y = midY * h, shot = i % 2, side = i % 4 < 2 ? 1 : -1, slow = Math.sqrt(h), a = k ? any(0.26, 0.42) : any(0.09, 0.17), out = a * 1.5, volley = i % 3
+      const color = inks[Math.floor(Math.random() * inks.length)]
+      bit(shot ? { x: X + side * (w * any(1.04, 1.2) + out), y: Y - h * any(0.35, 1.05), z: -d, vx: -side * w * any(0.7, 3), vy: h * any(2.6, 5.6), vz: 0, t: endAt + lead + volley * 520 + any(0, 200), life: 9, drag: 1.7, g: slow * 2.6, a, sway: 1, color }
+        : { x: X + w * any(-1.15, 1.15), y: Y + h * any(1.08, 1.4) + out, z: -d, vx: any(-0.4, 0.4), vy: -slow * any(0.3, 0.9), vz: 0, t: endAt + lead + 600 + any(0, 5200), life: 10, drag: 1.7, g: slow * any(1.7, 2.8), a, sway: 2, color }, rain[k].geometry)
+    }
+  }
+  const written = () => { for (const g of [paperShape, ...rain.map(r => r.geometry)]) for (const k in slots) g.attributes[k].needsUpdate = true }
+  function shower(color, x, z) { // a prize: paper in one colour only, first out of the spot where she popped
+    if (calm) return; ended = true; endAt = performance.now(); paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0)
+    const inks = color === RAINBOW ? ['#ff5a5f', '#ffcf24', '#12b168', '#10a9eb', '#8a4fe0', '#ff7ab8'] : [color]
+    for (let i = 0; i < 55; i++) { const u = any(0, 6.28), w = any(0.6, 3.6); bit({ x, y: 1.7, z, vx: Math.cos(u) * w, vy: any(0.6, 5), vz: Math.sin(u) * w, t: endAt + 170, life: any(0.8, 1.7), drag: 1.3, g: 10, a: any(0.05, 0.13), color: inks[i % inks.length] }) }
+    cannons(inks, 550, 0.236); written()
   }
   function finish(winners, instant, plain) { // armies that won. plain: no confetti, the computer beat you
     if (ended) return
@@ -1171,16 +1339,9 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       bit({ x: p.x + Math.cos(u) * 0.16, y: high, z: p.z + Math.sin(u) * 0.16, vx: Math.cos(u) * w, vy: any(1.6, 5.6), vz: Math.sin(u) * w, t: p.burst, life: any(0.8, 1.7), drag: 1.1, g: 13, a: any(0.05, 0.13) * (i % 5 ? 1 : 1.5), color: i % 3 ? colors[p.s] : LOOK.stone })
     }
     if (!plain) {
-      // two cannons beside the lower corners, then a long fall from above. Everything starts outside the picture. Near ones are big and quick, far ones small and slow
-      const inks = [...winners.map(s => colors[s]), ...winners.map(s => colors[s]), '#ffffff', '#ffcf24', '#ff7ab8', '#10a9eb'], t = Math.tan(cam.fov * Math.PI / 360), midX = 2 * view.x / rect.width, midY = -2 * view.y / rect.height
-      for (const [k, most] of [[0, rich ? 760 : 260], [1, rich ? 80 : 30]]) for (let i = 0; i < most; i++) {
-        const d = 5 + 15 * Math.random() ** 0.8, h = d * t, w = h * cam.aspect, X = midX * w, Y = midY * h, shot = i % 2, side = i % 4 < 2 ? 1 : -1, slow = Math.sqrt(h), a = k ? any(0.26, 0.42) : any(0.09, 0.17), out = a * 1.5, volley = i % 3
-        const color = inks[Math.floor(Math.random() * inks.length)]
-        bit(shot ? { x: X + side * (w * any(1.04, 1.2) + out), y: Y - h * any(0.35, 1.05), z: -d, vx: -side * w * any(0.7, 3), vy: h * any(2.6, 5.6), vz: 0, t: endAt + 1300 + volley * 520 + any(0, 200), life: 9, drag: 1.7, g: slow * 2.6, a, sway: 1, color }
-          : { x: X + w * any(-1.15, 1.15), y: Y + h * any(1.08, 1.4) + out, z: -d, vx: any(-0.4, 0.4), vy: -slow * any(0.3, 0.9), vz: 0, t: endAt + 1900 + any(0, 5200), life: 10, drag: 1.7, g: slow * any(1.7, 2.8), a, sway: 2, color }, rain[k].geometry)
-      }
+      cannons([...winners.map(s => colors[s]), ...winners.map(s => colors[s]), '#ffffff', '#ffcf24', '#ff7ab8', '#10a9eb'], 1300)
     }
-    for (const g of [paperShape, ...rain.map(r => r.geometry)]) for (const k in slots) g.attributes[k].needsUpdate = true
+    written()
   }
   function finale(now) {
     for (const p of pieces.values()) {
@@ -1195,22 +1356,29 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
   // a prize after a win: your pawn takes a queen and the new board falls out of her
   let gift = null, wrapped = null
   const throwAway = b => { b.removeFromParent(); b.children.forEach(m => m.material.dispose()) }
+  const both = async g => { for (const to of [null, glass]) { gl.setRenderTarget(to); let job; try { job = gl.compileAsync(g, cam, scene) } catch {} finally { gl.setRenderTarget(null) } await job; hold() } } // on the screen, and in the reflection: two different programs
   async function wrap(id) { // made before the scene starts, so nothing has to wait when she bursts
-    await warm(id); mini || portrait(id, '#ffffff', ''); const box = new T.Group(), up = 1 / G ** 3 / 2 + 0.05
+    await warm(id); mini || makeMini(); const box = new T.Group(), up = 1 / G ** 3 / 2 + 0.05
     for (const o of mini.parts) { const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), { light: 0, dark: 1 }[o.userData.look] ?? 2), base = mat.onBeforeCompile, m = new T.Mesh(o.geometry, mat); mat.onBeforeCompile = p => { base(p); p.uniforms.on = { value: 0 } }; mat.userData.own.room.value.copy(o.material.userData.own.room.value); m.userData = { look: o.userData.look, skin, mini: true }; m.position.y = up; m.castShadow = m.receiveShadow = true; put_on(m, BOARDS[id]); box.add(m) }
-    await gl.compileAsync(box, cam, scene).catch(() => {}); if (wrapped) throwAway(wrapped); wrapped = box
+    await both(box); if (wrapped) throwAway(wrapped); wrapped = box
   }
   function hand(g, x, z, at) {
     gift = { ...g, at, told: false }; if (!g.id || !wrapped) return // an effect has nothing to drop
-    const up = 1 / G ** 3 / 2 + 0.05; gift.box = wrapped; wrapped = null; gift.box.visible = false; scene.add(gift.box)
-    gift.body = falling([1.3, up, 1.3], [x * 0.6, 1, z], [-x * 0.6, 6.2, 1.9], [6, 0.9, 0.3]) // tried out: one full flip, lands face up in front of the pawn
+    gift.box = wrapped; wrapped = null; gift.box.visible = false; scene.add(gift.box); gift.body = (planned || planGift(x, z))(); planned = null
+  }
+  let planned = null
+  function planGift(x, z) { // tries the throw out in advance: it has to land face up in front of the pawn, never on it
+    const up = 1 / G ** 3 / 2 + 0.05, tx = x * 0.4, tz = Math.min(2.5, z + 2.5); let best = null
+    for (const go of [0.7, 0.85]) for (let spin = 4; spin <= 8; spin += 0.5) { const make = () => falling([1.3, up, 1.3], [x, 1.7, z], [(tx - x) * go, 5.6, (tz - z) * go], [spin, 0.6, 0.2]), b = make(); let r = null; for (let i = 0; i < 90 && !r?.rest; i++) r = b.tick(1 / 30)
+      const off = Math.hypot(b.pos.x - tx, b.pos.z - tz) + (r.up > 0.99 && r.rest ? 0 : 99); if (!best || off < best.off) best = { off, make, x: b.pos.x, z: b.pos.z } }
+    planned = best.make; planned.off = best.off; planned.gap = best.z - z; return planned
   }
   function unhand() { if (gift?.box) throwAway(gift.box); gift = null }
   function handing(now, dt) {
     const g = gift, t = (now - g.at) / 1000; if (t < 0) return; if (!g.told && t > (g.body ? 1.1 : 0.9)) { g.told = true; g.open() }
     if (!g.body || g.rest) return
-    const { hit, rest } = g.body.tick(dt), grow = Math.min(1, t / 0.21); if (hit > 1) on.sound('land', hit > 3 ? 'k' : 'p')
-    g.box.visible = true; g.box.position.copy(g.body.pos); g.box.quaternion.copy(g.body.rot); g.box.scale.setScalar(Math.max(0.01, 1 - (1 - grow) ** 3)); g.rest = rest; return true // its shadow moves with it
+    const { hit, rest } = g.body.tick(dt), grow = Math.min(1, t / 0.26); if (hit > 1) on.sound('land', hit > 3 ? 'k' : 'p')
+    g.box.visible = true; g.box.position.copy(g.body.pos); g.box.quaternion.copy(g.body.rot); g.box.scale.setScalar(Math.max(0.01, 1 + 2.7 * (grow - 1) ** 3 + 1.7 * (grow - 1) ** 2)); g.rest = rest; return true // its shadow moves with it
   }
   function setOwn(s) { // rings under one player's pieces (2v2: which ones are mine)
     if (s === own && [...pieces.values()].every(p => !!p.ring === (p.s === s && p.mesh.material !== stone))) return
@@ -1239,6 +1407,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
           y = m.y * (1 - t) + 4 * t * (1 - t) * m.up
           flat = m.up ? 0.13 * Math.abs(1 - 2 * t) : 0 // stretched while fast, round at the top
         } else { x = p.x; z = p.z; if (!p.move.mute) on.sound('land', p.k); p.move = null; land(p); beat(x, z) }
+      } else if (p.warp) { active = true; if (now >= p.warp + 620) { x = p.x; z = p.z; ox = x; oz = z; p.warp = 0; p.born = now; on.sound('land', p.k); beat(x, z) } // gone here, there a moment later
       } else if (p === grabbed) { active = true; x = p.gx; z = p.gz; x = p.x0 + (x - p.x0) * Math.min(1, dt * 28); z = p.z0 + (z - p.z0) * Math.min(1, dt * 28); y = p.y0 + (0.42 - p.y0) * Math.min(1, dt * 16) }
       if (p.hop) { // the king bounces when its player talks: one big hop, one small
         const t = now - p.hop
@@ -1256,6 +1425,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       p.tx += (vx - p.tx) * soft; p.tz += (vz - p.tz) * soft
       p.x0 = x; p.z0 = z; p.y0 = y
       let grow = 1
+      if (p.warp) { const t = Math.max(0, now - p.warp) / 260; grow = Math.max(0.001, 1 - t * t) }
       if (p.gone) { const t = (now - p.gone) / 170; grow = t < 0 ? 1 : Math.max(0.001, 1 - t * t); active = true }
       if (p.born) { const t = (now - p.born) / 340, u = t - 1; if (t >= 1) p.born = 0; else grow = t < 0 ? 0.001 : Math.max(0.001, 1 + 2.7 * u * u * u + 1.7 * u * u); active = true }
       let shake = 0
@@ -1273,9 +1443,15 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     for (let i = fading.length; i--;) { // a taken piece: white, red, white, knocked back, then it crumbles into chips
       const f = fading[i], t = (now - f.t) / 1000
       busy = true
+      if (f.how === 'turn' && t >= 0) { // a prize: she pops up, spins, and is the board
+        if (!f.popped) { f.popped = true; on.pop?.(1); hand(f.gift, f.x, f.z, now + 170); shower(f.by, f.x, f.z) }
+        const k = Math.min(1, t / 0.21), e = k * (2 - k), s = t < 0.13 ? 1 + 0.3 * Math.sin(t / 0.13 * Math.PI / 2) : 1.3 * Math.max(0, 1 - ((t - 0.13) / 0.08) ** 2)
+        f.mesh.position.set(f.x, (1.7 - 0.73 * s) * e, f.z); f.mesh.scale.setScalar(Math.max(0.001, s)); f.mesh.quaternion.setFromAxisAngle(UP, facing(f.s) + e * 4)
+        if (t > 0.21) { f.mesh.removeFromParent(); fading.splice(i, 1) } dirty = true; continue
+      }
       if (t < 0) { if (f.late) { const l = f.late, k = Math.min(1, (now - l.t) / Math.max(1, f.t - l.t)), e = k * (2 - k); f.mesh.position.set(l.x + (f.x - l.x) * e, l.y * (1 - e) - sunk(f.x, f.z), l.z + (f.z - l.z) * e) } continue } // taken in mid-air (a premove): it still reaches its square first
       if (!f.fx) {
-        on.sound('take', f.k); const s = f.how && hitWith(f.how, f.x, f.z, 1, now, f.by); if (f.gift) hand(f.gift, f.x, f.z, now + (f.how === 'hole' ? 1500 : 160))
+        on.sound('take', f.k); const s = f.how && hitWith(f.how, f.x, f.z, 1, now, f.by); if (f.gift) { hand(f.gift, f.x, f.z, now + (f.how === 'hole' ? 1500 : 160)); shower(f.by, f.x, f.z) }
         if (s?.attach) { const own = new T.Mesh(f.mesh.geometry, new T.MeshBasicMaterial({ color: f.color.clone().convertLinearToSRGB().multiplyScalar(1.4).convertSRGBToLinear() })); own.rotation.y = facing(f.s); s.attach(own, f.dx, f.dz); f.mesh.removeFromParent(); fading.splice(i, 1); dirty = true; continue } // turned afresh: read back from a full half turn, y alone would say 0. Brighter: the kits light a piece dimmer than our board does
         f.fx = { cut: { value: 0 }, flash: { value: 1 }, glow: { value: new T.Color('#fff') } }
         f.mesh.material = candy(f.color, f.fx); f.mesh.castShadow = false
@@ -1330,7 +1506,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     checked = check
     const add = (geo, color, opacity, i, y, wait = -1) => {
       const m = new T.Mesh(geo.rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }))
-      m.position.y = y
+      m.position.y = y; if (wait >= 0) for (const [k, ink, o] of [[1, '#ffffff', 1], [2, '#0d1017', 0.62]]) { const h = geo.parameters, w = 0.034 * k, edge = new T.Mesh(new T.RingGeometry(Math.max(0, (h.innerRadius ?? h.radius) - (h.innerRadius ? w : 0.004)), (h.outerRadius ?? h.radius) + w, 48).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: ink, transparent: true, opacity: o, depthWrite: false })); edge.position.y = -0.0012 * k; edge.renderOrder = -k; m.add(edge) }
       if (i >= 0) { m.position.x = board.cells[i].mid[0]; m.position.z = board.cells[i].mid[1] }
       if (wait >= 0 && !calm) { m.userData.t = now + wait; m.scale.setScalar(0.001) }
       marks.add(m)
@@ -1470,9 +1646,18 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
   const goalPose = () => ({ turn: view.turn, tilt: view.tilt, d: view.d, x: view.x, y: view.y, fov: view.fov })
   const between = (a, b, k) => { const t = mix(half(a.fov), half(b.fov), k); return { turn: mix(a.turn, b.turn, k), tilt: mix(a.tilt, b.tilt, k), d: Math.exp(mix(Math.log(a.d * half(a.fov)), Math.log(b.d * half(b.fov)), k)) / t, x: mix(a.x, b.x, k), y: mix(a.y, b.y, k), fov: Math.atan(t) * 360 / Math.PI } }
   let seen = null // where the camera really is, also while it travels
+  // for the debug panel only: a camera you can turn by hand, a wire picture, and pieces painted by the way their surface points
+  const tools = { wire: false, normals: false, loose: null }, wired = new Set(), compass = new T.MeshNormalMaterial(); let spent = { calls: 0, triangles: 0 }, toolT = 0, turning1 = null; compass.color = new T.Color(1, 1, 1); gl.info.autoReset = false
+  function inspect() { // props and pieces can be new since the last look
+    if (tools.wire) for (const s of [scene, late]) s.traverse(o => { for (const m of [o.material].flat()) if (m && !m.wireframe) { m.wireframe = true; wired.add(m) } }); else { wired.forEach(m => m.wireframe = false); wired.clear() }
+    for (const p of pieces.values()) { const m = p.mesh; if (tools.normals) { if (m.material !== compass) { m.userData.mat = m.material; m.material = compass } } else if (m.material === compass) m.material = m.userData.mat }
+    dirty = true
+  }
+  canvas.addEventListener('contextmenu', e => { if (tools.loose) e.preventDefault() })
+  canvas.addEventListener('wheel', e => { if (!tools.loose) return; e.preventDefault(); tools.loose.zoom = Math.min(3, Math.max(0.12, tools.loose.zoom * Math.exp(e.deltaY * 0.001))); aim() }, { passive: false })
   function aim() {
     const v = seen = trip ? between(trip.from, trip.goal || goalPose(), trip.k) : goalPose(); cam.fov = v.fov
-    place(v.turn + sway.x * SWAY.turn, v.tilt + sway.y * SWAY.tilt, v.d)
+    const l = tools.loose; place(v.turn + sway.x * SWAY.turn + (l ? l.turn : 0), l ? Math.min(1.55, Math.max(0.02, v.tilt + l.tilt)) : v.tilt + sway.y * SWAY.tilt, l ? v.d * l.zoom : v.d)
     cam.setViewOffset(rect.width, rect.height, v.x, v.y, rect.width, rect.height); cam.updateMatrixWorld(); dirty = true
   }
   // ---------- from one screen to the next ----------
@@ -1572,7 +1757,40 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     const auto = gl.autoClear; gl.autoClear = false; pass(finishing, tex, null); gl.autoClear = auto; gl.shadowMap.needsUpdate = due // not cleared: the effects drawn next still need to know what is in front
   }
   function frames() { const { x: w, y: h } = mirror.area.value; if (shot && shot.image.width === w && shot.image.height === h) return; shot?.dispose(); sumUp?.dispose(); shot = new T.FramebufferTexture(w, h); shot.minFilter = shot.magFilter = T.LinearFilter; sumUp = new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false }) }
-  function draw() { gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  // the lens of the film camera. Two layers, as in film work: what is nearer than the sharp distance is smeared out as its own see-through layer, over a background that is gathered without it. So a blurred edge has no outline left
+  let reel = null, eased = 1
+  const far = new T.ShaderMaterial({ vertexShader: 'varying float vD; void main() { vec4 p = vec4(position, 1.0);\n#ifdef USE_INSTANCING\np = instanceMatrix * p;\n#endif\np = modelViewMatrix * p; vD = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying float vD; void main() { gl_FragColor = vec4(vD, 0.0, 0.0, 1.0); }', side: T.DoubleSide }), depths = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter }), melted = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, depthBuffer: false })
+  const LENS = 'uniform sampler2D deep; uniform vec2 px; uniform float focus1, open1; float size1(float d) { return min(abs(d - focus1) / max(d, 0.1) * open1, 1.0); } float close1(float d) { return d < focus1 ? smoothstep(0.05, 0.13, size1(d)) : 0.0; } ' // size1: how wide a point smears, 1 is the most. close1: does it belong to the front layer
+  const bokeh = quad(LENS + `void main() {
+    float d0 = texture2D(deep, at).r, s0 = size1(d0), k0 = close1(d0), turn = 6.28318 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 c0 = texture2D(tex, at).rgb, front = vec3(0.0), back = c0 * c0 * (0.02 * (1.0 - k0) + 1e-4); float nf = 0.0, nb = 0.02 * (1.0 - k0) + 1e-4;
+    for (int i = 0; i < 128; i++) { // denser in the middle, each sample weighs as much as the ring it stands for
+      float r = (float(i) + 0.5) / 128.0, a = float(i) * 2.39996 + turn, ring = 2.0 * r / 128.0; vec2 q = at + vec2(cos(a), sin(a)) * r * px;
+      float d = texture2D(deep, q).r, s = size1(d), k = close1(d); vec3 c = texture2D(tex, q).rgb; c *= c;
+      float w = ring * smoothstep(r - 0.04, r + 0.04, s) / max(s * s, 0.0016) * k; front += c * w; nf += w;
+      float sb = d > d0 ? min(s, mix(s0 * 2.0, 1.0, k0)) : s; w = ring * ((1.0 - k) * smoothstep(r - 0.04, r + 0.04, sb) / max(sb * sb, 0.0016) + smoothstep(0.1, 0.35, d - d0) * 0.004 * k0 / (r * r * r * r + 0.00002)); back += c * w; nb += w;
+    }
+    float over = clamp(nf, 0.0, 1.0); gl_FragColor = vec4(sqrt(mix(back / nb, front / max(nf, 1e-5), over)), over);
+  }`, { deep: { value: null }, px: { value: new T.Vector2() }, focus1: { value: 5 }, open1: { value: 1 } })
+  const melt = quad(LENS + `uniform sampler2D soft1; void main() { // the sharp picture stays where it is sharp; the outline between the two comes from the full picture
+    float s0 = size1(texture2D(deep, at).r), n = 0.0; vec4 sum = vec4(0.0);
+    for (int i = 0; i < 9; i++) { vec2 q = at + (vec2(float(i % 3), float(i / 3)) - 1.0) * px; float w = exp(-9.0 * abs(size1(texture2D(deep, q).r) - s0)); sum += texture2D(soft1, q) * w; n += w; }
+    sum /= n; gl_FragColor = vec4(mix(texture2D(tex, at).rgb, sum.rgb, max(smoothstep(0.02, 0.09, s0), smoothstep(0.0, 0.1, sum.a))), 1.0);
+  }`, { soft1: { value: null }, deep: { value: null }, px: { value: new T.Vector2() }, focus1: bokeh.uniforms.focus1, open1: bokeh.uniforms.open1 })
+  function lens(f) { // the sharp picture in, the one through the lens out
+    const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 2), b = Math.ceil(h / 2), MOST = 0.03; if (melted.width !== a || melted.height !== b) { melted.setSize(a, b); depths.setSize(w, h) }
+    const hid = [marks, splash, danger, looking, arrows, signsUp, spots, auras, strikes].filter(o => o.visible), back = scene.background, due = gl.shadowMap.needsUpdate; hid.forEach(o => o.visible = false); scene.background = null; scene.overrideMaterial = far; gl.shadowMap.needsUpdate = false
+    gl.setRenderTarget(depths); gl.setClearColor(new T.Color(90, 0, 0), 1); gl.clear(); gl.render(scene, cam); gl.setRenderTarget(null); gl.setClearColor(0x000000, 0); scene.overrideMaterial = null; scene.background = back; hid.forEach(o => o.visible = true)
+    const u = bokeh.uniforms; u.deep.value = depths.texture; u.px.value.set(MOST * h / w, MOST); u.focus1.value = f.focus; u.open1.value = 0.11 * f.lens / (2 * f.focus * Math.tan(f.fov * Math.PI / 360)) / MOST
+    pass(bokeh, shot, melted); melt.uniforms.soft1.value = melted.texture; melt.uniforms.deep.value = depths.texture; melt.uniforms.px.value.set(1 / a, 1 / b); pass(melt, shot, sumUp); gl.shadowMap.needsUpdate = due; return sumUp.texture
+  }
+  function shoot(now) { const f = reel(now); if (!f) return; reel.now = f; cam.aspect = rect.width / rect.height; f.fov = Math.atan(half(f.fov) * Math.min(f.all ? 2.6 : 1.4, Math.max(1, 1.5 / cam.aspect))) * 360 / Math.PI; cam.fov = f.fov; const off = f.aside && cam.aspect > 1.3 ? -f.aside * rect.width : 0; cam.setViewOffset(rect.width, rect.height, off, 0, rect.width, rect.height); cam.updateProjectionMatrix(); cam.position.set(...f.p); cam.lookAt(...f.at); cam.updateMatrixWorld(); dirty = true }
+  const solid = new T.MeshBasicMaterial({ color: '#000000', polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })
+  function skeleton() { // the wire picture: everything solid black first, its lines on top, so the far side does not shine through
+    const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
+    scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
+  }
+  function draw() { if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
@@ -1615,13 +1833,14 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const v = new T.Vector3(), off = (x, y, z) => { v.set(x, y, z).project(cam); return Math.hypot((v.x + 1) / 2 * rect.width - e.clientX + rect.left, (1 - v.y) / 2 * rect.height - e.clientY + rect.top) }, [x, z] = board.cells[tile].mid
       floor = off(x, 0, z) < off(top.x0, TALL[top.k] * 0.4, top.z0)
     }
-    return { tile, piece: top ? top.cell : -1, floor }
+    return { tile, piece: top ? top.cell : -1, floor, who: mode === 'hall' && top ? top.s : -1, ground: mode === 'hall' && !top && !!p && list.some(o => Math.hypot(p.x - o.x, p.z - o.z) < 7) } // in the menu: whose piece, or the floor as far as you can see it
   }
   const down = new Map()
   let start = null
   canvas.addEventListener('pointerdown', e => {
     if (!board) return
     canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, e)
+    if (tools.loose) { const a = pick(e); if (e.button || (a.piece < 0 && a.tile < 0)) { start = null; letGo(); turning1 = e; return } }
     if (down.size > 1) { start = null; letGo(); return }
     const at = pick(e)
     start = { x: e.clientX, y: e.clientY, at, held: on.grab(at.piece, at.tile), moved: false }
@@ -1632,8 +1851,9 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     jump(p, p.x, p.z, performance.now(), true); dirty = true
   }
   canvas.addEventListener('pointermove', e => {
-    if (!down.has(e.pointerId)) { if (board && e.pointerType === 'mouse') { const a = pick(e); canvas.style.cursor = on.hot(a.piece, a.tile) ? 'pointer' : 'default'; on.look(a.piece, false, a.tile); if (!calm) { sway.tx = (e.clientX - rect.left) / rect.width * 2 - 1; sway.ty = (e.clientY - rect.top) / rect.height * 2 - 1 } } return }
+    if (!down.has(e.pointerId)) { if (board && e.pointerType === 'mouse') { const a = pick(e); canvas.style.cursor = on.hot(a.piece, a.tile, a) ? 'pointer' : 'default'; on.look(a.piece, false, a.tile); on.hover(a, e) } return }
     down.set(e.pointerId, e)
+    if (turning1) { const l = tools.loose; if (l) { l.turn -= (e.clientX - turning1.clientX) * 0.006; l.tilt = Math.min(1.55 - view.tilt, Math.max(0.02 - view.tilt, l.tilt + (e.clientY - turning1.clientY) * 0.006)); aim() } turning1 = e; return }
     if (!start) return
     const dx = e.clientX - start.x, dy = e.clientY - start.y
     if (!start.moved && Math.hypot(dx, dy) < 7) return
@@ -1647,22 +1867,26 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
   })
   function up(e) {
     if (!down.delete(e.pointerId)) return
-    const s = start; start = null
+    turning1 = null; const s = start; start = null
     if (!s) return
+    if (mode === 'hall') return !s.moved && e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile, s.at.floor, s.at)
     if (!s.moved || (!s.held && e.type === 'pointerup' && cellAt(point(e)) === s.at.tile)) return e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile, s.at.floor)
     if (s.held) { const c = e.type === 'pointerup' ? cellAt(point(e)) : -1, p = grabbed; if (p) p.dropped = true; if (!on.drop(c)) { if (p) p.dropped = false; letGo() } else grabbed = null }
   }
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up)
-  canvas.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 })
+  // the view leans with the mouse wherever it is in the window, also over the buttons, and rests only when it has left the window
+  if (!calm) { addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !rect) return; const to = v => Math.max(-1, Math.min(1, v * 2 - 1)); sway.tx = to((e.clientX - rect.left) / rect.width); sway.ty = to((e.clientY - rect.top) / rect.height) }, { capture: true, passive: true }); document.documentElement.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 }) }
 
   let lastFrame = 0
   function frame(now) {
     requestAnimationFrame(frame)
     if (!board) return
-    if (fade) blendIn(now)
+    hold(); if (fade) blendIn(now)
+    if (gl.info.render.calls) { spent = { calls: gl.info.render.calls, triangles: gl.info.render.triangles + Math.round(gl.info.render.lines / 3) }; gl.info.reset() }
+    if ((tools.wire || tools.normals) && now - toolT > 120) { toolT = now; inspect() }
     let stale = dirty // shadows are only redrawn when something that casts one has moved
     const dx = sway.tx - sway.x, dy = sway.ty - sway.y
-    if (Math.abs(dx) + Math.abs(dy) > 0.004 && !grabbed) { sway.x += dx * 0.06; sway.y += dy * 0.06; aim() }
+    if (Math.abs(dx) + Math.abs(dy) > 0.002 && !grabbed) { const k = 1 - Math.exp(-Math.min(50, now - lastFrame) / 160); sway.x += dx * k; sway.y += dy * k; aim() }
     const gap = view.to - view.turn
     if (Math.abs(gap) > 0.0005) { view.turn += gap * 0.12; aim() } else if (gap) { view.turn = view.to; aim() }
     const dt = (now - lastFrame) / 1000; lastFrame = now; if (alive) keepUp(dt * 1000)
@@ -1674,17 +1898,19 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
     if (ended && now - endAt < 14500) finale(now)
     if (struck.length) playing(now)
     if (gift && handing(now, Math.min(0.05, dt))) dirty = stale = true
+    if (reel) shoot(now)
     const dreamy = quality === 'high' && !calm && mats.some(m => m.userData.rain); if (dreamy) dream.value = now / 1000 % 3600
-    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); smoulder(now); if (!dirty && now - lived > (phone ? 32 : 2)) { lived = now; calmFor = 16; draw(); return } }
-    if (!dirty) { if (calmFor < 16 && !close) { refine() } return }
+    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && now - lived > (phone ? 32 : 2)) { lived = now; calmFor = 16; draw(); return } }
+    if (!dirty) { if (calmFor < 16 && !close && !tools.wire) { refine() } return }
     dirty = false; calmFor = 0; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); draw(); on.frame()
   }
   requestAnimationFrame(frame)
 
   return {
     closeUp(o) { close = o; fit() }, use,
+    film(f) { if (!!f !== !!reel) { if (f) eased = ease; else if (ease !== eased) { ease = eased; resize() } } reel = f; if (!f) fit(); dirty = true }, // f(now) -> { p, at, fov, lens, focus }: somebody else holds the camera
     spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
-    build, hall, speak, setDark, setBoards, warm, previs, prime, travel, reskin, pawnPic, wrap, hitWith, recolor, finish, setGame, setOwn, mark, setQuality,
+    build, hall, speak, setDark, setBoards, warm, previs, prime, travel, reskin, pawnPic, wrap, planGift(i) { const [x, z] = board.cells[i].mid, p = planGift(x, z); return [p.off, p.gap] }, hitWith, recolor, finish, setGame, setOwn, mark, setQuality,
     danger: warn, look: tint, ideas, cheer, setSeat,
     setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { top, bottom }; fit() } },
     hop(s) { for (const p of pieces.values()) if ((p.k === 'k' || mode === 'hall') && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },
@@ -1692,6 +1918,15 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const k = [...pieces.values()].find(p => p.s === s && (p.k === 'k' || mode === 'hall')), m = board.cells[board.home[s]?.[4]]?.mid || [0, 0]
       const v = k ? k.mesh.position.clone().setY((mode === 'hall' ? Math.min(k.mesh.position.y, 0.5) : k.mesh.position.y) + (mode === 'hall' ? TALL[k.k] - 0.13 : 2)) : new T.Vector3(m[0], 0.5, m[1])
       v.project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
+    },
+    glow(color) { // the light inside a special piece, blurred to four colours from left to right. The same sums as in candy()
+      const p = [...pieces.values()].find(p => p.mesh.material.userData.rain === color && (p.k === 'k' || mode === 'hall')); if (!p) return null
+      const { sin, cos, max, min, PI } = Math, w = (h, d) => 0.5 + 0.5 * cos(2 * PI * (h + d)), step = (a, b, x) => { const t = max(0, min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }, mixed = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), t1 = dream.value * 0.3, sky1 = [p.x * 0.37, 0, p.z * 0.53]
+      const hue = color === RAINBOW ? h => [0, 0.67, 0.33].map(d => w(h, d)) : color === GLOOM ? h => mixed([0.05, 0.047, 0.06].map(v => v + 0.3 * w(h, 0) ** 3), [0.72, 0.012, 0.025], step(0.9, 1, w(h, 0.42))) : h => mixed(mixed(mixed([0.02, 0, 0.06], [0.42, 0.06, 0.95], w(h, 0) ** 1.6), [0.03, 0.12, 1], step(0.72, 1, w(h, 0.3))), [1, 0.2, 0.03], step(0.93, 1, w(h, 0.56)))
+      return [-0.2, -0.07, 0.07, 0.2].map(x => { const sum = [0, 0, 0]; let n = 0
+        for (const dx of [-0.07, 0, 0.07]) for (const y of [0.1, 0.25, 0.4, 0.55, 0.7, 0.82]) for (const d of [0.03, 0.2, 0.37]) { let s = [x + dx, y - d * 0.3, 0.2 - d].map((v, i) => v * 1.75 + sky1[i]); const [a, b, c] = s; s = [a + 0.42 * sin(b * 2.1 + t1), b + 0.42 * sin(c * 2.1 + t1 * 1.3), c + 0.42 * sin(a * 2.1 + t1 * 0.8)]; const [e, f, g] = s; s = [e + 0.2 * sin(g * 4.3 - t1 * 1.7), f + 0.2 * sin(e * 4.3 - t1 * 1.1), g + 0.2 * sin(f * 4.3 - t1 * 1.4)]
+          const f1 = sin(s[0] * 2) * cos(s[2] * 1.6) + sin(s[1] * 2) * cos(s[0] * 1.6) + sin(s[2] * 2) * cos(s[1] * 1.6), k = 0.25 + (0.5 + 0.5 * sin(f1 * 4.4 + t1)) ** 4; hue(f1 * 0.3 + s[1] * 0.24 + t1 * 0.35 + d * 0.6).forEach((v, i) => sum[i] += v * k); n += k }
+        const grey = (sum[0] + sum[1] + sum[2]) / 3, c = sum.map(v => max(0, grey + (v - grey) * (color === RIFT ? 1.15 : 1.7)) / n), soft1 = color === RAINBOW ? mixed(c, [1, 1, 1], 0.34) : c.map(v => v * (color === GLOOM ? 0.24 : 0.62)); return 'rgb(' + soft1.map(v => Math.round(255 * min(1, v) ** (1 / 2.2))).join(' ') + ')' })
     },
     top(id) { // screen position just above a piece, clear of a "!" or move mark that is already there
       const p = pieces.get(id); if (!p) return null
@@ -1703,6 +1938,7 @@ vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bit
       const v = new T.Vector3(at.reduce((n, p) => n + p.x, 0) / at.length, 0, Math.max(...at.map(p => p.z)) + 0.7).project(cam); return [(v.x + 1) / 2 * rect.width, (1 - v.y) / 2 * rect.height]
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
-    info: () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles }),
+    tool(name, on) { if (name === 'loose') { tools.loose = on ? { turn: 0, tilt: 0, zoom: 1 } : null; aim() } else { tools[name] = on; inspect() } },
+    info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
   }
 }

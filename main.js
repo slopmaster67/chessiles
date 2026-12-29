@@ -5,17 +5,19 @@ import { ding, sound, pop, getVolume, setVolume } from './sound.js'
 import { askGrade } from './bot.js'
 import { createPicker } from './picker.js'
 import { host, join, isHost, newCode, FRIENDS } from './net.js'
-import { climb, PLACEMENT } from './climb.js'
+import { climb, jerome, nondescript, machine, deal, PLACEMENT } from './climb.js'
 import { chaosGlass } from './chaos.js'
+import { createMuseum } from './museum.js'
 import { streakPawn } from './streak.js'
 import { hello, praise, remark } from './ticker.js'
-import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, winRainbow, streak, playedToday, rankOf } from './stuff.js'
-import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash, near, isColor, RAINBOW } from './colors.js'
+import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, winLook, streak, playedToday, rankOf } from './stuff.js'
+import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash, near, isColor, RAINBOW, GLOOM, RIFT, LOOKS } from './colors.js'
 
 const SAY_MS = 6500
 const $ = id => document.getElementById(id)
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
-const dye = (e, hex) => { e.style.setProperty('--c', hex); e.style.setProperty('--on', textOn(hex)); e.toggleAttribute('data-rain', hex === RAINBOW); return e }
+const dye = (e, hex) => { e.style.setProperty('--c', hex); e.style.setProperty('--on', textOn(hex)); e.toggleAttribute('data-rain', [RAINBOW, GLOOM, RIFT].includes(hex)); e.toggleAttribute('data-gloom', hex === GLOOM); e.toggleAttribute('data-rift', hex === RIFT); return e }
+const eloOf = foe => foe.tag ?? foe.elo // some have no rating, or do not say
 const paint = (e, s) => dye(e, seatColor(R, s))
 
 let R = null, room = null, shownMode = null, shownLooks = '', shownSeat = null, from = -1, moves = [], asking = null, lastN = -1
@@ -30,18 +32,22 @@ const ideas = new Map() // seat -> { seat, from, to }
 const nameOf = s => seatName(R, s)
 
 const scene = createScene($('board'), {
-  hot: (piece, tile) => treat ? !treat.hit && [35, 28].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
+  hot: (piece, tile, at) => R?.phase === 'lobby' && !suite ? !!spotOf(at) : suite && !treat ? piece >= 0 : treat ? !treat.hit && !!table2 && [table2.from, table2.to].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
   grab(piece, tile) { // a piece that cannot move lets the tap through to the one behind it
-    if (treat) return !treat.hit && (tile === 35 || piece === 35) ? { cell: 35 } : null
+    if (treat) return !treat.hit && table2 && (tile === table2.from || piece === table2.from) ? { cell: table2.from } : null
+    if (suite) return pickUp(piece)
     if (!(mine() || waiting()) || moves.some(m => m.to === piece || m.to === tile)) return null
     const own = [tile, piece].filter(owns), cell = own.includes(from) ? from : own.find(c => options(c).length) ?? own[0] // the square you touch wins over a tall piece leaning over it
     if (cell === undefined) return null
     held = from === cell; select(cell); return { cell }
   },
-  drop: cell => treat ? cell === 28 && eat() : tryMove(cell),
+  drop: cell => treat ? cell === table2?.to && eat() : suite ? putDown(cell) : tryMove(cell),
   look,
-  tap(piece, tile, floor) {
-    if (treat) { if ([35, 28].some(c => c === piece || c === tile)) eat(); return }
+  hover,
+  tap(piece, tile, floor, at) {
+    if (R?.phase === 'lobby' && !suite) { const s = !busyTap && spotOf(at); if (s) { overT(); $(s).onclick() } return }
+    if (treat) { if (table2 && [table2.from, table2.to].some(c => c === piece || c === tile)) eat(); return }
+    if (suite) return poke(piece)
     look(piece, true, tile)
     if (!mine() && !waiting()) return
     const was = asking, go = c => tryMove(c) || (asking && asking !== was) // asking: the pawn arrived and may choose what to become
@@ -50,8 +56,11 @@ const scene = createScene($('board'), {
     if (other >= 0) select(other); else if (held || ![piece, tile].some(owns)) select(-1)
     held = false
   },
-  frame: placeBubbles, sound,
+  frame: placeBubbles, sound: (...a) => { if (bare !== 'away') sound(...a) }, pop: (...a) => { if (bare !== 'away') pop(...a) },
 })
+setInterval(() => { // names of special pieces take on the light inside the piece
+  for (const e of document.querySelectorAll('[data-rain]:is(.who, .now, .bubble)')) { const c = scene.glow(e.hasAttribute('data-gloom') ? GLOOM : e.hasAttribute('data-rift') ? RIFT : RAINBOW); c?.forEach((v, i) => e.style.setProperty('--q' + (i + 1), v)) }
+}, 700)
 let held = false, looked = -1, dangerTimer = 0
 function look(cell, tapped, tile = -1) { // where a piece can go; for your own, every enemy that sees it; while one is picked, who would see it on the square you point at
   const g = R?.game
@@ -76,12 +85,22 @@ function showTip(who, text, x, y, below) { // x, y: where the tail points
   t.style.left = left + 'px'; t.style.top = top + 'px'; t.style.setProperty('--tail', Math.max(16 - w / 2, Math.min(w / 2 - 16, x - left - w / 2)) + 'px')
 }
 let byeT = 0
+// in the menu your own pawn is a second way to the colours, and the floor one to the boards
+const spotOf = at => !at || going || !R || R.you < 0 || R.paused || $('looks').hidden ? '' : at.who === R.you ? 'teamPick' : at.ground ? 'mine' : ''
+let over = null, busyTap = false
+function overT() { if (over) { clearTimeout(tipTimer); if (tipFor === over) hideTip(); over = null } }
+function hover(at, e) { // a small word beside the mouse. It comes when the mouse rests, and then stays with it
+  const spot = R?.phase === 'lobby' && !suite && !bare && $('picker').hidden ? spotOf(at) : ''; if (!spot) return overT()
+  if (over?.spot !== spot) { overT(); over = { spot } }
+  over.x = e.clientX; over.y = e.clientY; const mine1 = over, show = () => { if (over === mine1 && !going) showTip(mine1, spot === 'mine' ? 'Change board' : R.teams ? 'Change team color' : 'Change color', mine1.x, mine1.y - 5) }
+  if (tipFor === over) { const t = $('tip'), w = t.offsetWidth, left = Math.max(8, Math.min(innerWidth - w - 8, over.x - w / 2)); t.style.left = left + 'px'; t.style.top = Math.max(8, over.y - 5 - t.offsetHeight - 8) + 'px'; t.style.setProperty('--tail', Math.max(16 - w / 2, Math.min(w / 2 - 16, over.x - left - w / 2)) + 'px') } else { clearTimeout(tipTimer); tipTimer = setTimeout(show, 340) }
+}
 function hideTip() { if (!tipFor) return; tipFor = null; $('tip').classList.add('bye'); clearTimeout(byeT); byeT = setTimeout(() => $('tip').hidden = true, 150) }
 function tipOn(e) { const r = e.getBoundingClientRect(), below = r.top < 89; if (r.width && e.dataset.tip) showTip(e, e.dataset.tip, r.left + r.width / 2, below ? r.bottom : r.top, below) }
 addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return
   const on = e.target.closest?.('[data-tip]'); if (on && on === tipFor) return
-  clearTimeout(tipTimer); hideTip()
+  clearTimeout(tipTimer); hideTip(); over = null
   if (on) tipTimer = setTimeout(() => on.isConnected && tipOn(on), 420)
 })
 addEventListener('pointerdown', e => { clearTimeout(tipTimer); hideTip() }, true)
@@ -161,6 +180,10 @@ function flow(fn) { // the menu stays and only its contents change: buttons glid
     else if (e.id === 'lobby') { if (w[1] !== e.offsetHeight) e.animate({ height: [w[1] + 'px', e.offsetHeight + 'px'], overflow: ['clip', 'clip'] }, o) }
     else if (w[0] !== e.offsetWidth) e.animate({ width: [w[0] + 'px', e.offsetWidth + 'px'], flex: ['none', 'none'] }, o) }
 }
+function dim() { // after a match, on the way to the prize: the picture fades out, and softly in again
+  going = true; document.body.classList.add('moving', 'dim'); hideTip(); picker.close()
+  setTimeout(() => { going = false; try { render() } finally { setTimeout(() => document.body.classList.remove('moving', 'dim'), 90) } }, 450)
+}
 let screenNow = null
 function draw() {
   if (R.phase !== 'lobby' || R.you < 0) suite = null
@@ -168,10 +191,10 @@ function draw() {
   const next = R.phase === 'lobby' ? suite ? 'suite' : 'lobby ' + R.mode : treat ? 'treat' : 'play', was = screenNow; screenNow = next
   if (bare === 'away' && R.phase !== 'lobby') strip('') // the match began while nobody was at the menu
   if (going) return // on its way already: the newest state is drawn when it arrives
-  if (!was || was === next) render(); else if (was.startsWith('lobby') && next.startsWith('lobby')) flow(render); else change()
+  if (!was || was === next) render(); else if (was.startsWith('lobby') && next.startsWith('lobby')) flow(render); else if (next === 'treat') dim(); else change()
 }
 function render() {
-  document.body.classList.toggle('treat', !!treat && !treat.done); if (treat) { drawTreat(); $('end').hidden = false; return }
+  document.body.classList.toggle('treat', !!treat && !treat.done); if (treat) { drawTreat(); $('end').hidden = !treat.done; for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; document.body.classList.remove('suite'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Menu'; drawNames(); return }
   const g = R.game, inLobby = R.phase === 'lobby'
   if (inLobby && R.you >= 0 && performance.now() - pickedAt < 400) tintMe(picked) // an older answer from the host must not undo my drag
   const sides = [0, 1].map(a => R.seats.filter((_, s) => army(s) === a).map(s => s.board).find(b => b && b !== 'slate') || 'slate'), square = !inLobby && MODES[R.mode].board === 'square'
@@ -188,7 +211,7 @@ function render() {
     if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
   }
   if (g && lastN >= 0 && g.n > lastN) announce(g)
-  if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7) playedToday()
+  if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage') playedToday()
   if (g?.over && shown && !shown.over && R.you >= 0 && g.over.team === MODES[R.mode].teams[R.you]) prize()
   if (g && shown && g.n === shown.n + 1 && g.mode === shown.mode && !g.events.some(e => e.why === 'resign' || e.why === 'time')) {
     judge(shown, g)
@@ -207,7 +230,7 @@ function render() {
   lastN = g ? g.n : -1
   marks(); drawIdeas()
 
-  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : 'Menu'; document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
+  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : 'Menu'; document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = $('shown').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
   $('invite').hidden = inLobby; $('resign').hidden = inLobby || R.you < 0 || !!g?.over || !g?.alive[army()]
   if (R.you < 0) $('chat').hidden = true
   drawNames(); if (inLobby) drawLobby(); else picker.close()
@@ -223,7 +246,7 @@ function render() {
     const t = g.over.team, won = R.seats.map((_, s) => s).filter(s => MODES[R.mode].teams[s] === t)
     $('result').textContent = t < 0 ? 'Draw' : won.includes(R.you) ? 'You win' : R.teams?.[t]?.name ? R.teams[t].name + ' win' : won.map(nameOf).join(' and ') + (won.length > 1 ? ' win' : ' wins')
     $('again').hidden = !R.host; $('again').textContent = 'Continue'
-    const c = R.climb, n = c?.scores.length; $('gain').hidden = !c
+    const c = R.climb, n = c?.scores.length; $('gain').hidden = !c || !!c.foe.unrated
     if (c) { $('gain').textContent = n < PLACEMENT ? n + ' of ' + PLACEMENT : n === PLACEMENT ? 'Your rating: ' + c.rating : (c.gain < 0 ? '−' : '+') + Math.abs(c.gain) + ' · ' + c.rating + ' ' + rankOf(c.rating); $('gain').className = n <= PLACEMENT ? '' : c.gain < 0 ? 'down' : 'up' }
   }
   drawClocks()
@@ -232,9 +255,11 @@ function render() {
   layout()
 }
 let shown = null, revealT = 0, fast = 0, takes = 0, myTurnAt = 0 // fast: how many of your moves in a row took under a second. takes: captures in a row
+const EXCUSE = { blink: ['Teleport enabled', 'Shortest path found', 'I live here now'], phase: ['Walls are optional', 'Collision disabled', 'I went through it'], borrow: ['Move set updated', 'It can do that now', 'I read this online'], crown: ['Early promotion', 'Upgrade installed', 'It asked nicely'] } // what Chessiles Advanced AI has to say about a move that does not exist
 function judge(before, g) { // after the piece has landed: was that a good move?
   const { from, to } = g.last
   const start = performance.now()
+  if (g.last.bent) return setTimeout(() => R?.game && say({ seat: 1 - R.you, text: EXCUSE[g.last.bent][Math.floor(Math.random() * 3)] }), 620)
   askGrade(before, { from, to, promo: g.at[to]?.k }).then(mark => { if (mark) setTimeout(() => { if (R?.game && R.game.n >= g.n && R.game.n - g.n < 3 && R.game.at[to]?.id === g.at[to]?.id && scene.cheer(to, mark)) { ding(mark, 0.06); const r = praise(mark, g.at[to].s === (R.you < 0 ? -1 : army()), g.at[to].k); if (r) scene.speak(...r) } }, Math.max(0, 480 - performance.now() + start)) })
 }
 function drawClocks() {
@@ -261,7 +286,7 @@ function drawPlayers() {
     const now = !g.over && seatOf(g) === i, chip = $('players').children[i] || $('players').appendChild(el('div'))
     paint(chip, i).className = 'chip' + (now ? ' now' : '') + (g.alive[army(i)] ? '' : ' out')
     chip.setAttribute('role', 'listitem')
-    chip.replaceChildren(el('i'), el('span', '', i !== R.you ? nameOf(i) + (R.climb ? ' ' + R.climb.foe.elo : '') : s.name || (now ? 'Your turn' : 'You')))
+    chip.replaceChildren(el('i'), el('span', '', i !== R.you ? nameOf(i) + (R.climb ? ' ' + eloOf(R.climb.foe) : '') : s.name || (now ? 'Your turn' : 'You')))
     const note = !g.alive[army(i)] ? '' : !g.over && inCheck(g, army(i)) ? 'Check' : s.taken && !s.on ? 'Away' : !s.taken ? 'Bot' : now && i === R.you && s.name ? 'Your turn' : ''
     const mate = (R.mode === 'duo' || R.mode === 'pair') && R.you >= 0 && i === (R.you + 2) % 4
     if (R.time) chip.append(el('time', ''))
@@ -278,7 +303,7 @@ function tintMe(c) { // this screen first
   const looks = armyColors(R); if (looks.join() !== shownLooks) { scene.recolor(looks); shownLooks = looks.join() }
 }
 const picker = createPicker($('picker'), {
-  now: myColor, rainbow: () => owned().rainbow, taken: c => clash(R, c, R.teams ? { team: side() } : { seat: R.you }),
+  now: myColor, has: look => owned()[look], taken: c => clash(R, c, R.teams ? { team: side() } : { seat: R.you }),
   set(c) {
     picked = c; pickedAt = performance.now(); tintMe(c); drawLobby()
     const go = () => { sentAt = performance.now(); if (!R || R.you < 0) return; room.send({ t: R.teams ? 'team' : 'color', color: picked }); try { localStorage.setItem('color', picked) } catch {} }
@@ -290,7 +315,7 @@ function placePicker() { // beside your piece, so you see it change; at the foot
   p.style.left = (small ? (innerWidth - w) / 2 : Math.min(innerWidth - w - 13, scene.above(R.you)[0] + 144)) + 'px'; p.style.bottom = (small ? 13 : Math.max(13, innerHeight - scene.above(R.you)[1] - h)) + 'px'
 }
 $('teamPick').onclick = () => { if (!$('picker').hidden) return picker.close(); hideTip(); picker.open(); placePicker() }
-addEventListener('pointerdown', e => { if (!$('picker').hidden && !e.target.closest('#picker, #teamPick')) picker.close() }, true)
+addEventListener('pointerdown', e => { busyTap = !!bare || writing() || !$('picker').hidden; if (!$('picker').hidden && !e.target.closest('#picker, #teamPick')) picker.close() }, true) // busyTap: this tap only closes the colours, ends typing or wakes the menu
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('picker').hidden) { picker.close(); $('teamPick').focus() } })
 let noteT = 0
 function note(text) { clearTimeout(noteT); $('note').textContent = text; $('note').hidden = !text; if (text) noteT = setTimeout(() => $('note').hidden = true, 2600) }
@@ -306,6 +331,7 @@ function sameName() { // the partner's letters show up in my box too, without mo
   n.value = now; if (document.activeElement === n) n.setSelectionRange(at, at)
 }
 function drawHall() { // the lobby: everyone's king on a square, side by side
+  if (museum.on || museum.open) return // drawn again when somebody is back
   if (shownMode !== 'hall') { shownMode = 'hall'; shownSeat = null }
   const T = MODES[R.mode].teams, looks = [0, 1, 2, 3].map(s => s < T.length ? seatColor(R, s) : '#8d939e')
   shownLooks = looks.join()
@@ -333,7 +359,7 @@ function drawNames() {
       if (!mine && R.host && !R.climb && !l.x) { l.x = el('button', 'x'); l.x.type = 'button'; l.x.setAttribute('aria-label', 'Remove from the squad'); l.e.append(l.x)
         l.x.onclick = () => { if (l.x.textContent) return room.send({ t: 'kick', seat: i }); l.x.textContent = 'Remove?'; setTimeout(() => l.x.textContent = '', 2500) } }
       if (l.x) l.x.hidden = !R.host || !!R.climb
-      const about = R.climb && !mine ? R.climb.foe.elo + ' · ' + R.climb.foe.style : ''; let sub = l.e.querySelector('small')
+      const about = R.climb && !mine ? R.climb.foe.tag ?? R.climb.foe.elo + ' · ' + R.climb.foe.style : ''; let sub = l.e.querySelector('small')
       if (about) { sub ||= l.e.appendChild(el('small')); sub.textContent = about } else sub?.remove()
     })
     R.teams?.forEach((t, i) => {
@@ -386,16 +412,39 @@ const DEMO = (() => { // a few pieces, and one that is about to be taken
   const g = newGame('duel'), keep = [59, 60, 62, 63, 48, 49, 53, 54, 0, 1, 3, 4, 9, 10, 14, 15], at = g.at.map((p, i) => keep.includes(i) ? p : null); at[35] = g.at[51]; at[28] = g.at[12]; const hit = [...at]; hit[28] = hit[35]; hit[35] = null
   return [{ ...g, at, last: null }, { ...g, at: hit, last: { from: 35, to: 28 }, n: 1 }]
 })()
+// here every piece may go anywhere, and an enemy changes colour when you shake it or tap it twice. Nothing of it is kept
+let table = DEMO[0], coat = '', carried = -1, shake = null, poked = { cell: -1, at: 0 }
+const COATS = ['#d93a40', '#ffcf24', '#12b168', '#8a4fe0', '#eb7610', '#10a9eb', '#ff7ab8', '#8ad13a', '#ffffff', '#1c2028', '#2f6ae8'], suiteColor = () => favourite() || '#2f6ae8'
+function pickUp(cell) {
+  const p = table.at[cell]; if (!p) return null
+  clearTimeout(again); carried = cell; shake = p.s === 1 ? { x: null, way: 0, turns: [] } : null; sound('lift', p.k); return { cell }
+}
+function putDown(to) {
+  const a = carried, p = table.at[a], q = table.at[to]; carried = -1; shake = null; if (to < 0 || to === a || !p) return false
+  const at = [...table.at], hit = q && q.s !== p.s; at[to] = p; at[a] = q && !hit ? q : null // two of the same side trade places
+  table = { ...table, at, n: table.n + 1, last: hit ? { from: a, to } : null }; scene.setGame(table, false, setup().effect); return true
+}
+function poke(cell) {
+  const now = performance.now(), twice = poked.cell === cell && now - poked.at < 380; poked = { cell: twice ? -1 : cell, at: now }
+  if (table.at[cell]?.s === 1) { if (twice) recoat() } else if (bare && cell < 0) strip('') // beside the pieces: the menu comes back
+}
+function recoat() { const c = suiteColor(), all = COATS.filter(x => !near(x, c)); coat = all[(all.indexOf(coat) + 1) % all.length]; scene.recolor([c, coat]); pop(1) }
+$('board').addEventListener('pointermove', e => { // a shake: back and forth a few times, quickly
+  if (!suite || !shake || !e.buttons) return
+  if (shake.x === null) return void (shake.x = e.clientX)
+  const d = e.clientX - shake.x, way = Math.sign(d); if (way === shake.way) { shake.x = e.clientX; return } if (Math.abs(d) < 13) return
+  shake.x = e.clientX; if (shake.way) shake.turns.push(performance.now()); shake.way = way; shake.turns = shake.turns.filter(t => performance.now() - t < 900); if (shake.turns.length > 2) { shake.turns = []; recoat() }
+})
 function drawSuite() {
-  if (shownMode !== 'suite') { const c = favourite() || '#2f6ae8'; scene.build('duel', [c, near(c, '#d93a40') ? '#2f6ae8' : '#d93a40']); shownMode = 'suite'; shownSeat = null; scene.setSeat(0, true); scene.setGame(DEMO[0], true) }
+  if (shownMode !== 'suite') { const c = suiteColor(); coat = near(c, '#d93a40') ? '#2f6ae8' : '#d93a40'; table = DEMO[0]; carried = -1; shake = null; scene.build('duel', [c, coat]); shownMode = 'suite'; shownSeat = null; scene.setSeat(0, true); scene.setGame(table, true) }
   scene.setBoards([suite, suite], scene.reskin); Object.keys(EFFECTS).filter(e => owned().effects.includes(e)).forEach(scene.prime)
 }
 function demo(effect) { // the pawn takes the other one with that effect, then everything goes back
-  clearTimeout(again); scene.setGame(DEMO[0], true); requestAnimationFrame(() => { scene.setGame(DEMO[1], false, effect); again = setTimeout(() => { if (suite) scene.setGame(DEMO[0]) }, 2600) })
+  clearTimeout(again); scene.setGame(table = DEMO[0], true); requestAnimationFrame(() => { scene.setGame(table = DEMO[1], false, effect); again = setTimeout(() => { if (suite && carried < 0) scene.setGame(table = DEMO[0]) }, 2600) })
 }
 let drawn = null, inMiddle = null
 // the row has no ends: it holds every board three times, and slips back by one round unseen
-const row = $('wardrobe').children[2], round = () => row.children.length ? row.children[row.children.length / 3].offsetLeft - row.children[0].offsetLeft : 0
+const row = $('wardrobe').children[0], round = () => row.children.length ? row.children[row.children.length / 3].offsetLeft - row.children[0].offsetLeft : 0
 const slip = () => { const w = round(), x = row.scrollLeft + row.clientWidth / 2, d = !w ? 0 : x < w ? w : x >= 2 * w ? -w : 0; if (d) row.scrollLeft += d; return d }
 function middle(id) { // the board on show glides to the middle
   if (inMiddle === id) return; const first = inMiddle === null; inMiddle = id
@@ -410,7 +459,7 @@ function middle(id) { // the board on show glides to the middle
   row.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false } }, true)
   addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d || !suite || writing()) return; e.preventDefault(); const n = row.children.length / 3, all = [...row.children].slice(0, n); row.children[n + (all.findIndex(b => b.value === suite) + d + n) % n]?.click() }) }
 function drawWardrobe() { // the boards and effects below the board on show
-  const s = owned(), W = $('wardrobe'), [title, line, boards, effects] = W.children, has = (kind, id) => id === '' || s[kind + 's'].includes(id)
+  const s = owned(), [boards, effects] = $('wardrobe').children, [title, line] = $('shown').children, has = (kind, id) => id === '' || s[kind + 's'].includes(id)
   if (drawn !== night) { drawn = night
     const chip = (kind, id, name) => { const b = el('button', '', kind === 'effect' ? name : ''); b.type = 'button'; b.value = id; b.setAttribute('aria-label', name); b.onclick = () => { if (has(kind, id)) { put(kind, id); room.send({ t: 'setup', ...setup() }) } if (kind === 'board') { suite = id; scene.setBoards([id, id], scene.reskin) } else demo(id); drawWardrobe() }; return b }
     boards.replaceChildren(...[0, 1, 2].flatMap(lap => Object.entries(BOARDS).map(([id, b]) => { const e = chip('board', id, b.name); e.append(Object.assign(new Image(), { src: 'boards/' + id + (night ? '-night' : '') + '.webp', alt: '', draggable: false })); if (lap !== 1) { e.tabIndex = -1; e.setAttribute('aria-hidden', 'true') } return e })))
@@ -428,7 +477,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && suite) showSuite(fa
 // a match opens: who plays whom, over a blurred board, and in chaos the rule after that. A tap skips it
 function meet(X) {
   const T = MODES[R.mode].teams, called = i => i === R.you && !R.seats[i].name ? 'You' : nameOf(i), c = R.climb, mine = R.you >= 0 ? T[R.you] : 0
-  const sides = [...new Set(T)].sort((a, b) => (b === mine) - (a === mine) || a - b).map(t => { const who = R.seats.map((_, i) => i).filter(i => T[i] === t), all = who.map(called).join(' & '), MS = 0; return { name: isTeams(R.mode) ? teamName(R, t) : all, who: isTeams(R.mode) ? who.map(called) : null, sub: c ? who[0] === R.you ? c.scores.length < PLACEMENT ? '' : c.rating : c.foe.elo : '', color: isTeams(R.mode) ? teamColor(R, t) : seatColor(R, who[0]) } })
+  const sides = [...new Set(T)].sort((a, b) => (b === mine) - (a === mine) || a - b).map(t => { const who = R.seats.map((_, i) => i).filter(i => T[i] === t), all = who.map(called).join(' & '), MS = 0; return { name: isTeams(R.mode) ? teamName(R, t) : all, who: isTeams(R.mode) ? who.map(called) : null, sub: c ? who[0] === R.you ? c.scores.length < PLACEMENT ? '' : c.rating : eloOf(c.foe) : '', color: isTeams(R.mode) ? teamColor(R, t) : seatColor(R, who[0]) } })
   const r = $('reveal'), open = (cls, ...kids) => { r.className = cls; r.replaceChildren(...kids); r.hidden = true; void r.offsetWidth; r.hidden = false; clearTimeout(revealT) }, row = el('div'), rule = () => { open('prism then', el('b', '', X.name), el('span', '', X.about)); revealT = setTimeout(() => r.hidden = true, RULE) }
   sides.forEach((s, i) => { if (i) row.append(el('i', '', 'vs')); const p = dye(el('b', '', s.name), s.color); if (s.sub) p.append(el('small', '', s.sub)); if (!s.who) return row.append(p); const team = el('section'), list = el('p'), fold = el('div'); s.who.forEach(n => list.append(el('span', '', n))); fold.append(list); team.append(p, fold); row.append(team) }); const lasts = meetOf(R.mode); r.style.setProperty('--meet', lasts + 'ms')
   open('meet' + (X ? ' next' : '') + (sides.length > 2 ? ' many' : ' two'), row); revealT = setTimeout(X ? rule : () => r.hidden = true, lasts); gotAt = performance.now() + lasts + (X ? RULE : 0)
@@ -437,11 +486,14 @@ addEventListener('pointerdown', () => { const r = $('reveal'); if (!r.hidden && 
 function announceBig(name, about) { const r = $('reveal'); r.className = ''; r.replaceChildren(el('b', '', name), el('span', '', about)); r.hidden = true; void r.offsetWidth; r.hidden = false; clearTimeout(revealT); revealT = setTimeout(() => r.hidden = true, 2600) }
 // ---------- a prize ----------
 // The match fades away: a queen of theirs, a pawn of yours. Take her and the new board falls out
-const TREAT = (() => { const g = newGame('duel'), at = g.at.map(() => null); at[35] = { ...g.at[51] }; at[28] = { ...g.at[3], k: 'q' }; const hit = [...at]; hit[28] = hit[35]; hit[35] = null; return [{ ...g, at, last: null }, { ...g, at: hit, last: { from: 35, to: 28 }, n: 1 }] })()
+const treatAt = (from, to) => { const g = newGame('duel'), at = g.at.map(() => null); at[from] = { ...g.at[51] }; at[to] = { ...g.at[3], k: 'q' }; const hit = [...at]; hit[to] = hit[from]; hit[from] = null; return [{ ...g, at, last: null }, { ...g, at: hit, last: { from, to }, n: 1 }] }
+const lay = (row, col, side) => { const from = row * 8 + col, to = from - 8 + side; return { from, to, games: treatAt(from, to) } } // your pawn somewhere in the middle, a queen of theirs one step ahead of it, left or right. Nobody guards her
+let table2 = null // where the two stand this time
 let treat = null, treatT = 0, waitingPrize = null // treat: the prize being handed out
 function dropTreat() { clearTimeout(treatT); treat = waitingPrize = null }
 function prize() { // a win in Solo always brings one, one against friends sometimes
-  if (R.climb?.foe.legend && winRainbow()) return void setTimeout(() => { announceBig('Rainbow pieces', 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: RAINBOW }); try { localStorage.setItem('color', RAINBOW) } catch {} }, 2600) // they change in front of you
+  const show1 = at === 'stage', c = R.climb?.foe.color, look = LOOKS[c]; if (show1 && !look) return
+  if (look && (show1 || winLook(look[0]))) return void setTimeout(() => { if (show1 && at !== 'stage') return; announceBig(look[1], 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: c }); if (!show1) try { localStorage.setItem('color', c) } catch {} }, 2600) // they change in front of you
   const p = unbox(!!R.climb); if (!p) return
   waitingPrize = p; const ready = p.kind === 'board' ? scene.wrap(p.id) : null; scene.prime(p.id)
   clearTimeout(treatT); treatT = setTimeout(async () => { await ready; if (waitingPrize === p) showTreat() }, 3200)
@@ -450,13 +502,13 @@ function showTreat() { clearTimeout(treatT); treat = waitingPrize; waitingPrize 
 function drawTreat() {
   if (shownMode === 'treat') return
   const looks = armyColors(R), t = MODES[R.mode].teams, foe = t.findIndex(x => x !== t[R.you])
-  shownMode = 'treat'; shownSeat = null; scene.build('duel', [looks[army()], looks[army(foe)]]); scene.setSeat(0, true); scene.setGame(TREAT[0], true); scene.closeUp({ tilt: 0.9, wide: 2.4, high: 3, up: 0, z: 1.3 }) // room for the board to land above the panel
-  scene.mark({ from: 35, moves: [28], game: TREAT[0] })
+  shownMode = 'treat'; shownSeat = null; scene.build('duel', [looks[army()], looks[army(foe)]]); scene.setSeat(0, true); table2 = lay(3 + Math.floor(Math.random() * 3), 2 + Math.floor(Math.random() * 4), Math.random() < 0.5 ? -1 : 1); scene.setGame(table2.games[0], true); scene.closeUp({ tilt: 0.9, wide: 5, high: 4.4, up: 0, z: 0.2 }) // the whole board, with air around it
+  scene.planGift(table2.to); scene.mark({ from: table2.from, moves: [table2.to], game: table2.games[0] })
 }
 function eat() {
-  if (!treat || treat.hit) return false
-  clearTimeout(treatT); const p = treat; p.hit = true; scene.mark({ game: TREAT[1] })
-  scene.setGame(TREAT[1], false, p.kind === 'effect' ? p.id : BOARDS[p.id].burst || 'blast', { id: p.kind === 'board' ? p.id : '', open() { if (treat !== p) return; announceBig(p.name, p.kind === 'board' ? 'New board' : 'New effect, plays when you take a piece'); room.send({ t: 'setup', ...setup() }); treatT = setTimeout(() => { if (treat === p) { p.done = true; draw() } }, 1600) } })
+  if (!treat || treat.hit || !table2 || going) return false
+  clearTimeout(treatT); const p = treat; p.hit = true; scene.mark({ game: table2.games[1] })
+  scene.setGame(table2.games[1], false, p.kind === 'effect' ? p.id : 'turn', { id: p.kind === 'board' ? p.id : '', open() { if (treat !== p) return; announceBig(p.name, p.kind === 'board' ? 'New board' : 'New effect, plays when you take a piece'); room.send({ t: 'setup', ...setup() }); treatT = setTimeout(() => { if (treat === p) { p.done = true; draw() } }, 1600) } })
   return true
 }
 // ---------- name tags (2v2): plain text over a piece, says who is moving it ----------
@@ -475,14 +527,25 @@ function hold(m) { // your partner picked a piece up, or put it back
   const id = m.from >= 0 ? R.game.at[m.from]?.id : undefined
   if (id !== undefined && seatOf(R.game) === m.seat) { tag(id, [m.seat], 12000); tags.get(id).held = true }
 }
-function layout() { // keep the board clear of the panels
+let pads = null, padT = 0
+function clear(top, bottom, softly) { // the free part of the screen. Softly: the camera glides there
+  if (pads && pads.to[0] === top && pads.to[1] === bottom) return
+  cancelAnimationFrame(padT); const a = pads?.now || [top, bottom], b = [top, bottom], t0 = performance.now(); pads = { to: b, now: a }
+  const mine1 = pads, step = t => { if (pads !== mine1) return; const k = !softly || calmly ? 1 : Math.min(1, Math.max(0, (t - t0) / 550)), e = k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2; pads.now = a.map((v, i) => v + (b[i] - v) * e); scene.setPad(...pads.now); if (k < 1) padT = requestAnimationFrame(step) }
+  step(t0)
+}
+const calmly = matchMedia('(prefers-reduced-motion: reduce)').matches
+function layout(softly = false) { // keep the board clear of the panels
   document.body.style.setProperty('--foot', innerHeight - $('bottom').getBoundingClientRect().top + 'px')
   head = $('players').offsetHeight + ($('versus').hidden ? 21 : 47) + ($('twist').hidden ? 0 : $('twist').offsetHeight + 8)
   const bar = $('settings').getBoundingClientRect(); if (innerWidth <= 1050 && !$('settings').matches('.suite *') && bar.top < innerHeight / 3) head = Math.max(head, bar.bottom + 8) // small screens: the buttons sit on top
-  scene.setPad($('players').childElementCount ? head + (R && isTeams(R.mode) ? 21 : 0) : $('title').hidden ? 21 : $('title').getBoundingClientRect().bottom + 55, innerHeight - $('bottom').getBoundingClientRect().top + 8)
+  let top = $('players').childElementCount ? head + (R && isTeams(R.mode) ? 21 : 0) : $('title').hidden ? 21 : $('title').getBoundingClientRect().bottom + 55, foot = innerHeight - $('bottom').getBoundingClientRect().top + 8
+  if (suite) top = Math.max($('shown').getBoundingClientRect().bottom + 8, innerHeight > innerWidth ? foot : foot / 1.618) // the name above, the choices below: close to the middle
+  if (bare === 'shot') [top, foot] = R?.phase === 'lobby' && !suite ? [(top + foot) / 2, (top + foot) / 2] : [34, 34] // nothing in the way: right in the middle
+  clear(top, foot, softly === true)
 }
-addEventListener('resize', () => requestAnimationFrame(layout))
-document.fonts?.ready.then(layout)
+addEventListener('resize', () => requestAnimationFrame(() => layout()))
+document.fonts?.ready.then(() => layout())
 
 // ---------- chat: each line comes out of that player's king ----------
 const bubbles = new Map()
@@ -562,6 +625,7 @@ $('swap').onclick = () => room.send({ t: 'swap' })
 { const code = new URLSearchParams(location.search).get('key'); if (code) { history.replaceState(null, '', location.pathname + location.hash); openAll(code).then(yes => { if (yes) announceBig('All yours', 'Every board and effect') }) } } // taken out of the address at once, so it never ends up in an invite
 const goHome = () => { location.hash = '' }
 function toMenu() { // out of a match: straight away when nothing is lost, else it asks once
+  if (at === 'stage') return leaveStage()
   if (R.climb) { if (R.game.over) return room.send({ t: 'lobby' }); return go('climb') } // the game waits for you there
   if (R.host && R.game?.over) return room.send({ t: 'lobby' })
   if (!R.host && (R.game?.over || R.you < 0)) return goHome()
@@ -578,19 +642,25 @@ function plan(mode) { // the board from above with everyone in place, for the ti
 }
 $('modes').append(...['climb', ...FRIENDS].map(mode => { const b = el('button', 'mode', mode === 'climb' ? 'Solo' : MODES[mode].name); b.type = 'button'; b.value = mode; b.dataset.tip = ABOUT[mode]; b.dataset.pic = plan(mode === 'climb' ? 'solo' : mode); b.onclick = () => { if (mode === 'climb') { if (at !== 'climb') go('climb'); return } if (at) go(''); room.send({ t: 'mode', mode }) }; return b }))
 $('clock').onclick = () => room.send({ t: 'clock' })
-$('start').onclick = () => { if (at) keepAt('climb!'); if (R.paused) climbOn.room(views.climb); else room.send({ t: 'start' }) }
+$('start').onclick = () => { if (at && at !== 'stage') keepAt('climb!'); if (R.paused) climbOn.room(views.climb); else room.send({ t: 'start' }) }
 $('again').onclick = () => waitingPrize ? showTreat() : room.send({ t: 'lobby' }) // too quick for the prize: it comes first
 
 $('helper').onclick = () => room.send({ t: 'helper' })
 // ---------- only the picture ----------
 let bare = '' // 'shot': hidden on purpose, 'away': nobody touched the menu for a while
-function strip(why) { bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest() }
-let restT = 0
+const museum = createMuseum(scene, { veil: on => document.body.classList.toggle('dim', on), text(title, story) { const p = $('plaque'); p.classList.toggle('on', !!title); if (title) p.replaceChildren(el('b', '', title), el('span', '', story)) } })
+function leaveMuseum() { // the menu is back at once, the room behind it after a short blink
+  $('leave').classList.remove('on'); const was = museum.open, back = () => { museum.close(); shownMode = null; lastN = -1 }; museum.stop(); if (!was) return document.body.classList.remove('dim')
+  if (R?.phase !== 'lobby') { back(); return document.body.classList.remove('dim') }
+  going = true; document.body.classList.add('dim'); setTimeout(() => { going = false; back(); try { render() } finally { setTimeout(() => document.body.classList.remove('dim'), 90) } }, 380)
+}
+function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum(); else if (why === 'away' && !museum.on && !matchMedia('(prefers-reduced-motion: reduce)').matches) museum.start(only); bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest(); if (why !== 'away' && R) layout(true) }
+let restT = 0, leaveT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
 function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
-  if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
-  else if (bare === 'shot' && ev.type === 'pointerdown') { ev.stopPropagation(); strip('') } // the first tap only brings everything back
+  if (bare === 'away' && museum.on) { if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) { $('leave').classList.add('on'); clearTimeout(leaveT); leaveT = setTimeout(() => $('leave').classList.remove('on'), 2100) } } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
+  else if (bare === 'shot' && ev.type === 'pointerdown' && !(suite && ev.target === $('board')) && !ev.target.closest?.('#debug')) { ev.stopPropagation(); strip('') } // the first tap only brings everything back
   if (!bare) rest()
 }, { capture: true, passive: true })
 addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing()) return; if (e.key.toLowerCase() === 'h') strip(bare ? '' : 'shot'); else if (e.key === 'Escape' && bare) strip('') })
@@ -645,6 +715,36 @@ function go(where) {
   if (ladder) { room = ladder; return room.send({ t: 'name', name: myName }) }
   room = ladder = climb(myName, climbOn)
 }
+// ---------- the debug panel: the ' key left of the 1, then its word. Everything it shows is only for show: no prizes, no rating, nothing kept
+let stage = null, before = ''
+function fresh() { dropTreat(); clearTimeout(revealT); $('reveal').hidden = true; if (from >= 0) select(-1); lastN = -1; shown = null; if (shownMode !== 'hall') shownMode = null }
+function openStage(o = {}) {
+  fresh(); suite = null; if (at !== 'stage') before = at; at = 'stage'
+  const mine1 = {}; stage = mine1; const says = f => (...a) => { if (stage === mine1 && at === 'stage') f(...a) }
+  room = climb(myName, { ...climbOn, room: says(v => { if (o.prize && v.game?.over && !o.given) { o.given = true; treat = o.prize; $('result').textContent = 'You win'; $('gain').hidden = true; $('again').hidden = false; $('again').textContent = 'Continue'; treatT = setTimeout(eat, 7000) } show(v) }), leave: says(leaveStage) }, o)
+}
+function leaveStage() { fresh(); stage = null; at = before; room = at && ladder ? ladder : squad; if (at && views.climb) climbOn.room(views.climb); else { at = ''; show(views.squad) } }
+const soon = (ready, act, n = 80) => { if (ready()) act(); else if (n) setTimeout(soon, 100, ready, act, n - 1) } // waits for the camera to arrive
+const PREVIEW = {
+  boards: BOARDS, effects: EFFECTS, twists: TWISTS,
+  match(twist, foe) { openStage({ foe, game: twist ? newGame('solo', twist) : deal(foe, 1) }) },
+  jerome() { openStage({ foe: jerome() }) },
+  win(foe) { const go1 = () => soon(() => !going && shown && R.game && !R.game.over, () => { clearTimeout(revealT); $('reveal').hidden = true; room.send({ t: 'win' }) }); if (at !== 'stage' || !R.game || R.game.over || foe) this.match('', foe); go1() },
+  beatJerome() { this.win(jerome()) },
+  nondescript() { openStage({ foe: nondescript() }) },
+  machine() { openStage({ foe: machine() }) },
+  beatNondescript() { this.win(nondescript()) },
+  beatMachine() { this.win(machine()) },
+  lose() { if (at !== 'stage' || !R.game || R.game.over) this.match(); soon(() => !going && shown && R.game && !R.game.over, () => { clearTimeout(revealT); $('reveal').hidden = true; room.send({ t: 'resign' }) }) },
+  async prize(kind, id) { if (kind === 'board') await scene.wrap(id); const g = newGame('solo'); openStage({ game: { ...g, over: { team: 0, why: 'mate' }, n: 1 }, prize: { kind, id, name: kind === 'board' ? BOARDS[id].name : EFFECTS[id] } }) },
+  effect(id) { if (at === 'stage') leaveStage(); if (R.phase !== 'lobby' || R.you < 0) return scene.hitWith(id, 0, 0, true); soon(() => !going, () => { if (!suite) showSuite(true); soon(() => !going && shownMode === 'suite', () => demo(id)) }) },
+  mark(kind) { const g = suite ? table : R.game; if (!g) return this.match(), soon(() => !going && shown, () => this.mark(kind)); const own = g.at.findIndex(p => p?.k === 'q' && p.s === (suite ? 0 : army())); if (scene.cheer(own >= 0 ? own : g.at.findIndex(Boolean), kind)) ding(kind, 0.06) },
+  museum(only) { if (at === 'stage') leaveStage(); if (suite) showSuite(false); soon(() => !going && R.phase === 'lobby' && !suite, () => { if ($('debug')) $('debug').hidden = true; if (museum.on) museum.stop(); strip('away', only) }) },
+  back() { if (at === 'stage') leaveStage(); else if (suite) showSuite(false) },
+  state: () => ({ screen: screenNow, board: suite || R?.seats?.map(s => s.board).join(', '), night, room: at || 'squad', pieces: (suite ? table : R?.game)?.at.filter(Boolean).length || 0 }),
+}
+let panel = null
+addEventListener('keydown', async e => { if (e.code !== 'Backquote' && e.key !== '`') return; if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing() && !document.activeElement.closest('#debug')) return; e.preventDefault(); panel ||= import('./debug.js').then(m => m.createDebug(scene, PREVIEW)); (await panel).toggle() })
 const mute = f => (...a) => { if (!at) f(...a) }
 const squadOn = {
   room(v) {
@@ -674,4 +774,4 @@ const climbOn = { ...squadOn, status() {}, room(v) {
 }
 layout()
 addEventListener('popstate', () => { document.body.classList.add('leaving'); setTimeout(() => location.reload(), melts ? 190 : 0) }) // back and forward, or another link pasted in
-if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize }
+if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }

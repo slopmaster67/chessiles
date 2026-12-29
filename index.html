@@ -22,10 +22,11 @@
 <script src="main.js" type="module"></script>
 </head>
 <body>
-<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"><div id="you" hidden><div id="streak" role="img"><canvas></canvas><b></b></div></div></div><div id="reveal" role="status" hidden></div><div id="bubbles" aria-live="polite"></div></div>
+<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"><div id="you" hidden><div id="streak" role="img"><canvas></canvas><b></b></div></div></div><div id="plaque" aria-live="off"></div><div id="leave">Click to go back</div><div id="reveal" role="status" hidden></div><div id="bubbles" aria-live="polite"></div></div>
 
 <header id="top">
   <h1 id="title" hidden>Chessiles</h1>
+  <div id="shown" hidden><h2></h2><p></p></div>
   <div id="players" role="list"></div>
   <p id="twist" hidden></p>
   <p id="versus" hidden></p>
@@ -62,7 +63,7 @@
       <button id="start" type="button" class="main"></button>
       <span id="wait" class="soft" hidden></span>
     </div>
-    <div id="wardrobe" hidden><h2></h2><p></p><div class="boards"></div><div class="effects"></div></div>
+    <div id="wardrobe" hidden><div class="boards"></div><div class="effects"></div></div>
   </section>
 
   <section id="end" hidden>

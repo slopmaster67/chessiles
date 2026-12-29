@@ -10,25 +10,29 @@ export const BOARDS = {
   wood: { name: 'Wood', light: '#d3a878', dark: '#6b4128', frame: '#472a1a', metal: 0, bounce: '#ffbe85', feel: 0.25, skin: 11, real: [['maple', 1.25, 0.34, 0.24, 0], ['walnut', 0.95, 0.34, 0.22, 0], ['walnut', 0.9, 0.3, 0.2, 0]] },
   marble: { name: 'Marble', light: '#e4e2de', dark: '#26272a', frame: '#1d1e21', metal: 0, bounce: '#f1f3fa', feel: 0.1, vary: 2.2, skin: 11, real: [['cream', 1.7, 0.3, 0.14, 0], ['black', 0.5, 0.34, 0.14, 0], ['black', 0.35, 0.34, 0.14, 0]] },
   onyx: { name: 'Onyx', light: '#cfc8bd', dark: '#2c2926', frame: '#1d1b19', metal: 0, bounce: '#f3e8d8', feel: 0.12, vary: 1.6, skin: 11, real: [['pale', 1.3, 0.36, 0.12, 0], ['onyx', 0.85, 0.36, 0.12, 0], ['onyx', 0.6, 0.36, 0.13, 0]] },
-  glass: { name: 'Frosted glass', light: '#a3d8c9', dark: '#93cdbd', frame: '#a3d8c9', metal: 0, bounce: '#c8f5e6', feel: 0.25, skin: 10, burst: 'ice' },
-  jade: { name: 'Jade', light: '#8dbb94', dark: '#357d5a', frame: '#2f7a57', metal: 0, bounce: '#8fe8bd', feel: 0.35, skin: 13 },
+  glass: { name: 'Frosted glass', light: '#a3d8c9', dark: '#93cdbd', frame: '#a3d8c9', metal: 0, bounce: '#c8f5e6', feel: 0.25, skin: 10 },
+  jade: { name: 'Jade', light: '#b4dcb6', dark: '#2c7d49', frame: '#2a7544', metal: 0, bounce: '#8fe8bd', feel: 0.35, skin: 13, real: [['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0]] },
   silver: { name: 'Silver', light: '#dfe2e6', dark: '#767b84', frame: '#c3c8cf', metal: 1, bounce: '#e6edf8', feel: 0.15, skin: 11, real: [['steel', 1.3, 0.5, 0.34, 1], ['steel', 1.5, 0.5, 0.42, 1], ['steel', 1, 0.5, 0.28, 1]] },
   gold: { name: 'Gold', light: '#e8dfcd', dark: '#1f4035', frame: '#f3d59a', metal: 1, bounce: '#ffe6b0', feel: 0.15, skin: 11, real: [['cream', 0.9, 0.26, 0.14, 0], ['cream', 1.6, 0.26, 0.14, 0], ['steel', 0.5, 0.5, 0.3, 1]] }, // cream and emerald stone, with a gold frame
-  water: { name: 'Water', light: '#a9e6ea', dark: '#3fa9c9', frame: '#e6d6b8', rail: '#e6d6b8', metal: 0, bounce: '#6fe0f5', feel: 0.4, skin: 3, burst: 'ice', real: [['travertine', 1, 1, 0.1, 0], ['travertine', 1, 1, 0.1, 0], ['travertine', 1, 0.3, 0.42, -1.5], ['travertine', 1, 0.3, 0.42, -1.5]] },
-  zen: { name: 'Zen', light: '#c4beaf', dark: '#66706d', frame: '#a9aaa6', rail: '#a9aaa6', metal: 0, bounce: '#cfe6dc', feel: 0.2, skin: 14, burst: 'ice', real: [['pebbles', 1, 1, 0.1, 0], ['pebbles', 1, 1, 0.1, 0], ['pores', 0.5, 0.31, 0.5, -4], ['pores', 0.5, 0.31, 0.5, -4]] },
+  water: { name: 'Water', light: '#a9e6ea', dark: '#3fa9c9', frame: '#e9eae8', rail: '#e9eae8', metal: 0, bounce: '#6fe0f5', feel: 0.4, skin: 3, real: [['travertine', 1, 1, 0.1, 0], ['travertine', 1, 1, 0.1, 0], ['travertine', 0.35, 0.3, 0.36, -1.5], ['travertine', 0.35, 0.3, 0.36, -1.5]] },
+  zen: { name: 'Zen', light: '#c4beaf', dark: '#66706d', frame: '#a9aaa6', rail: '#a9aaa6', metal: 0, bounce: '#cfe6dc', feel: 0.2, skin: 14, real: [['pebbles', 1, 1, 0.1, 0], ['pebbles', 1, 1, 0.1, 0], ['pores', 0.5, 0.31, 0.5, -4], ['pores', 0.5, 0.31, 0.5, -4]] },
   lawn: { name: 'Lawn', light: '#8fb24a', dark: '#48772f', frame: '#8d6744', rail: '#8d6744', metal: 0, bounce: '#c4ea86', feel: 0.3, skin: 15, real: [['grass', 1, 0.3, 0.9, 0], ['grass', 1, 0.3, 0.9, 0], ['oak', 1, 0.42, 0.26, -0.06], ['oak', 1, 0.42, 0.26, -0.06]] },
   town: { name: 'Old Town', light: '#a3adb8', dark: '#232831', frame: '#59606b', rail: '#59606b', metal: 0, bounce: '#ffb45e', feel: 0.3, skin: 17, real: [['setts', 1, 0.5, 0.3, 0], ['setts', 1, 0.5, 0.3, 0], ['flags', 1, 0.27, 0.3, 0], ['flags', 1, 0.27, 0.3, 0]] },
-  rio: { name: 'Copacabana', light: '#f6e8c8', dark: '#caa472', frame: '#d9d5cb', rail: '#d9d5cb', metal: 0, bounce: '#ffe2a8', feel: 0.3, skin: 18, real: [['beach', 1, 0.4, 0.9, 0], ['beach', 1, 0.4, 0.5, 0], ['beach', 1, 0.4, 0.4, 0], ['beach', 1, 0.4, 0.4, 0]] },
-  sakura: { name: 'Sakura', light: '#d9d3cc', dark: '#4c4f57', frame: '#565b65', metal: 0, bounce: '#ffc2d8', feel: 0.3, skin: 19, real: [['granite', 1, 1, 0.05, 0], ['granite', 1, 1, 0.05, 0], ['bricks', 1, 1, 0.05, 0]] },
-  neon: { name: 'Neon', light: '#eef3f6', dark: '#b4c2cc', frame: '#dde7ec', metal: 0, bounce: '#e8ecff', feel: 0.3, skin: 12, burst: 'bolt' },
-  helmets: { name: 'Instant Check', light: '#e4dccb', dark: '#0b0b0e', frame: '#cfc3a8', metal: 0, bounce: '#f0ebe0', feel: 0.15, skin: 20, burst: 'bolt', real: [['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0]] },
-  disco: { name: 'Disco', light: '#c25cff', dark: '#101014', frame: '#141418', metal: 0, bounce: '#d59aff', feel: 0.3, skin: 16, burst: 'bolt', real: [['scuffs', 1, 0.31, 0.12, 0], ['scuffs', 1, 0.31, 0.12, 0], ['scuffs', 1, 0.31, 0.3, 0]] },
-  amethyst: { name: 'Amethyst', light: '#b79be0', dark: '#5b2f9e', frame: '#33195f', metal: 0, bounce: '#a75cff', feel: 0.7, skin: 4, burst: 'blast', real: [null, null, ['cream', 1.2, 0.26, 0.2, 0]] },
-  frost: { name: 'Frost', light: '#f3f7fa', dark: '#2f7fae', frame: '#2a6f99', metal: 0, bounce: '#a5dcf5', feel: 0.35, skin: 6, burst: 'ice', real: [['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0]] },
-  ember: { name: 'Ember', light: '#5b5654', dark: '#2a2726', frame: '#1d1a19', metal: 0, bounce: '#ff9a5a', feel: 0.18, skin: 7, burst: 'fire', real: [['basalt', 0.4, 0.37, 0.6, 0], ['basalt', 0.4, 0.37, 0.6, 0], ['basalt', 0.4, 0.37, 0.6, 0]] },
-  storm: { name: 'Storm', light: '#5f7499', dark: '#222f49', frame: '#1a2438', metal: 0, bounce: '#8fb4ff', feel: 0.3, skin: 8, burst: 'bolt', real: [null, null, ['cream', 1, 0.26, 0.2, 0]] },
-  void: { name: 'Void', light: '#4a4166', dark: '#15111f', frame: '#0e0b16', metal: 0, bounce: '#9a7bff', feel: 0.35, skin: 9, burst: 'hole', real: [null, null, ['black', 0.3, 0.3, 0.14, 0]] },
+  rio: { name: 'Copacabana', light: '#f0dfb8', dark: '#b3926a', frame: '#d9d5cb', rail: '#d9d5cb', metal: 0, bounce: '#ffe2a8', feel: 0.3, skin: 18, real: [['sand', 1, 0.4, 0.9, 0], ['sand', 1, 0.4, 0.5, 0], ['beach', 1, 0.4, 0.4, 0], ['beach', 1, 0.4, 0.4, 0]] },
+  jungle: { name: 'Jungle', light: '#c3bfa4', dark: '#3d5a24', frame: '#5d6540', metal: 0, bounce: '#c9e08a', feel: 0.25, skin: 21, real: [['flags', 1, 1, 0.1, 0], ['moss', 1, 1, 0.1, 0], ['jungle', 1, 1, 0.1, 0]] },
+  sakura: { name: 'Sakura', light: '#d9d3cc', dark: '#4c4f57', frame: '#565b65', metal: 0, bounce: '#ffc2d8', feel: 0.3, skin: 19, real: [['granite', 1, 1, 2, 0], ['granite', 1, 1, 2, 0], ['gravel', 1, 0.9, 0.05, 0]] },
+  neon: { name: 'Neon', light: '#eef3f6', dark: '#b4c2cc', frame: '#dde7ec', metal: 0, bounce: '#e8ecff', feel: 0.3, skin: 12 },
+  helmets: { name: 'Instant Check', light: '#e4dccb', dark: '#0b0b0e', frame: '#cfc3a8', metal: 0, bounce: '#f0ebe0', feel: 0.15, skin: 20, real: [['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0]] },
+  disco: { name: 'Disco', light: '#c25cff', dark: '#101014', frame: '#141418', metal: 0, bounce: '#d59aff', feel: 0.3, skin: 16, real: [['scuffs', 1, 0.31, 0.12, 0], ['scuffs', 1, 0.31, 0.12, 0], ['scuffs', 1, 0.31, 0.3, 0]] },
+  amethyst: { name: 'Quartz', light: '#d9d8df', dark: '#5a2fa0', frame: '#3a1c70', metal: 0, bounce: '#c39cf5', feel: 0.45, skin: 4, real: [['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0]] },
+  frost: { name: 'Frost', light: '#f3f7fa', dark: '#2f7fae', frame: '#2a6f99', metal: 0, bounce: '#a5dcf5', feel: 0.35, skin: 6, real: [['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0]] },
+  ember: { name: 'Ember', light: '#8b8885', dark: '#2a2626', frame: '#3c3a3a', metal: 0, bounce: '#ff9a5a', feel: 0.18, skin: 7, real: [['pores', 1, 1, 0.1, 0], ['lava', 1, 1, 0.1, 0], ['pores', 1, 1, 0.1, 0]] },
+  void: { name: 'Satellite', light: '#e8a63c', dark: '#123a8c', frame: '#a8a5a1', metal: 0, bounce: '#ffd28a', feel: 0.3, skin: 9, real: [['foil', 1, 1, 0.17, 0], ['solar', 1, 1, 0.1, 0], ['steel', 1, 1, 0.3, 0]] },
 }
+for (const [id, b] of Object.entries({
+  gloom: { name: 'Nondescript', light: '#8f8c93', dark: '#0d0c10', frame: '#121014', metal: 0, bounce: '#b9b4bd', feel: 0.1, skin: 22 },
+  rift: { name: 'Rift', light: '#7a4be0', dark: '#0b0618', frame: '#0d0718', metal: 0, bounce: '#7d4dff', feel: 0.3, skin: 23 },
+})) Object.defineProperty(BOARDS, id, { value: b, enumerable: false })
 export const EFFECTS = { hole: 'Black hole', fire: 'Fire', ice: 'Ice', blast: 'Explosion', bolt: 'Thunder', beam: 'Beam' }
 const RANKS = [[0, 'Pawn'], [800, 'Knight'], [1000, 'Bishop'], [1200, 'Rook'], [1450, 'Queen'], [1700, 'King'], [2000, 'Legend']]
 export const rankOf = rating => RANKS.findLast(r => r[0] <= Math.max(0, rating))[1]
@@ -38,18 +42,18 @@ const FREE = ['slate', 'green', 'checker', 'wood'] // everyone starts with these
 let mine = null
 const NEW = /[?&]player\b/.test(globalThis.location?.search || ''), KEY = NEW ? 'stuff-player' : 'stuff' // ?player: see the game as someone new does, kept apart from your own things
 const HERE = !NEW && ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname) // on your own computer everything is open
-const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} const all = HERE || !!s.all; return mine = { all: !!s.all, rainbow: all || !!s.rainbow, boards: [...new Set([...(all ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (all ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), streak: { n: Math.max(0, Math.floor(+s.streak?.n) || 0), day: Math.floor(+s.streak?.day) || 0 }, ...tidy(s) } }
+const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} const all = HERE || !!s.all; return mine = { all: !!s.all, rainbow: all || !!s.rainbow, gloom: all || !!s.gloom, rift: all || !!s.rift, boards: [...new Set([...(all ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (all ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), streak: { n: Math.max(0, Math.floor(+s.streak?.n) || 0), day: Math.floor(+s.streak?.day) || 0 }, ...tidy(s) } }
 const OWNER = '9c8bf00adb658f6440dfa99b49bccdeadbcc6f1876e79ab727d5ed0cc4a490bf' // the scrambled code of the maker's own link
 export async function openAll(code) { // everything, in this browser, for good, whatever is added later too
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)); if ([...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') !== OWNER) return false
-  const s = read(); s.all = s.rainbow = true; s.boards = Object.keys(BOARDS); s.effects = Object.keys(EFFECTS); keep(); return true
+  const s = read(); s.all = s.rainbow = s.gloom = s.rift = true; s.boards = Object.keys(BOARDS); s.effects = Object.keys(EFFECTS); keep(); return true
 }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)) } catch {} }
 export const owned = () => read(), setup = () => tidy(read())
 const today = () => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440) // days turn at your own midnight
 export function streak() { const k = read().streak, gap = today() - k.day; return { n: gap <= 1 ? k.n : 0, lit: gap <= 0 && k.n > 0 } } // days in a row, and whether today counts already
 export function playedToday() { const k = streak(); if (k.lit) return false; read().streak = { n: k.n + 1, day: today() }; keep(); return true }
-export function winRainbow() { const s = read(); if (s.rainbow && !HERE) return false; s.rainbow = true; keep(); return true } // the pieces of Jerome Winston, for whoever beats him
+export function winLook(k) { const s = read(); if (s[k] && !HERE) return false; s[k] = true; keep(); return true } // rainbow, gloom, rift: the pieces of a special opponent, for whoever beats them
 export function wear(kind, id) { read()[kind] = id; keep() }
 const EFFECT = 0.05, BOARD = 0.1 // chances after a win against friends. Beating a bot in Solo always brings a board, the simpler ones first, and an effect once you have them all
 export function unbox(solo, rnd = Math.random) { // { kind, id, name } or null. Only things you do not have yet

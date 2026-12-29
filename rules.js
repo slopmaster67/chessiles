@@ -146,12 +146,12 @@ export function boardFor(mode) {
 }
 
 // ---------- game state (plain data, sent to every player) ----------
-export function newGame(mode, twist = null, rnd = Math.random) {
+export function newGame(mode, twist = null, rnd = Math.random, rows = []) { // rows: another back row for one side only
   const B = boardFor(mode), at = Array(B.cells.length).fill(null), any = 'qqrrrbbbnnn', X = TWISTS[twist] || {}, line = X.line?.[MODES[mode].board]
   const row = twist === 'shuffle' ? [...BACK].map(k => k === 'k' ? k : any[Math.floor(rnd() * any.length)]).join('') : X.row || BACK, [back, front] = twist === 'front' ? [B.pawns, B.home] : [B.home, B.pawns]
   let id = 0
   for (let s = 0; s < B.home.length; s++) for (let f = 0; f < 8; f++) {
-    at[back[s][f]] = { id: id++, s, k: row[f] }
+    at[back[s][f]] = { id: id++, s, k: (rows[s] || row)[f] }
     at[front[s][f]] = { id: id++, s, k: line?.[f] || 'p' }
   }
   return { mode, ...(twist && { twist }), at, turn: 0, alive: Array(B.home.length).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
@@ -299,10 +299,28 @@ export function play(g, want) { // returns the next state, or null if the move i
   const m = movesFrom(g, want.from).find(m => m.to === want.to)
   if (!m) return null
   if (m.promo && 'qrbn'.includes(want.promo) && want.promo?.length === 1) m.promo = want.promo
+  return commit(g, m)
+}
+// Chessiles Advanced AI only: moves no rule allows. Never through play(), so nobody can send one over the network
+export function bend(g, rnd = Math.random) { // { from, to, bent } or null. blink: appears elsewhere and gives check. phase: straight through whatever stands in the way. borrow: takes the way another piece does. crown: a pawn is promoted far too early
+  const me = g.turn, C = boardFor(g.mode).cells, king = g.at.findIndex(p => p?.k === 'k' && p.s !== me), all = { blink: [], phase: [], borrow: [], crown: [] }, prey = j => g.at[j] && g.at[j].s !== me && !'kq'.includes(g.at[j].k)
+  g.at.forEach((p, i) => {
+    if (!p || p.s !== me || p.k === 'k') return
+    const legal = movesFrom(g, i), known = new Set(legal.map(m => m.to)), add = (bent, to, more) => { if (!known.has(to)) all[bent].push({ from: i, to, bent, ...more }) }
+    if (p.k === 'p') for (const m of legal) if (!m.promo && !g.at[m.to] && m.ep === undefined) all.crown.push({ ...m, bent: 'crown', promo: 'nbr'[Math.floor(rnd() * 3)] })
+    if (p.k !== 'p') g.at.forEach((q, j) => { if (q) return; const at = g.at.slice(); at[j] = p; at[i] = null; if (attacks({ ...g, at }, j).includes(king)) add('blink', j) })
+    if ('rbq'.includes(p.k)) for (const path of [...(p.k !== 'b' ? C[i].rook : []), ...(p.k !== 'r' ? C[i].bishop : [])]) for (const j of path) if (prey(j)) add('phase', j)
+    if (p.k !== 'q') for (const j of p.k === 'n' ? C[i].king : C[i].knight) if (prey(j)) add('borrow', j)
+  })
+  const fair = m => !inCheck({ ...g, at: place(g, m).at }, me) && (g.n > 24 || !commit(g, m).over) // it does not end a match before that has begun
+  for (const kind of ['blink', 'blink', 'phase', 'borrow', 'crown'].sort(() => rnd() - 0.5)) for (let n = 0; n < 6 && all[kind].length; n++) { const m = all[kind].splice(Math.floor(rnd() * all[kind].length), 1)[0]; if (fair(m)) return m }
+  return null
+}
+export function commit(g, m) { // makes a move that has been checked already
   const step = boardFor(g.mode).pawnStep[g.turn][m.from], c = boardFor(g.mode).cells
   const pawn = g.at[m.from].k === 'p' && !c[m.from].side.some((s, e) => s?.c === m.to && s.c !== step.to) // sideways steps do not count as progress
   const { at, taken } = place(g, m)
-  const n = { ...g, at, alive: g.alive.slice(), ep: g.ep.slice(), events: [], n: g.n + 1, last: { from: m.from, to: m.to, s: g.turn }, quiet: pawn || taken ? 0 : g.quiet + 1 }
+  const n = { ...g, at, alive: g.alive.slice(), ep: g.ep.slice(), events: [], n: g.n + 1, last: { from: m.from, to: m.to, s: g.turn, ...(m.bent && { bent: m.bent }) }, quiet: pawn || taken ? 0 : g.quiet + 1 }
   if (m.skip !== undefined) n.ep.push({ s: g.turn, skip: m.skip, pawn: m.to, id: at[m.to].id })
   if (taken?.k === 'k' && g.alive[taken.s]) fall(n, taken.s, 'taken')
   if (!n.over && (n.quiet >= QUIET_ROUNDS * n.alive.filter(Boolean).length || at.every(p => !p || !n.alive[p.s] || p.k === 'k'))) n.over = { team: -1 }

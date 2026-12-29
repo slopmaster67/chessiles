@@ -156,6 +156,11 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('bot takes a free queen', pick(one([[sq(4, 7), 0, 'k'], [sq(0, 7), 0, 'r'], [sq(0, 2), 1, 'q'], [sq(7, 0), 1, 'k']])), [sq(0, 7), sq(0, 2)])
   ok('bot does not take a guarded pawn with its queen', pick(one([[sq(4, 7), 0, 'k'], [sq(3, 7), 0, 'q'], [sq(3, 3), 1, 'p'], [sq(3, 0), 1, 'r'], [sq(7, 0), 1, 'k'], [sq(0, 6), 0, 'p'], [sq(2, 2), 1, 'p']]))?.join() !== [sq(3, 7), sq(3, 3)].join(), true)
   { const g = one([[sq(6, 5), 0, 'k'], [sq(0, 6), 0, 'r'], [sq(1, 5), 0, 'r'], [sq(6, 0), 1, 'k'], [sq(0, 1), 0, 'r']]), m = think(g, eye); ok('bot mates in one', !!play(g, m).over, true) }
+  { const { worst } = await import('./bot.js'), { deal, nondescript, machine } = await import('./climb.js'), { bend, commit } = await import('./rules.js'), who = (g, s) => g.at.filter(p => p?.s === s).map(p => p.k).sort().join('')
+    ok('Nondescript: seven queens and a king', [who(deal(nondescript(), 1), 1), who(deal(nondescript(), 1), 0)], ['kppppppppqqqqqqq', 'bbkknnppppppppqrr'.replace('kk', 'k')])
+    const g1 = one([[sq(4, 0), 1, 'k'], [sq(3, 0), 1, 'q'], [sq(3, 5), 0, 'n'], [sq(6, 7), 0, 'k']]), m1 = worst({ ...g1, turn: 1 }, () => 0); ok('Nondescript: takes a free knight', [m1.from, m1.to], [sq(3, 0), sq(3, 5)])
+    let kinds = new Set(), bad = 0, sent = 0, early = 0; for (let n = 0; n < 12; n++) { let g = newGame('solo'); while (!g.over && g.n < 90) { const b = g.turn && g.n > 4 && bend(g); if (b) { kinds.add(b.bent); if (b.bent !== 'crown' && play(g, b)) sent++; const h = commit(g, b), row = x => x.at.filter(p => p?.k === 'k').length; if (row(h) !== 2 || inCheck(h, 1)) bad++; if (h.over && g.n < 24) early++; g = h } else g = play(g, botMove(g)) } }
+    ok('Advanced AI: every trick, both kings stay, no early end, and nobody can send one', [[...kinds].sort(), bad, early, sent], [['blink', 'borrow', 'crown', 'phase'], 0, 0, 0]) }
   let legal = true; for (const style of Object.keys(STYLES)) { let g = newGame('solo'); for (let n = 0; n < 30 && !g.over; n++) { const h = play(g, think(g, { ...strength(1000), style })); if (!h) { legal = false; break } g = h } }
   ok('every style plays legal moves', legal, true)
   ok('stronger looks further', [strength(400, () => 0.99).depth, strength(9999, () => 0).depth >= 4], [1, true])
@@ -163,7 +168,7 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('beating a stronger one gives more', settle(1200, 1400, 1, 9) > settle(1200, 1000, 1, 9), true)
   ok('placement moves in bigger steps', settle(1000, 1000, 1, 0) - 1000 > 100, true)
   ok('400 above wins about 10 of 11', Math.round(expected(1400, 1000) * 11), 10)
-  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250 or a master, all styles', [foes.every(f => f.legend ? f.elo === 9999 && f.name === 'Jerome Winston' : f.boss ? f.elo >= 2450 : Math.abs(f.elo - 1200) <= 255), new Set(foes.filter(f => !f.legend).map(f => f.style)).size], [true, 6])
+  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250 or a master, all styles', [foes.every(f => f.legend ? f.elo === 9999 && f.name === 'Jerome Winston' : f.unrated ? !!f.color : f.boss ? f.elo >= 2450 : Math.abs(f.elo - 1200) <= 255), new Set(foes.filter(f => !f.legend && !f.unrated).map(f => f.style)).size], [true, 6])
   { const often = (n, ...a) => Array.from({ length: n }, () => rival(1200, ...a)).filter(f => f.legend).length, fresh = often(4000, 9), again = often(20000, 9, '', false, true); ok('Jerome Winston: about 1 in 10 until met, then about 1 in 1000, never while placing', [fresh > 320 && fresh < 480, again > 3 && again < 45, often(500, 2)], [true, true, 0]) }
   ok('masters come by, never twice in a row, never while placing', [foes.some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 9, '', true)).some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 2)).some(f => f.boss)], [true, false, false])
   ok('losing to a master costs next to nothing', [1000 - settle(1000, 2500, 0, 9), 1800 - settle(1800, 2500, 0, 9)], [0, 1])
@@ -176,7 +181,11 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('ticker: quiet after an ordinary move', [say('e2e4'), say('e2e4 e7e5 g1f3')], [null, null])
   ok('ticker: castling', say('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1g1'), 'castle')
   ok('ticker: en passant', say('e2e4 a7a6 e4e5 d7d5 e5d6'), 'passant')
-  ok('ticker: a queen falls, seen from both sides', [say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5'), say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5', 1)], ['queenWon', 'queenLost'])
+  ok('ticker: a queen falls, seen from both sides', [say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5'), say('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6 c3d5', 1)], ['queenFree', 'queenLost'])
+  ok('ticker: no London for black, no bongcloud sideways', [say('a2a3 d7d5 a3a4 c8f5'), say('d2d4 e7e5 e1d2')], [null, null])
+  ok('ticker: every check is called', [0, 0.9].map(x => say('e2e4 f7f6 d2d4 g7g6 f1b5 a7a6 b5d7', 0, { rnd: () => x })), ['check', 'check'])
+  ok('ticker: fool is not scholar', say('f2f3 e7e5 g2g4 d8h4'), 'fool')
+  { const g = newGame('duel'), end = resign(g, 1); ok('ticker: giving up is not checkmate', [remark(g, end, 0, { rnd: () => 0 })[0], remark(g, end, 1, { rnd: () => 0 })[0]], ['THEY GAVE UP. GG *', 'GG. ONE MORE GAME ?']) }
   ok('ticker: bongcloud, for either side', [say('e2e4 e7e5 e1e2'), say('e2e4 e7e5 g1f3 e8e7')], ['bongcloud', 'bongcloud'])
   ok('ticker: London', say('d2d4 d7d5 c1f4'), 'london')
   ok('ticker: rook to the knee', say('b2b3 g7g6 c1b2 a7a6 b2h8', 1), 'rookLost')

@@ -15,4 +15,8 @@ splash.webp: SurfaceImperfections009 and SurfaceImperfections012 (red = drops, g
 
 beach.webp: Ground033 (alpha = its height), ambientCG.com, CC0. grain.webp: our own, made with code.
 
-bricks.webp: "Seaworn Sandstone Brick" (alpha = its height), polyhaven.com, CC0. granite.webp: Granite005A, ambientCG.com, CC0.
+granite.webp: Granite005A, ambientCG.com, CC0.
+
+quartz.webp: Ice004 and Ice003 (ambientCG.com, CC0), alpha: height of "Marble Cliff 01" (polyhaven.com, CC0). basalt.webp: Rock050 (ambientCG.com, CC0). temple.webp, jungle.webp: Rock063, Rock064 (ambientCG.com, CC0). rockface.webp: "Seaworn Stone Tiles" (polyhaven.com, CC0).
+
+foil.webp: Foil002, solar.webp: SolarPanel001, ambientCG.com, CC0.

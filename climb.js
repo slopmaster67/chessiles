@@ -1,8 +1,8 @@
 // Climb: you against the computer, on this device only. Five placement games find your rating, then every opponent is a surprise.
 // Speaks the same language as a room (net.js), so the screen code is shared.
-import { newGame, play, resign, botMove, seatOf, MEET } from './rules.js'
-import { STYLES, strength, ask } from './bot.js'
-import { freeColor, near, RAINBOW } from './colors.js'
+import { newGame, play, resign, botMove, seatOf, MEET, bend, commit, attackersOf } from './rules.js'
+import { STYLES, strength, ask, worst } from './bot.js'
+import { freeColor, near, RAINBOW, GLOOM, RIFT } from './colors.js'
 import { botName } from './names.js'
 import { rivalSetup, setup } from './stuff.js'
 
@@ -13,48 +13,59 @@ export const expected = (me, foe) => 1 / (1 + 10 ** ((foe - me) / 400))
 export function settle(rating, foe, score, played) { // the rating after a game: big steps while placing, small ones later
   return Math.max(100, Math.round(rating + (STEPS[played] ?? K) * (score - expected(rating, foe))))
 }
+export const jerome = () => ({ name: 'Jerome Winston', color: RAINBOW, elo: 9999, style: 'Chessiles Master', boss: true, legend: true, tag: '???', setup: { board: 'checker', effect: 'hole' } })
+export const nondescript = () => ({ name: 'Nondescript', color: GLOOM, elo: 0, style: '', boss: true, worst: true, unrated: true, tag: '???', setup: { board: 'gloom', effect: '' } }) // the best pieces there are, and the worst moves
+export const machine = () => ({ name: 'Chessiles Advanced AI', color: RIFT, elo: 400, style: 'Wildcard', boss: true, bends: 0.3, unrated: true, tag: '', setup: { board: 'rift', effect: 'hole' } }) // plays like a beginner and bends the rules. bends: how often
+const trick1 = g => { let b = bend(g); if (b && Math.random() < 0.5) for (let i = 0; b && i < 8 && attackersOf(commit(g, b), b.to, g.turn).length; i++) b = bend(g); return b } // half of the time it looks where it lands
+export const deal = (foe, seat) => newGame('solo', null, Math.random, foe?.worst ? seat ? [, 'qqqqkqqq'] : ['qqqqkqqq'] : []) // seat: where the opponent sits
+const GUESTS = { met2: nondescript, met3: machine }, VISIT = [1 / 20, 1 / 200] // how often each comes by, counted the same way
 const LEGEND = [1 / 10, 1 / 1000] // how often Jerome Winston comes by: until you have played him once, and ever after
-export function rival(rating, played, before, boss, met) { // placement: someone near your level. Later: anyone up to 250 above or below, and now and then a master
-  if (played >= PLACEMENT && !boss && Math.random() < LEGEND[met ? 1 : 0]) return { name: 'Jerome Winston', color: RAINBOW, elo: 9999, style: 'Chessiles Master', boss: true, legend: true, setup: rivalSetup(2500) }
+export function rival(rating, played, before, boss, met, seen = {}) { // placement: someone near your level. Later: anyone up to 250 above or below, and now and then a master
+  if (played >= PLACEMENT && !boss && Math.random() < LEGEND[met ? 1 : 0]) return jerome()
+  if (played >= PLACEMENT && !boss) for (const k in GUESTS) if (Math.random() < VISIT[seen[k] ? 1 : 0]) return GUESTS[k]()
   if (played >= PLACEMENT && !boss && Math.random() < BOSS) return { name: botName([before]), color: '', elo: 2450 + Math.floor(Math.random() * 11) * 10, style: 'Balanced', boss: true, setup: rivalSetup(2500) } // losing to one costs next to nothing, that is how ratings work
   const elo = played < PLACEMENT ? rating : rating + (Math.random() * 2 - 1) * SPREAD
   return { name: botName([before]), color: '', elo: Math.round(Math.min(HIGH, Math.max(LOW, elo)) / 10) * 10, style: any(Object.keys(STYLES)), setup: rivalSetup(elo) }
 }
 
-export function climb(name, on) {
+export function climb(name, on, stage = null) { // stage: { foe, game } a match only for show, nothing of it is kept or counted
   let S; try { S = JSON.parse(localStorage.getItem('climb')) } catch {}
+  if (stage) S = { rating: S?.rating || START, scores: Array(PLACEMENT + 1).fill(1), foe: stage.foe || rival(S?.rating || START, 0), game: stage.game || null, gain: 0, color: S?.color }
   if (!S?.foe) S = { rating: START, scores: [], foe: rival(START, 0), game: null, gain: 0 }
   let picked = ''; try { picked = localStorage.getItem('color') || '' } catch {}
   if (picked || !S.color || S.color === '#d93a40') S.color = picked || '#2f6ae8' // you are blue until you pick something else
   let nick = name, asked = -1, askedAt = 0
   const me = () => S.scores.length % 2 ^ (S.game?.over ? 1 : 0) // you start every other game; a finished one is already counted
-  const keep = () => { try { localStorage.setItem('climb', JSON.stringify(S)) } catch {} }
+  const keep = () => { if (!stage) try { localStorage.setItem('climb', JSON.stringify(S)) } catch {} }
   function show() {
-    if (!S.foe.legend) S.foe.color = near('#d93a40', S.color) ? S.foe.color && !near(S.foe.color, S.color) ? S.foe.color : freeColor([S.color]) : '#d93a40' // the enemy is red, unless you are
+    if (!S.foe.legend && !S.foe.unrated) S.foe.color = near('#d93a40', S.color) ? S.foe.color && !near(S.foe.color, S.color) ? S.foe.color : freeColor([S.color]) : '#d93a40' // the enemy is red, unless you are
     keep()
-    const you = me(), seats = [0, 1].map(s => s === you ? { name: nick, color: S.foe.legend && S.color === RAINBOW && !S.game?.over ? '#2f6ae8' : S.color, on: true, taken: true, host: true, ...setup() } : { name: S.foe.name, color: S.foe.color, on: true, taken: true, yields: true, ...S.foe.setup })
+    const you = me(), seats = [0, 1].map(s => s === you ? { name: nick, color: (S.foe.legend && S.color === RAINBOW || S.foe.unrated && near(S.color, S.foe.color)) && !S.game?.over ? '#2f6ae8' : S.color, on: true, taken: true, host: true, ...setup() } : { name: S.foe.name, color: S.foe.color, on: true, taken: true, yields: true, ...S.foe.setup })
     const v = { t: 'room', mode: 'solo', phase: S.game ? 'play' : 'lobby', game: S.game, seats, you, host: true, teams: null, clock: 0, time: null, helper: false, climb: { rating: S.rating, scores: S.scores, foe: S.foe, gain: S.gain } }
     on.room(structuredClone(v)); answer()
   }
   function set(g) {
     S.game = g
-    if (g.over) { const you = S.scores.length % 2, score = g.over.team < 0 ? 0.5 : g.over.team === you ? 1 : 0, now = settle(S.rating, S.foe.elo, score, S.scores.length); S.gain = now - S.rating; S.rating = now; S.scores.push(score) }
+    if (g.over) { const you = S.scores.length % 2, score = g.over.team < 0 ? 0.5 : g.over.team === you ? 1 : 0, now = S.foe.unrated ? S.rating : settle(S.rating, S.foe.elo, score, S.scores.length); S.gain = now - S.rating; S.rating = now; S.scores.push(score) }
     show()
   }
   function answer() { // the computer's turn: it thinks in the background
     const g = S.game; if (!g || g.over || seatOf(g) === me() || asked === g.n) return
     asked = g.n; askedAt = Date.now() + (g.n ? 0 : MEET)
-    const done = m => setTimeout(() => { if (S.game !== g) return; asked = -1; set(play(g, m || {}) || play(g, botMove(g))) }, Math.max(0, THINK_MS - Date.now() + askedAt))
-    ask(g, { ...strength(S.foe.elo), style: S.foe.style }).then(done)
+    const trick = S.foe.bends && g.n > 4 && (Math.random() < S.foe.bends || g.n > 8 && !S.bent) ? trick1(g) : null; if (g.n < 2) S.bent = false
+    const done = m => setTimeout(() => { if (S.game !== g) return; asked = -1; if (trick) { S.bent = true; return set(commit(g, trick)) } set(play(g, m || {}) || play(g, S.foe.worst ? worst(g) : botMove(g))) }, Math.max(0, THINK_MS - Date.now() + askedAt))
+    ask(g, { ...strength(S.foe.elo), style: S.foe.style, worst: S.foe.worst }).then(done)
   }
   queueMicrotask(() => { on.status(null); show() })
   return { send(m) {
     if (m.t === 'name') { nick = String(m.name).slice(0, 14); show() }
     if (m.t === 'setup') show()
     if (m.t === 'color') { S.color = m.color; show() }
-    if (m.t === 'start' && !S.game) { asked = -1; S.met ||= !!S.foe.legend; S.game = newGame('solo'); show() }
+    if (m.t === 'start' && !S.game) { asked = -1; S.met ||= !!S.foe.legend; S.met2 ||= !!S.foe.worst; S.met3 ||= !!S.foe.bends; S.game = deal(S.foe, 1 - me()); show() }
     if (m.t === 'move' && S.game && !S.game.over && seatOf(S.game) === me() && m.n === S.game.n) { const g = play(S.game, m); if (g) set(g) }
     if (m.t === 'resign' && S.game && !S.game.over) set(resign(S.game, me()))
-    if (m.t === 'lobby' && S.game?.over) { S.foe = rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met); S.game = null; S.gain = 0; show() }
+    if (stage && m.t === 'win' && S.game && !S.game.over) return set(resign(S.game, 1 - me()))
+    if (stage && m.t === 'lobby') return on.leave()
+    if (m.t === 'lobby' && S.game?.over) { S.foe = rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met, S); S.game = null; S.gain = 0; show() }
   } }
 }
