@@ -421,14 +421,14 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     lookAt(dusk); const high = quality === 'high', sides = classic() ? [halves[near(0) ? 1 : 0], halves[near(0) ? 0 : 1]].map(b => BOARDS[b]) : [null, null] // far, near
     sides.forEach((b, i) => { bounces.value[i].set(b?.feel ? b.bounce : LOOK.bounce).multiplyScalar(high ? 1 : 0); feels.value[i] = high && b ? b.feel * (b.skin === 3 ? 1 + 0.618 * dusk : 1) : 0; if (b) ['light', 'dark'].forEach((k, j) => { const c = tints.value[i * 2 + j].set(b.skin === 7 ? b.bounce : b.skin === 12 && colors.length > 1 ? colors[(near(0) === 1 ? 0 : 1) ^ i ? 0 : 1] : b[k]); c.multiplyScalar((b.skin === 3 ? 1 : 1 - 0.5 * dusk) / Math.max(0.3, c.r, c.g, c.b)) }) })
     underfoot.value = sides.map(b => high && b?.skin === 16 ? 0.5 + 0.12 * dusk : 0); shine()
-    const same = sides[0] && sides[0] === sides[1], moves = b => pooled(b) || b?.skin === 7 || b?.skin === 9 || b?.skin > 14; alive = high && !calm && sides.some(moves); sheer = high ? sides.filter(b => b?.skin === 10).length / 2 : 0; wet = sides.some(b => pooled(b) || b?.skin === 15 || b?.skin > 17); dancing = sides.some(b => b?.skin === 16 || b?.skin === 20 || pooled(b)); splash.visible = sides.some(pooled) && alive; { const was = pools3.join(); pools3 = sides.map(pooled); if (was !== pools3.join()) for (const p of pieces.values()) p.awake = true }
+    const same = sides[0] && sides[0] === sides[1], moves = b => pooled(b) || b?.skin === 7 || b?.skin === 9 || b?.skin > 14; alive = opt.moving === 'on' && !calm && sides.some(moves); sheer = high ? sides.filter(b => b?.skin === 10).length / 2 : 0; wet = sides.some(b => pooled(b) || b?.skin === 15 || b?.skin > 17); dancing = sides.some(b => b?.skin === 16 || b?.skin === 20 || pooled(b)); splash.visible = sides.some(pooled) && alive; { const was = pools3.join(); pools3 = sides.map(pooled); if (was !== pools3.join()) for (const p of pieces.values()) p.awake = true }
     page.value.set(LOOK.back); up1.copy(zenith[0]).lerp(zenith[1], dusk); sky.value.set(up1.r, up1.g, up1.b, 1 / gl.domElement.height)
     if (classic() && colors.length > 1) teams.value.forEach((c, i) => c.set(colors[near(0) === i ? 0 : 1]))
     sun.intensity = LOOK.sun; scene.environmentIntensity = LOOK.sky
     dim.set(LOOK.shade); stone.color.set(LOOK.stone); light.tile.value.set(LOOK.tile); light.tile2.value.set(LOOK.tile2); light.gain.value.set(...LOOK.gain); scene.background.set(mode === 'hall' ? LOOK.page : LOOK.back)
-    turfUse.night1.value = dusk; turfUse.thick.value = high ? 1 : 1.4; lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
+    turfUse.night1.value = dusk; turfUse.thick.value = { thick: 1, normal: phone ? 1 : 1.18, thin: 1.4 }[opt.grass]; lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
     if (classic()) sides.forEach((b, half) => { for (const o of props(b?.skin, half)) if (o.parent !== world) world.add(o) })
-    for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * (high ? phone ? 0.6 : 1 : 0.45)) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
+    for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * GRASS[opt.grass]) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
     for (const o of world.children) if (o.userData.look) {
       const b = sides[o.userData.half]; if (o.userData.skin) o.material.userData.own.room.value.set(4, BEND, b && !same ? o.userData.half ? 1 : -1 : 0, 0)
       put_on(o, b)
@@ -482,7 +482,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const talk = now => { if (!line1) return; const t = (now - line1.t) / 1000; tape1.value.z = Math.floor(Math.max(0, t - 1.6) * 13); tape2.value.x = t * 800; tape2.value.y = Math.max(0, t - line1.life) * 800; if (tape2.value.y > 1100) { line1 = null; tape2.value.set(0, 0, 0) } }
   let net = null, light1 = null // the light on the floor of a pool and the foam on top, see water.js
   function nets() {
-    if (net === null) { net = false; loads.net = fetch(new URL('./scans/foam.webp', import.meta.url)).then(r => r.blob()).then(createImageBitmap).then(b => { const t = new T.Texture(b); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; light1 = createLight(gl, t, phone); light1.tick(clockwork.value); net = light1.texture; paint() }).catch(() => {}) }
+    if (net === null) { net = false; loads.net = fetch(new URL('./scans/foam.webp', import.meta.url)).then(r => r.blob()).then(createImageBitmap).then(b => { const t = new T.Texture(b); t.flipY = false; t.wrapS = t.wrapT = T.RepeatWrapping; t.needsUpdate = true; light1 = createLight(gl, t, phone); light1.tick(clockwork.value, opt.water); net = light1.texture; paint() }).catch(() => {}) }
     return net || null
   }
   const clockwork = { value: 0 }, heat = { value: new T.Vector3() } // heat: where a flare is about to come out, and how strongly it glows
@@ -607,7 +607,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const { x: w, y: h } = mirror.area.value, a = Math.ceil(w / 4), b = Math.ceil(h / 4), wide1 = k * h / 1000, u = soften.uniforms.px.value; if (haze[0].width !== a || haze[0].height !== b) haze.forEach(t => t.setSize(a, b))
     let from = shot; for (const r of [0.8, 1.9]) { u.set(r * wide1 / a, 0); pass(soften, from, haze[1]); u.set(0, r * wide1 / b); pass(soften, haze[1].texture, haze[0]); from = haze[0].texture }
     wash(shot, 1, sumUp); wash(haze[0].texture, Math.min(1, k * 4), sumUp)
-    quality === 'high' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
+    opt.glow === 'on' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     gl.autoClear = false; gl.clearDepth(); gl.render(c.room, c.eye); gl.autoClear = auto; gl.shadowMap.needsUpdate = due
   }
   let struck = [] // effects playing now
@@ -1141,18 +1141,20 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (let i = 0; i < a.data.length; i += 4) { const see = Math.max(0, 1 - (b.data[i + 1] - a.data[i + 1]) / 255); for (let c = 0; c < 3; c++) a.data[i + c] = see ? Math.min(255, a.data[i + c] / see) : 0; a.data[i + 3] = 255 * see }
     g.putImageData(a, 0, 0); const url = flat.toDataURL('image/png'); if (pawnShots.size > 24) pawnShots.clear(); pawnShots.set(color, url); return url
   }
-  let quality = 'high'
+  let quality = 'high' // the choice for everything at once. opt: what the player set one by one on top of it
+  const PRESET = { high: { water: 'live', shadows: 'fine', mirror: 'on', moving: 'on', grass: phone ? 'normal' : 'thick', glow: 'on', edges: 'fine', sharp: 0 }, low: { water: 'simple', shadows: 'off', mirror: 'off', moving: 'off', grass: 'thin', glow: 'off', edges: phone ? 'simple' : 'fine', sharp: 0 } } // sharp 0: as much as suits the window
+  const opt = { ...PRESET.high }, GRASS = { thick: 1, normal: 0.65, thin: 0.45 }
   function use(S) { Object.assign(shapes, S); for (const p of pieces.values()) p.mesh.geometry = shapes[p.k]; dirty = true }
-  let asked = ''
-  function setQuality(q) { // the first time everything on show is made ready for it out of sight, then it changes at once
-    asked = q; if (!prepared || q === quality) return settleQuality(q)
-    const was = sun.castShadow; sun.castShadow = q === 'high'; let job; try { job = gl.compileAsync(scene, cam) } finally { sun.castShadow = was }
-    dirty = true; const done = () => { if (asked === q && quality !== q) settleQuality(q) }; job.then(done, done)
+  let asked = 0
+  function setQuality(q, own = {}) { // the first time everything on show is made ready for it out of sight, then it changes at once
+    const next = { ...PRESET[q], ...own }, turn1 = ++asked, casts = next.shadows !== 'off', settle1 = () => { if (asked === turn1) settleQuality(q, next) }; if (!prepared || casts === sun.castShadow) return settle1()
+    const was = sun.castShadow; sun.castShadow = casts; let job; try { job = gl.compileAsync(scene, cam) } finally { sun.castShadow = was }
+    dirty = true; job.then(settle1, settle1)
   }
-  function settleQuality(q) { // low: no reflection, no bounce light, no cast shadows, less confetti
-    quality = q; mirror.on.value = q === 'high' ? 1 : 0
-    const n = q !== 'high' ? 1024 : phone ? 2048 : 4096
-    sun.castShadow = q === 'high'; paint(); dirty = true // High and Low differ in effects only, never in sharpness
+  function settleQuality(q, next) {
+    quality = q; Object.assign(opt, next); mirror.on.value = opt.mirror === 'off' ? 0 : 1; light1?.tick(clockwork.value, opt.water)
+    const n = opt.shadows !== 'fine' ? 1024 : phone ? 2048 : 4096
+    sun.castShadow = opt.shadows !== 'off'; paint(); dirty = true
     if (sun.shadow.mapSize.x !== n) { sun.shadow.mapSize.set(n, n); sun.shadow.map?.dispose(); sun.shadow.map = null }
     resize()
   }
@@ -1161,7 +1163,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const sheet = new T.Scene(), flatCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), halton = (i, b) => { let f = 1, r = 0; while (i) { f /= b; r += f * (i % b); i = Math.floor(i / b) } return r }
   const blend = new T.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, transparent: true, uniforms: { tex: { value: null }, k: { value: 1 } }, vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'uniform sampler2D tex; uniform float k; varying vec2 at; void main() { gl_FragColor = vec4(texture2D(tex, at).rgb, k); }' })
   sheet.add(new T.Mesh(new T.PlaneGeometry(2, 2), blend)); sheet.children[0].frustumCulled = false
-  let shot = null, sumUp = null, calmFor = 0; const extras = () => !phone ? 16 : quality === 'high' ? 5 : 0 // every one is a whole picture more: on a phone that is mostly heat
+  let shot = null, sumUp = null, calmFor = 0; const extras = () => opt.edges !== 'fine' ? 0 : phone ? 5 : 16 // every one is a whole picture more: on a phone that is mostly heat
   function wash(tex, k, to) { blend.uniforms.tex.value = tex; blend.uniforms.k.value = k; const auto = gl.autoClear; gl.autoClear = false; gl.setRenderTarget(to); gl.render(sheet, flatCam); gl.setRenderTarget(null); gl.autoClear = auto }
   // the finish, on High only: a soft glow around the brightest spots, slightly richer colours and contrast. Very light on purpose
   const quad = (frag, uniforms) => new T.ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { tex: { value: null }, ...uniforms }, vertexShader: blend.vertexShader, fragmentShader: 'uniform sampler2D tex; varying vec2 at; ' + frag })
@@ -1223,12 +1225,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const thin = [spots, auras, marks, danger, looking, arrows, signsUp, strikes, splash].filter(o => o.visible), auto = gl.autoClear, back = scene.background; thin.forEach(o => o.visible = false)
     scene.overrideMaterial = solid; gl.render(scene, cam); scene.overrideMaterial = null; scene.background = null; gl.autoClear = false; gl.render(scene, cam); gl.autoClear = auto; scene.background = back; thin.forEach(o => o.visible = true)
   }
-  function draw() { drawnAll++; if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && quality === 'high') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (quality === 'high') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
+  function draw() { drawnAll++; if (choice?.t0) return chooseShot(performance.now()); if (tools.wire) return skeleton(); if (reel?.now?.lens && opt.glow === 'on') { gl.render(scene, cam); frames(); gl.copyFramebufferToTexture(shot); polish(lens(reel.now)); return lateShow() } gl.render(scene, cam); if (opt.glow === 'on') { frames(); gl.copyFramebufferToTexture(shot); polish(shot, race()) } lateShow() }
   function refine() {
     frames()
     const n = ++calmFor, r = gl.getPixelRatio()
     cam.setViewOffset(rect.width, rect.height, view.x + (halton(n, 2) - 0.5) / r, view.y + (halton(n, 3) - 0.5) / r, rect.width, rect.height)
-    gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); quality === 'high' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
+    gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); opt.glow === 'on' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
   let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
@@ -1237,12 +1239,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
     resize(); dirty = true
   }
+  const dotsAt = v => devicePixelRatio >= 2 ? v : devicePixelRatio * v, sharps = () => { const area = rect.width * rect.height, max = phone ? 2e6 : 16e6; return [1, 1.5, 2].filter(v => area * dotsAt(v) ** 2 <= max || v === 1) } // the steps of sharpness this window can take
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
     const area = rect.width * rect.height, most = (phone ? quality === 'high' ? 1.9e6 : 1.35e6 : 8.4e6) * ease // on a big window a little less than double: 8 million dots is a 4K picture
     const want = phone ? Math.min(devicePixelRatio, 2) : Math.max(2, Math.min(devicePixelRatio, 3))
-    gl.setPixelRatio(Math.min(want, Math.sqrt(most / area)))
+    gl.setPixelRatio(opt.sharp ? Math.min(dotsAt(opt.sharp), Math.sqrt((phone ? 2e6 : 16e6) / area)) * Math.sqrt(ease) : Math.min(want, Math.sqrt(most / area)))
     gl.setSize(rect.width, rect.height, false)
     gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
   }
@@ -1351,9 +1354,9 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (reel) shoot(now)
     if (choice) choosing(now)
     const dreamy = quality === 'high' && !calm && mats.some(m => m.userData.rain); if (dreamy) dream.value = now / 1000 % 3600
-    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (pools3[0] || pools3[1]) light1?.tick(s); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && frozen) return; if (!dirty && (!phone || now - lived > 28)) { lived = now; calmFor = 16; draw(); return } }
+    if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (pools3[0] || pools3[1]) light1?.tick(s, opt.water); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && frozen) return; if (!dirty && (!phone || now - lived > 28)) { lived = now; calmFor = 16; draw(); return } }
     if (!dirty) { drew = false; if (calmFor < extras() && !close && !tools.wire) { refine() } return }
-    dirty = false; calmFor = 0; drew = true; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (quality === 'high') reflect(); draw(); on.frame()
+    dirty = false; calmFor = 0; drew = true; if (stale) { gl.shadowMap.needsUpdate = true; shade() }; if (opt.mirror !== 'off') reflect(); draw(); on.frame()
   }
   requestAnimationFrame(frame)
 
@@ -1391,6 +1394,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     },
     screenOf(i) { const m = board.cells[i].mid, v = new T.Vector3(m[0], 0, m[1]).project(cam); return [rect.left + (v.x + 1) / 2 * rect.width, rect.top + (1 - v.y) / 2 * rect.height] },
     tool(name, on) { if (name === 'loose') { tools.loose = on ? { turn: 0, tilt: 0, zoom: 1 } : null; aim() } else { tools[name] = on; inspect() } },
+    options: () => ({ ...opt, sharp: opt.sharp || sharps().reduce((a, b) => Math.abs(dotsAt(b) - gl.getPixelRatio()) < Math.abs(dotsAt(a) - gl.getPixelRatio()) ? b : a) }), sharps,
     paces: () => paces().map(v => Math.round(v)).reverse(), pace: what => Math.round(paceOf(what)), setPace(what, v) { wish[what] = v }, freeze(on) { frozen = on; dirty = true }, // freeze: nothing moves by itself, while the settings lie over it
     info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, drawn: drawnAll, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
   }

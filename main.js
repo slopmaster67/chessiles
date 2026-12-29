@@ -81,7 +81,7 @@ const chaos = () => !!R && MODES[R.mode].seats > 2 && R.mode !== 'pair', helping
 // ---------- tips: the game itself speaking, in a white bubble
 let tipFor = null, tipTimer = 0
 function showTip(who, text, x, y, below) { // x, y: where the tail points
-  const t = $('tip'); clearTimeout(byeT); t.classList.remove('bye'); t.replaceChildren(...(who.dataset?.pic ? [Object.assign(new Image(233, 144), { src: who.dataset.pic, alt: '' })] : []), text); t.classList.toggle('pic', !!who.dataset?.pic); t.hidden = false; tipFor = who; t.classList.toggle('below', !!below)
+  const t = $('tip'); clearTimeout(byeT); t.classList.remove('bye'); t.replaceChildren(...(who.dataset?.pic ? [Object.assign(new Image(233, 144), { src: who.dataset.pic, alt: '' })] : []), ...(text.includes('|') ? [el('span', 'cols')] : [text])); if (text.includes('|')) t.lastChild.append(...text.split('|').map(x => el('i', '', x))); t.classList.toggle('pic', !!who.dataset?.pic); t.hidden = false; tipFor = who; t.classList.toggle('below', !!below)
   t.style.animation = 'none'; const w = t.offsetWidth, h = t.offsetHeight, left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)), top = below ? y + 8 : Math.max(8, y - h - 8); t.style.animation = ''
   t.style.left = left + 'px'; t.style.top = top + 'px'; t.style.setProperty('--tail', Math.max(16 - w / 2, Math.min(w / 2 - 16, x - left - w / 2)) + 'px')
 }
@@ -680,15 +680,15 @@ $('hide').onclick = () => { prefs(false); strip('shot') }; rest()
 $('wild').onclick = () => room.send({ t: 'wild' }); chaosGlass($('wild'))
 let night = document.documentElement.classList.contains('dark'), wasDark = null
 function lights(atOnce) { const on = night; if (on === wasDark) return; wasDark = on; const root = document.documentElement; root.classList.add('fading'); clearTimeout(lights.t); lights.t = setTimeout(() => root.classList.remove('fading'), 700); root.classList.toggle('dark', on); scene.setDark(on, atOnce); document.querySelector('meta[name=theme-color]').content = on ? '#12151c' : '#ffffff' }
-function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); for (const b of $('dark').children) b.setAttribute('aria-pressed', !!b.value === on); lights(atOnce) }
-$('dark').onclick = e => { const on = !!e.target.value, root = document.documentElement, r = e.target.getBoundingClientRect(); if (e.target.value === undefined || on === night) return // the finished picture spreads softly from the button
+function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); $('dark').setAttribute('aria-pressed', on); lights(atOnce) }
+$('dark').onclick = () => { const on = !night, root = document.documentElement, r = $('dark').getBoundingClientRect() // the finished picture spreads softly from the button
   if (melts && !document.hidden) { root.style.setProperty('--fx', r.left + r.width / 2 + 'px'); root.style.setProperty('--fy', r.top + r.height / 2 + 'px'); root.classList.add('dusk'); const v = document.startViewTransition(() => setDark(on, true)); v.ready.catch(() => {}); v.finished.catch(() => {}).then(() => root.classList.remove('dusk')) } else setDark(on); try { localStorage.setItem('dark', on ? '1' : '0') } catch {} }
 setDark(night)
 // ---------- the settings page: the gear opens it, everything behind it goes soft ----------
 const PACE = { game: 'fps', museum: 'fpsMuseum' }
 for (const k in PACE) { let v = 0; try { v = +localStorage.getItem(PACE[k]) } catch {} if (v) scene.setPace(k, v) }
 function drawPaces() { for (const box of document.querySelectorAll('.pace')) { const k = box.dataset.for, now = scene.pace(k); box.replaceChildren(...scene.paces().map(v => { const b = el('button', '', String(v)); b.type = 'button'; b.setAttribute('aria-pressed', v === now); b.onclick = () => { scene.setPace(k, v); try { localStorage.setItem(PACE[k], v) } catch {} for (const o of box.children) o.setAttribute('aria-pressed', o === b) }; return b })) } } // only steps this screen can show evenly
-function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest() } }
+function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); drawOptions(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest() } }
 $('gear').onclick = () => prefs(true); $('done').onclick = () => prefs(false)
 $('prefs').addEventListener('pointerdown', e => { if (e.target === $('prefs')) prefs(false) })
 addEventListener('keydown', e => { if ($('prefs').hidden) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return prefs(false) } if (e.key === 'Tab') { const all = [...$('prefs').querySelectorAll('button, input')], i = all.indexOf(document.activeElement), to = e.shiftKey ? i <= 0 && all.at(-1) : i === all.length - 1 && all[0]; if (to) { e.preventDefault(); to.focus() } } else if (e.key.length === 1 && e.key !== ' ') e.stopImmediatePropagation() }, true)
@@ -696,12 +696,20 @@ $('volume').value = getVolume() * 100
 $('volume').oninput = e => { setVolume(e.target.value / 100); e.target.style.setProperty('--v', e.target.value + '%') }
 $('volume').style.setProperty('--v', getVolume() * 100 + '%')
 $('volume').onchange = () => sound('land') // hear the new level
-function setQuality(q) {
-  scene.setQuality(q)
-  for (const b of $('quality').children) b.setAttribute('aria-pressed', b.value === q)
+// High and Low set everything; each line below changes one thing. Pointing at a line shows the difference
+const OPTIONS = { water: ['Water light', { live: 'Live', simple: 'Simple', off: 'Off' }], shadows: ['Shadows', { fine: 'Fine', simple: 'Simple', off: 'Off' }], mirror: ['Reflections', { on: 'On', off: 'Off' }], moving: ['Moving boards', { on: 'On', off: 'Off' }], grass: ['Grass', { thick: 'Thick', normal: 'Normal', thin: 'Thin' }], sharp: ['Sharpness', { 1: '1×', 1.5: '1.5×', 2: '2×' }] }
+let level = phone ? 'low' : 'high', own = {}
+try { level = localStorage.getItem('look') === 'high' ? 'high' : localStorage.getItem('look') === 'low' ? 'low' : level; const o = JSON.parse(localStorage.getItem('options') || '{}'); for (const k in OPTIONS) if (o && Object.hasOwn(OPTIONS[k][1], o[k])) own[k] = k === 'sharp' ? +o[k] : o[k] } catch {}
+function setLook() { scene.setQuality(level, own); try { localStorage.setItem('look', level); localStorage.setItem('options', JSON.stringify(own)) } catch {} drawLook() }
+function drawLook() { for (const b of $('quality').children) b.setAttribute('aria-pressed', b.value === level && !Object.keys(own).length); const now = { ...scene.options(), ...own }; for (const b of $('options').querySelectorAll('button')) b.setAttribute('aria-pressed', String(now[b.name]) === b.value) }
+function drawOptions() {
+  $('options').replaceChildren(...Object.entries(OPTIONS).map(([k, [name, all]]) => { const row = el('div', 'pref'), seg = el('div', 'seg'), able = k === 'sharp' ? scene.sharps().map(String) : Object.keys(all); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', name)
+    for (const v of able) { const b = el('button', '', all[v]); b.type = 'button'; b.name = k; b.value = v; b.onclick = () => { own[k] = k === 'sharp' ? +v : v; setLook() }; seg.append(b) }
+    if (k !== 'moving') { row.dataset.tip = Object.values(all).join('|'); row.dataset.pic = 'options/' + k + '.webp' } else row.dataset.tip = 'Petals, rain and water keep moving while you think'
+    row.append(el('span', '', name), seg); row.hidden = able.length < 2; return row })); drawLook()
 }
-$('quality').onclick = e => { if (!e.target.value) return; setQuality(e.target.value); try { localStorage.setItem('look', e.target.value) } catch {} }
-setQuality((() => { try { return localStorage.getItem('look') } catch {} })() || (phone ? 'low' : 'high'))
+$('quality').onclick = e => { if (!e.target.value) return; level = e.target.value; own = {}; setLook(); setTimeout(drawLook, 600) }
+setLook()
 
 // ---------- start ----------
 // The menu is your own room: friends who open its link join you there. Climb is a room of its own behind the same menu
