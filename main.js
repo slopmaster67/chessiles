@@ -81,7 +81,7 @@ const chaos = () => !!R && MODES[R.mode].seats > 2 && R.mode !== 'pair', helping
 // ---------- tips: the game itself speaking, in a white bubble
 let tipFor = null, tipTimer = 0
 function showTip(who, text, x, y, below) { // x, y: where the tail points
-  const t = $('tip'); clearTimeout(byeT); t.classList.remove('bye'); t.replaceChildren(...(who.dataset?.pic ? [Object.assign(new Image(233, 144), { src: who.dataset.pic, alt: '' })] : []), ...(text.includes('|') ? [el('span', 'cols')] : [text])); if (text.includes('|')) t.lastChild.append(...text.split('|').map(x => el('i', '', x))); t.classList.toggle('pic', !!who.dataset?.pic); t.hidden = false; tipFor = who; t.classList.toggle('below', !!below)
+  const t = $('tip'); clearTimeout(byeT); t.classList.remove('bye'); t.replaceChildren(...(who.dataset?.pic ? [Object.assign(new Image(233, 144), { src: who.dataset.pic, alt: '' })] : []), ...(text.includes('|') ? [el('span', 'cols')] : [text])); if (text.includes('|')) t.lastChild.append(...text.split('|').map(x => el('i', '', x))); t.classList.toggle('pic', !!who.dataset?.pic); t.hidden = false; tipFor = who; t.classList.toggle('below', !!below); t.classList.remove('beside')
   t.style.animation = 'none'; const w = t.offsetWidth, h = t.offsetHeight, left = Math.max(8, Math.min(innerWidth - w - 8, x - w / 2)), top = below ? y + 8 : Math.max(8, y - h - 8); t.style.animation = ''
   t.style.left = left + 'px'; t.style.top = top + 'px'; t.style.setProperty('--tail', Math.max(16 - w / 2, Math.min(w / 2 - 16, x - left - w / 2)) + 'px')
 }
@@ -97,15 +97,19 @@ function hover(at, e) { // a small word beside the mouse. It comes when the mous
   if (tipFor === over) { const t = $('tip'), w = t.offsetWidth, left = Math.max(8, Math.min(innerWidth - w - 8, over.x - w / 2)); t.style.left = left + 'px'; t.style.top = Math.max(8, over.y - 5 - t.offsetHeight - 8) + 'px'; t.style.setProperty('--tail', Math.max(16 - w / 2, Math.min(w / 2 - 16, over.x - left - w / 2)) + 'px') } else { clearTimeout(tipTimer); tipTimer = setTimeout(show, 340) }
 }
 function hideTip() { if (!tipFor) return; tipFor = null; $('tip').classList.add('bye'); clearTimeout(byeT); byeT = setTimeout(() => $('tip').hidden = true, 150) }
-function tipOn(e) { const r = e.getBoundingClientRect(), below = r.top < 89; if (r.width && e.dataset.tip) showTip(e, e.dataset.tip, r.left + r.width / 2, below ? r.bottom : r.top, below) }
+function tipOn(e) { const r = e.getBoundingClientRect(), below = r.top < 89; if (!r.width || !e.dataset.tip) return
+  showTip(e, e.dataset.tip, r.left + r.width / 2, below ? r.bottom : r.top, below)
+  const page = e.closest('#prefs > div')?.getBoundingClientRect(), t = $('tip'); if (!page || page.right + 13 + t.offsetWidth + 8 > innerWidth) return // on the settings page it stands beside the page, so it never covers a line
+  const h = t.offsetHeight, mid = r.top + r.height / 2, top = Math.max(8, Math.min(innerHeight - h - 8, mid - h / 2)); t.classList.remove('below'); t.classList.add('beside'); t.style.left = page.right + 13 + 'px'; t.style.top = top + 'px'; t.style.setProperty('--at', mid - top + 'px')
+}
 addEventListener('pointerover', e => {
   if (e.pointerType !== 'mouse') return
   const on = e.target.closest?.('[data-tip]'); if (on && on === tipFor) return
   clearTimeout(tipTimer); hideTip(); over = null
   if (on) tipTimer = setTimeout(() => on.isConnected && tipOn(on), 420)
 })
-addEventListener('pointerdown', e => { clearTimeout(tipTimer); hideTip() }, true)
-addEventListener('focusin', e => { const on = e.target.closest?.('[data-tip]'); if (on && e.target.matches(':focus-visible') && e.target.tagName !== 'INPUT') tipOn(on) }); addEventListener('focusout', hideTip)
+addEventListener('pointerdown', e => { if (tipFor && $('tip').classList.contains('beside') && tipFor.contains(e.target)) return; clearTimeout(tipTimer); hideTip() }, true) // beside the settings it stays while you try the choices
+addEventListener('focusin', e => { const on = e.target.closest?.('[data-tip]'); if (on && e.target.matches(':focus-visible') && e.target.tagName !== 'INPUT') tipOn(on) }); addEventListener('focusout', () => { if (!($('tip').classList.contains('beside') && tipFor?.matches(':hover'))) hideTip() })
 function drawDanger() { // redrawn once the moving piece has landed
   clearTimeout(dangerTimer); looked = -1
   if (!R?.game) { scene.danger([], null); scene.look([], null); return }
