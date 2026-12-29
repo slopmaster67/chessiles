@@ -1,83 +1,184 @@
-// The computer player of climb mode: looks a few moves ahead by our own rules. Runs in a worker, so the picture never waits for it.
-import { boardFor, allMoves, play } from './rules.js'
+// The computer player, for every board and every chaos twist. Looks ahead by our own rules, in a worker, so the picture never waits for it.
+// With several enemies it uses best-reply search (Schadd & Winands, 2011): after each of its moves only the strongest answer of all enemies counts.
+import { fromBook } from './book.js'
+import { boardFor, allMoves, play, inCheck, stepsOf, offered, MODES } from './rules.js'
 
-const KIND = 'pnbrqk', VAL = [0, 160, 310, 330, 500, 920, 0], MATE = 1e6 // pawns walk five ways here, so they are worth more than in plain chess
+const KIND = 'pnbrqk', VAL = [0, 160, 310, 330, 500, 920, 900], MATE = 1e6, PART = 2 ** 24 // pawns walk five ways here, so they are worth more than in plain chess
 // how much each style likes: closing in on the king, guarding its own, swapping pieces off, pushing pawns, wandering
 export const STYLES = {
   Attacker: { hunt: 2.4, guard: 0, swap: -0.5, push: 0.4, stray: 0 },
-  Defender: { hunt: 0, guard: 2.6, swap: 0, push: -0.3, stray: 0 },
-  Trader: { hunt: 0.3, guard: 0.6, swap: 1.6, push: 0, stray: 0 },
-  Marcher: { hunt: 0.4, guard: 0, swap: 0, push: 2.2, stray: 0 },
-  Balanced: { hunt: 0.5, guard: 0.7, swap: 0, push: 0.3, stray: 0 },
-  Wildcard: { hunt: 1.2, guard: 0, swap: -0.8, push: 0.8, stray: 45 },
+  Defender: { hunt: 0.4, guard: 2.6, swap: 0, push: -0.3, stray: 0 },
+  Trader: { hunt: 0.7, guard: 0.6, swap: 1.6, push: 0, stray: 0 },
+  Marcher: { hunt: 0.8, guard: 0, swap: 0, push: 2.2, stray: 0 },
+  Balanced: { hunt: 1, guard: 0.7, swap: 0, push: 0.3, stray: 0 },
+  Wildcard: { hunt: 1.2, guard: 0, swap: -0.8, push: 0.8, stray: 15 },
 }
-// strength: moves looked ahead, and how blurry it sees (in hundredths of a pawn). Ratings measured by playing the levels against each other.
-export const LEVELS = [[400, 1, 420], [630, 1, 230], [965, 1, 120], [1205, 1, 40], [1485, 2, 35], [1670, 3, 45], [2015, 3, 8], [2110, 4, 8]]
+// climb levels: rating, moves looked ahead, how blurry it sees, the worst slip it can make (both in hundredths of a pawn), how often it overlooks something, and its thinking time if limited. Set by counting mistakes per game against what people of that rating make.
+export const LEVELS = [[500, 1, 130, 260, 0.3], [750, 2, 120, 180, 0.24], [1000, 2, 85, 140, 0.19], [1250, 2, 60, 120, 0.14], [1500, 3, 45, 95, 0.1], [1800, 4, 20, 60, 0.05], [2100, 5, 0, 0, 0.02, 300], [2450, 14, 0, 0, 0, 1200]]
 export function strength(elo, rnd = Math.random) { // between two levels it plays like either, the nearer one more often
-  const i = Math.max(0, LEVELS.findLastIndex(l => l[0] <= elo)), a = LEVELS[i], b = LEVELS[i + 1], up = b && rnd() < (elo - a[0]) / (b[0] - a[0]), l = up ? b : a
-  return { depth: l[1], blur: l[2] }
+  const i = Math.max(0, LEVELS.findLastIndex(l => l[0] <= elo)), a = LEVELS[i], b = LEVELS[i + 1], l = b && rnd() < (elo - a[0]) / (b[0] - a[0]) ? b : a
+  return { depth: l[1], blur: l[2], slip: l[3], miss: l[4], ms: l[5] }
+}
+export const PARTY = { depth: 8, blur: 8, slip: 20, ms: 600 } // the one that fills empty seats
+
+const FAIR = { hunt: 0.6, guard: 0.4, swap: 0, push: 0, stray: 0 } // the judge has no taste
+const before = [] // each seat's own last move
+const maps = {}
+function mapOf(mode) { // distances, centre and rows of a board, worked out once
+  const kind = MODES[mode].board + MODES[mode].promoRank; if (maps[kind]) return maps[kind]
+  const B = boardFor(mode), C = B.cells, n = C.length, wide = Math.max(...C.map(c => Math.max(Math.abs(c.mid[0]), Math.abs(c.mid[1])))), near = new Int8Array(n * n)
+  C.forEach((a, i) => C.forEach((b, j) => { near[i * n + j] = Math.max(0, 7 - Math.round(Math.max(Math.abs(a.mid[0] - b.mid[0]), Math.abs(a.mid[1] - b.mid[1])))) }))
+  const top = MODES[mode].promoRank, row = B.home.map((_, s) => C.map(c => B.rank(s, c)))
+  const beyond = C.map(c => new Map([...c.rook, ...c.bishop].map(p => [p[0], p[1] ?? -1])))
+  return maps[kind] = { B, C, n, near, beyond, mid: C.map(c => 3 * (1 - Math.max(Math.abs(c.mid[0]), Math.abs(c.mid[1])) / wide)), rank: row.map(r => r.map(v => Math.min(7, v * 7 / top))), last: row.map(r => r.map(v => v >= top)) }
 }
 
-const B = boardFor('solo'), C = B.cells, near = C.map(a => C.map(b => 7 - Math.max(Math.abs(a.mid[0] - b.mid[0]), Math.abs(a.mid[1] - b.mid[1]))))
-const mid = C.map(c => 3.5 - Math.max(Math.abs(c.mid[0]), Math.abs(c.mid[1]))), rank = [C.map(c => 3.5 - c.mid[1]), C.map(c => 3.5 + c.mid[1])].map(r => r.map(Math.round)) // 0 at the rim to 3 in the centre; rows from each player's side
-
-function reader(g, style) {
-  const at = new Int8Array(64), me = g.turn, first = g.at.map(p => p?.k === 'p' && !p.m) // +: seat 0, -: seat 1
-  g.at.forEach((p, i) => { if (p) at[i] = (KIND.indexOf(p.k) + 1) * (p.s ? -1 : 1) })
-  let nodes = 0
-  function value(side) { // from the side to move
-    const k = [0, 0], sum = [0, 0], big = [0, 0], hunt = [0, 0], guard = [0, 0], push = [0, 0]
-    for (let i = 0; i < 64; i++) if (at[i] === 6) k[0] = i; else if (at[i] === -6) k[1] = i
-    for (let i = 0; i < 64; i++) {
-      const v = at[i]; if (!v) continue
-      const s = v > 0 ? 0 : 1, t = v > 0 ? v : -v; if (t === 6) continue
-      sum[s] += VAL[t]
-      if (t === 1) { const r = rank[s][i]; sum[s] += r * r * 2.6 + mid[i] * 5; push[s] += r } else { big[s] += VAL[t]; sum[s] += mid[i] * (t === 2 ? 13 : t === 3 ? 8 : 3); if (t < 4 && !rank[s][i]) sum[s] -= 13; hunt[s] += near[i][k[1 - s]] }
-      guard[s] += near[i][k[s]]
+export function think(g, how, rnd = Math.random) { // how.judge: { from, to, promo } = do not choose, say how good that move is
+  const { B, C, n, near, beyond, mid, rank, last } = mapOf(g.mode), T = MODES[g.mode].teams, me = g.turn, style = how.judge ? FAIR : STYLES[how.style] || STYLES.Balanced, began = performance.now()
+  let end = began + (how.ms || 1500)
+  const plain = !!MODES[g.mode].plain, steps = stepsOf(g.mode), PAWN = plain ? 100 : VAL[1]
+  const K = new Int8Array(n), O = new Int8Array(n).fill(-1), sides = g.alive.length, live = g.alive.map((a, s) => a ? s : -1).filter(s => s >= 0), foes = live.filter(s => T[s] !== T[me]), duel = new Set(foes.map(s => T[s])).size === 1, jump = g.twist === 'jump', hooves = g.twist === 'hooves', eat = g.twist === 'eat', crown = g.twist === 'crown'
+  const fresh = g.at.map(p => p?.k === 'p' && !p.m), weigh = foes.length < 2 ? 1 : duel ? 0.8 : foes.length === 2 ? 0.55 : 0.4
+  const load = at => at.forEach((p, i) => { K[i] = p ? KIND.indexOf(p.k) + 1 : 0; O[i] = p ? p.s : -1 })
+  const sum = new Float64Array(sides), big = new Float64Array(sides), king = new Int16Array(sides)
+  function value() { // good for me, bad for the others
+    sum.fill(0); big.fill(0); king.fill(-1); for (let i = 0; i < n; i++) if (K[i] === 6) king[O[i]] = i
+    let hunt = 0, guard = 0, push = 0, all = 0
+    for (let i = 0; i < n; i++) {
+      const t = K[i], s = O[i]; if (!t || !g.alive[s]) continue
+      if (t === 6) { sum[s] += VAL[6]; continue }
+      sum[s] += t === 1 ? PAWN : VAL[t]; const r = rank[s][i]
+      if (t === 1) { sum[s] += r * r * 2.6 + mid[i] * 5; if (s === me) push += r } else {
+        big[s] += VAL[t]; all += VAL[t]; sum[s] += mid[i] * (t === 2 ? 13 : t === 3 ? 8 : 3); if (t < 4 && r < 1) sum[s] -= 13
+        if (s === me) { let h = 0; for (const f of foes) if (king[f] >= 0) h = Math.max(h, near[i * n + king[f]]); hunt += h }
+      }
+      if (s === me && king[me] >= 0) guard += near[i * n + king[me]]
     }
-    for (const s of [0, 1]) if (big[1 - s] > 1100) sum[s] -= rank[s][k[s]] * 21 + mid[k[s]] * 8; else { sum[s] += mid[k[s]] * 8; if (sum[s] > sum[1 - s] + 300) sum[s] += near[k[0]][k[1]] * 8 - mid[k[1 - s]] * 21 } // the king hides early, and helps to finish late
-    sum[me] += style.hunt * hunt[me] * 3 + style.guard * guard[me] * 1.6 + style.push * push[me] * 4 - style.swap * (big[0] + big[1]) * 0.03
-    return side ? sum[1] - sum[0] : sum[0] - sum[1]
+    for (const s of live) { const k = king[s]; if (k < 0) continue; let other = 0; for (const f of live) if (T[f] !== T[s]) other = Math.max(other, big[f]); sum[s] += other > 1100 ? -rank[s][k] * 21 - mid[k] * 8 : mid[k] * 8 }
+    let v = 0; for (const s of live) v += T[s] === T[me] ? sum[s] * (s === me ? 1 : 0.9) : -sum[s] * weigh
+    if (foes.length === 1 && big[foes[0]] < 1100 && sum[me] > sum[foes[0]] + 300 && king[foes[0]] >= 0 && king[me] >= 0) v += near[king[me] * n + king[foes[0]]] * 8 - mid[king[foes[0]]] * 21 // ahead: go and finish it
+    return v + style.hunt * hunt * 3 + style.guard * guard * 1.6 + style.push * push * 4 - style.swap * all * 0.03
   }
-  function moves(side, taking) { // [from, to, order] as one number each, best first
-    const out = [], own = side ? -1 : 1, step = B.pawnStep[side]
-    const add = (i, j, t) => { const v = at[j] * own; if (v > 0 || (taking && !v)) return; out.push((v ? 4096 * (-v * 8 - t + 64) : 0) + i * 64 + j) }
-    for (let i = 0; i < 64; i++) {
-      const t = at[i] * own; if (t <= 0) continue
+  function gather(s, taking, out) { // each move is one number: order, taken cell, from, to
+    const own = T[s], step = steps[s]
+    const put = (i, j, t, over) => { const v = K[over]; out.push((v ? 256 + (g.alive[O[over]] ? VAL[v] : 40) - t : 0) * PART + (v ? over : 255) * 65536 + i * 256 + j) }
+    const free = j => !K[j] || !g.alive[O[j]] || T[O[j]] !== own
+    const go = (i, j, t, after) => { // after: the cell behind j on this line, -1 if none
+      if (!K[j]) { if (!taking || (t === 1 && last[s][j])) put(i, j, t, j); return }
+      if (!free(j)) return
+      if (!jump || t === 2 || K[j] === 6) put(i, j, t, j); else if (after >= 0 && !K[after]) put(i, after, t, j)
+    }
+    for (let i = 0; i < n; i++) {
+      const t = K[i]; if (!t || O[i] !== s) continue
       const c = C[i]
-      if (t === 1) { for (const j of step[i].take) add(i, j, t); if (first[i] && !taking && step[i].to >= 0 && !at[step[i].to]) { const j = step[step[i].to].to; if (j >= 0 && !at[j]) add(i, j, t) } } else if (t === 2) for (const j of c.knight) add(i, j, t)
-      else if (t === 6) for (const j of c.king) add(i, j, t)
-      else { if (t !== 3) for (const p of c.rook) for (const j of p) { add(i, j, t); if (at[j]) break } if (t !== 4) for (const p of c.bishop) for (const j of p) { add(i, j, t); if (at[j]) break } }
+      if (t === 1) { if (plain) { const j = step[i].to; if (j >= 0 && !K[j] && (!taking || last[s][j])) put(i, j, 1, j) } for (const j of step[i].take) if (!plain || K[j]) go(i, j, 1, jump ? beyond[i].get(j) ?? -1 : -1); if (!taking && fresh[i] && step[i].to >= 0 && !K[step[i].to]) { const j = step[step[i].to].to; if (j >= 0 && !K[j]) put(i, j, 1, j) } } else if (t === 2) for (const j of c.knight) go(i, j, 2, -1)
+      else if (t === 6) for (const j of c.king) go(i, j, 6, jump ? beyond[i].get(j) ?? -1 : -1)
+      else {
+        if (t !== 3) for (const p of c.rook) for (let x = 0; x < p.length; x++) { go(i, p[x], t, p[x + 1] ?? -1); if (K[p[x]]) break }
+        if (t !== 4) for (const p of c.bishop) for (let x = 0; x < p.length; x++) { go(i, p[x], t, p[x + 1] ?? -1); if (K[p[x]]) break }
+        if (hooves) for (const j of c.knight) if (!jump) go(i, j, t, -1)
+      }
     }
-    return out.sort((a, b) => b - a)
   }
-  const last = [rank[0].map(r => r === 7), rank[1].map(r => r === 7)]
-  function search(side, depth, lo, hi, ply) {
-    nodes++
-    let best = -MATE * 2
-    if (depth <= 0) { best = value(side); if (best >= hi || depth < -5 || nodes > 9e5) return best; if (best > lo) lo = best }
-    for (const m of moves(side, depth <= 0)) {
-      const i = m >> 6 & 63, j = m & 63, a = at[i], b = at[j]
-      if (b === 6 || b === -6) return MATE - ply
-      at[i] = 0; at[j] = (a === 1 || a === -1) && last[side][j] ? a * 5 : a
-      const v = -search(1 - side, depth - 1, -hi, -lo, ply + 1)
-      at[i] = a; at[j] = b
+  let nodes = 0, late = false
+  function search(mine, depth, lo, hi, ply) { // mine: my move, otherwise the best answer of any enemy
+    if (!(++nodes & 511) && performance.now() > end) late = true
+    if (late) return 0
+    let best = -Infinity
+    if (depth <= 0) { best = mine ? value() : -value(); if (best >= hi || depth < -5) return best; if (best > lo) lo = best }
+    const list = []; if (mine) gather(me, depth <= 0, list); else for (const f of foes) gather(f, depth <= 0, list)
+    list.sort((a, b) => b - a)
+    for (const m of list) {
+      const code = m % PART, over = code >> 16, i = code >> 8 & 255, j = code & 255, a = K[i], s = O[i], took = over !== 255 && K[over], who = took ? O[over] : -1
+      if (took === 6 && g.alive[who] && (!mine ? T[who] === T[me] : duel)) return MATE - ply
+      const kj = K[j], oj = O[j], ko = took, oo = who
+      if (took) { K[over] = 0; O[over] = -1 }
+      K[i] = 0; O[i] = -1; let k = a
+      if (took && a !== 6) { if (crown) k = 5; else if (eat && took !== 6) k = took }
+      if (k === 1 && last[s][j]) k = 5
+      K[j] = k; O[j] = s
+      const v = -search(!mine, depth - 1, -hi, -lo, ply + 1)
+      K[j] = kj; O[j] = oj; if (took) { K[over] = ko; O[over] = oo }
+      K[i] = a; O[i] = s
+      if (late) return 0
       if (v > best) best = v
       if (best > lo) lo = best
       if (lo >= hi) return best
     }
-    if (depth > 0 && best < 2 - MATE + ply + 1 && !moves(1 - side, true).some(m => Math.abs(at[m & 63]) === 6)) return 0 // nowhere to go, but not in check: a draw
+    if (best === -Infinity) return 0
+    if (depth > 0 && best < 2 - MATE + ply + 1) { // every move loses the king: mate if it is attacked now, otherwise a draw
+      const now = []; for (const f of mine ? foes : [me]) gather(f, true, now)
+      if (!now.some(m => { const o = m % PART >> 16; return o !== 255 && K[o] === 6 && (mine ? T[O[o]] === T[me] : true) })) return 0
+    }
     return best
   }
-  return { value, after(n, depth) { n.at.forEach((p, i) => { at[i] = p ? (KIND.indexOf(p.k) + 1) * (p.s ? -1 : 1) : 0 }); return -search(1 - me, depth - 1, -MATE * 2, MATE * 2, 1) } }
-}
-export function think(g, { depth, blur, style }, rnd = Math.random) {
-  const how = STYLES[style] || STYLES.Balanced, R = reader(g, how), haze = () => (blur + (g.n < 12 ? how.stray : 0)) * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2832 * rnd())
-  let best = null, top = -Infinity
-  for (const m of allMoves(g)) {
-    const n = play(g, m), v = (n.over ? (n.over.team < 0 ? 0 : MATE) : R.after(n, depth)) + haze() + rnd() * 3
-    if (v > top) { top = v; best = m }
+  const root = allMoves(g).map(m => { // legal moves only; one that ends the game or beats a player is found at once
+    const at = g.at.slice(), p = at[m.from], over = m.ep ?? m.to, took = at[over]; at[m.from] = null; at[over] = null
+    let k = p.k; if (took && k !== 'k') { if (crown) k = 'q'; else if (eat && took.k !== 'k') k = took.k }
+    at[m.to] = { ...p, k: m.promo || (k === 'p' && last[p.s][m.to] ? 'q' : k) }; if (m.rook) { at[m.rook[1]] = at[m.rook[0]]; at[m.rook[0]] = null }
+    let bonus = 0; const p0 = !how.judge && before[me]; if (p0 && p0.from === m.to && p0.to === m.from) bonus = -30 // no walking back and forth
+    if (foes.some(f => inCheck({ ...g, at }, f))) { const next = play(g, m); bonus = next.over ? (next.over.team === T[me] ? MATE : 0) : next.events.some(e => e.why === 'mate' && T[e.seat] !== T[me]) ? 900 : how.judge ? 0 : bonus + 12 + 14 * style.hunt } // likes to give check
+    return { m, at, bonus, v: 0 }
+  })
+  if (how.judge) return verdict(how.judge)
+  if (root.length < 2) return root[0] && { from: root[0].m.from, to: root[0].m.to, promo: root[0].m.promo }
+  // How good was a move: what it does to the chance of winning, against the best move there was, the way chess.com and Lichess do it.
+  function verdict(want) {
+    const mine = root.find(r => r.m.from === want.from && r.m.to === want.to); if (!mine || root.length < 2) return null
+    if (mine.bonus >= 900) return '!' // mate, or a player out of the game
+    const chance = v => 1 / (1 + Math.exp(-0.0037 * v)), gift = offered(g, mine.m) >= 2 && !crown && !eat && !jump, retake = g.last?.to === mine.m.to && g.at[mine.m.to], marks = []; let plainly = false, top = 0, second = 0, far = 0
+    for (let depth = 1; depth <= 12; depth++) {
+      let best = -Infinity; const now = []
+      for (const r of root) { load(r.at); fresh[r.m.to] = false; const was = fresh[r.m.from]; fresh[r.m.from] = false; const v = r.bonus >= MATE ? MATE : -search(false, depth - 1, -MATE * 2, -(best - 460), 1); fresh[r.m.from] = was; if (late) break; now.push(v); if (v > best) best = v }
+      if (late) break
+      root.forEach((r, i) => { r.v = now[i] }); root.sort((a, b) => b.v - a.v)
+      const other = root.find(r => r !== mine).v, loss = chance(best) - chance(mine.v), ahead = chance(mine.v) - chance(other)
+      top = best; second = other; far = depth
+      if (depth === 1) plainly = ahead >= 0.1 // anyone sees that one: no praise for it
+      marks.push(loss >= 0.2 ? '??' : loss >= 0.1 ? '?' : loss < 0.02 && gift && depth > 2 && chance(mine.v) > 0.45 && chance(other) < 0.95 ? '!!' : loss <= 0 && ahead >= 0.12 && !plainly && !retake && chance(mine.v) > 0.3 ? '!' : '')
+      if (performance.now() > end - (how.ms || 0) * 0.55) break
+    }
+    const [a, b] = marks.slice(-2); if (marks.length < 3) return null // too little seen to say anything
+    if (gift || (a && b && a[0] === '?' && b[0] === '?')) { // before blaming, or praising a sacrifice: follow this one move further than all the others
+      late = false; end = performance.now() + (how.ms || 0); let v = mine.v
+      for (let depth = far + 1; depth <= far + 6; depth++) { load(mine.at); fresh[mine.m.to] = false; const was = fresh[mine.m.from]; fresh[mine.m.from] = false; const x = -search(false, depth - 1, -MATE * 2, MATE * 2, 1); fresh[mine.m.from] = was; if (late) break; v = x }
+      const loss = chance(top) - chance(v); return loss >= 0.2 ? '??' : loss >= 0.1 ? '?' : gift && loss < 0.02 && chance(v) > 0.45 && chance(second) < 0.95 ? '!!' : null
+    }
+    return a === b ? a || null : a?.[0] === '?' && b?.[0] === '?' ? '?' : a?.[0] === '!' && b?.[0] === '!' ? '!' : null // both last looks have to agree
   }
-  return best && { from: best.from, to: best.to, promo: best.promo }
+  const slack = how.blur * 3 + (how.slip || 0)
+  for (let depth = 1; depth <= how.depth; depth++) {
+    let best = -Infinity; const now = []
+    for (const r of root) { load(r.at); fresh[r.m.to] = false; const was = fresh[r.m.from]; fresh[r.m.from] = false; const v = r.bonus >= MATE ? MATE : r.bonus - search(false, depth - 1, -MATE * 2, -(best - slack - r.bonus - 1), 1); fresh[r.m.from] = was; if (late) break; now.push(v); if (v > best) best = v }
+    if (late && depth > 1) { if (now.length) { now.forEach((v, i) => { root[i].deep = v }); const top = root.slice(0, now.length).sort((a, b) => b.deep - a.deep)[0]; if (top.deep >= root[0].v - 60) root.forEach(r => { if (r === top) r.v = Math.max(r.v, root[0].v) + 1 }) } break }
+    root.forEach((r, i) => { r.v = now[i] ?? r.v }); root.sort((a, b) => b.v - a.v)
+    if (best >= MATE - 20 || performance.now() > end - (how.ms || 0) * 0.55) break
+  }
+  if (rnd() < (how.miss || 0) && root[0].v < MATE - 20) { // overlooks something, like people do: a sensible looking move that loses a little or a piece, never the queen, never a silly capture
+    const v = root[0].v, slips = root.filter(r => r.v <= v - 80 && r.v >= v - 360 && !g.at[r.m.ep ?? r.m.to] && g.at[r.m.from].k !== 'k')
+    if (slips.length) { for (const r of slips) { load(r.at); r.look = value() + rnd() * 40 } const m = slips.sort((a, b) => b.look - a.look)[0].m; before[me] = { from: m.from, to: m.to }; return { from: m.from, to: m.to, promo: m.promo } }
+  }
+  const blur = how.blur + (g.n < 12 ? style.stray * (how.blur ? 1 : 0) : 0), top = Math.max(...root.map(r => r.v)), haze = () => blur * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.2832 * rnd()) + rnd() * 3
+  const pick = root.filter(r => r.v >= top - (how.slip || 0) - 3).map(r => ({ m: r.m, v: top >= MATE - 20 ? r.v : r.v + haze() })).sort((a, b) => b.v - a.v)[0].m
+  before[me] = { from: pick.from, to: pick.to }
+  return { from: pick.from, to: pick.to, promo: pick.promo }
 }
-if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => postMessage({ n: e.data.g.n, m: think(e.data.g, e.data.how) })
+
+// ---------- asking it from the page ----------
+function helper() { // a worker that answers one question at a time: a promise of the answer, or null if it could not think
+  let mind = null, ticket = 0; const asked = new Map()
+  return (g, how) => new Promise(done => {
+    const id = ++ticket, fail = () => { for (const d of asked.values()) d(null); asked.clear(); mind = null }
+    try {
+      if (!mind) { mind = new Worker(import.meta.url, { type: 'module' }); mind.onmessage = e => { asked.get(e.data.id)?.(e.data.m); asked.delete(e.data.id) }; mind.onerror = fail }
+      asked.set(id, done); mind.postMessage({ id, g, how })
+    } catch { asked.set(id, done); fail() }
+  })
+}
+export const ask = helper() // the opponent
+const judge = helper() // the judge has its own, so neither waits for the other
+export function grade(g, move, ms = 700, rnd) { // '!!', '!', '?', '??' or null. Moves from known openings are never marked
+  return fromBook(g, move) ? null : think(g, { judge: move, ms, blur: 0 }, rnd)
+}
+export const askGrade = (g, move) => judge(g, { grade: move })
+if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { let m = null; try { const { g, how } = e.data; m = how.grade ? grade(g, how.grade) : think(g, how) } catch {} postMessage({ id: e.data.id, m }) }

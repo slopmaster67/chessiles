@@ -7,7 +7,7 @@
 <meta name="description" content="Play chess with friends.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Chessiles">
-<meta property="og:description" content="Play Chess With Friends: 1v1v1v1, 2v2, 1v1v1 or Climb solo">
+<meta property="og:description" content="Play Chess With Friends: 1v1, 1v1v1, 1v1v1v1, 2v2 or solo">
 <meta property="og:url" content="https://slopmaster67.github.io/chessiles/">
 <meta property="og:image" content="https://slopmaster67.github.io/chessiles/embed.png">
 <meta property="og:image:width" content="1200">
@@ -16,51 +16,52 @@
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
+<script>try { if (localStorage.getItem('dark') === '1') document.documentElement.classList.add('dark') } catch {}</script>
 <link rel="stylesheet" href="style.css">
 <script src="lib/peerjs.min.js" defer></script>
 <script src="main.js" type="module"></script>
 </head>
 <body>
-<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"></div><div id="bubbles" aria-live="polite"></div></div>
+<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"><div id="you" hidden><button id="teamPick" type="button"></button><button id="mine" type="button">Board</button></div></div><div id="reveal" role="status" hidden></div><div id="bubbles" aria-live="polite"></div></div>
 
 <header id="top">
+  <h1 id="title" hidden>Chessiles</h1>
   <div id="players" role="list"></div>
+  <p id="twist" hidden></p>
   <p id="versus" hidden></p>
   <p id="note" role="status" hidden></p>
   <p id="status" role="status" hidden></p>
   <div id="settings">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></svg>
     <input id="volume" type="range" min="0" max="100" aria-label="Volume">
+    <button id="house" type="button" aria-label="Home" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></svg></button>
+    <button id="dark" type="button" aria-label="Dark mode"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button>
     <div id="quality" class="seg" role="group" aria-label="Graphics"><button type="button" value="high" data-tip="The nicest picture">High</button><button type="button" value="low" data-tip="Smoother on slower devices">Low</button></div>
+    <div id="exit" hidden><button id="toLobby" type="button">End the game for everyone</button><button id="toHome" type="button">Leave game</button></div>
   </div>
 </header>
 
+<button id="back" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><span></span></button>
 <div id="picker" role="dialog" aria-label="Pick a color" hidden></div>
 <div id="tip" class="bubble" role="tooltip" hidden></div>
 <div id="log" role="log" aria-label="Chat"></div>
 
 <footer id="bottom">
-  <section id="home" hidden>
-    <h1>Chessiles</h1>
-    <div class="row">
-      <button id="friends" class="main">Play with friends</button>
-      <button id="climb">Climb</button>
-    </div>
-  </section>
-
   <section id="lobby" hidden>
     <div id="modes" role="group" aria-label="Game"></div>
     <div id="ladder" hidden></div>
-    <div class="row">
-      <button id="copy">Copy invite link</button>
-      <button id="clock" aria-label="Time for each player"></button>
-      <button id="helper" hidden></button>
-      <button id="teamPick" hidden></button>
-      <button id="swap" hidden>Switch team</button>
-      <button id="leave" hidden>Home</button>
-      <button id="start"></button>
+    <div class="row" id="rules">
+      <button id="clock" type="button" aria-label="Time for each player"></button>
+      <button id="wild" type="button" class="switch" data-tip="One surprise rule for the whole match, the same for everyone. Every piece a horse, for example.">Chaos</button>
+      <button id="helper" type="button" class="switch" data-pic="sight.webp" data-tip="Point at a piece to see who can take it, or where it can go.">Sight helper</button>
+      <button id="swap" type="button" hidden>Switch team</button>
+    </div>
+    <div class="row" id="go">
+      <button id="copy" type="button">Invite</button>
+      <button id="start" type="button" class="main"></button>
       <span id="wait" class="soft" hidden></span>
     </div>
+    <div id="wardrobe" hidden><h2></h2><p></p><div class="boards"></div><div class="effects"></div></div>
   </section>
 
   <section id="end" hidden>

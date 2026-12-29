@@ -1,5 +1,5 @@
 // Rule checks. Run: node test.mjs
-import { MODES, boardFor, newGame, movesFrom, allMoves, play, resign, inCheck, botMove, kingOf, sight, threats, seatOf, rate } from './rules.js'
+import { MODES, boardFor, newGame, movesFrom, allMoves, play, resign, inCheck, botMove, kingOf, sight, threats, seatOf, TWISTS } from './rules.js'
 let bad = 0
 const ok = (name, got, want) => { const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) bad++; console.log(a === b ? 'ok  ' : 'FAIL', name, a === b ? '' : `got ${a} want ${b}`) }
 const X = boardFor('duo'), T = boardFor('ffa3')
@@ -29,7 +29,9 @@ ok('tri: pawn d4 can take two ways through the middle, plus one more diagonal, a
 ok('tri: pawn walks to the far edge', (() => { let i = t(0, 0, 1), n = 0; while (T.pawnStep[0][i].to >= 0) { i = T.pawnStep[0][i].to; n++ } return [n, i === t(1, 7, 0)] })(), [6, true])
 ok('tri: every square is a true unit square', T.cells.every(c => c.pts.every((p, i) => Math.abs(Math.hypot(p[0] - c.pts[(i + 1) % 4][0], p[1] - c.pts[(i + 1) % 4][1]) - 1) < 1e-9 && Math.abs(Math.hypot(p[0] - c.pts[(i + 2) % 4][0], p[1] - c.pts[(i + 2) % 4][1]) - Math.SQRT2) < 1e-9)), true)
 ok('tri: all three seats see the same board', [1, 2].every(s => T.cells.every((c, i) => { const j = T.cells.findIndex(d => d.seat === (c.seat + s) % 3 && d.f === c.f && d.r === c.r), move = l => sort(l.map(n => (n + 32 * s) % 96)); return j === (i + 32 * s) % 96 && JSON.stringify(move(c.knight)) === JSON.stringify(sort(T.cells[j].knight)) && JSON.stringify(move(c.king)) === JSON.stringify(sort(T.cells[j].king)) })), true)
-for (const m of Object.keys(MODES)) ok(m + ': 34 first moves', allMoves(newGame(m)).length, 34)
+{ const { BOARDS, EFFECTS, owned, unbox, tidy } = await import('./stuff.js'), start = owned().boards.length, got = []; for (let p; (p = unbox(true));) got.push(p.kind + p.id); const n = Object.keys(BOARDS).length - start; ok('a new player starts with four boards', start, 4); ok('all six effects can be worn, nothing unknown', ['hole', 'fire', 'ice', 'blast', 'bolt', 'beam', 'nope'].map(e => tidy({ effect: e }).effect), ['hole', 'fire', 'ice', 'blast', 'bolt', 'beam', '']); ok('every win in Solo brings a new board, then the effects', [new Set(got).size, got.slice(0, n).every(x => x.startsWith('board')), got.length], [n + Object.keys(EFFECTS).length, true, n + Object.keys(EFFECTS).length]) }
+{ const { BOARDS } = await import('./stuff.js'), { existsSync } = await import('node:fs'); ok('every board has its two pictures for the picker', Object.keys(BOARDS).flatMap(b => [b, b + '-night']).filter(f => !existsSync(new URL('./boards/' + f + '.webp', import.meta.url))), []); ok('every board has its surface files', Object.values(BOARDS).flatMap(b => (b.real || []).filter(Boolean).map(r => r[0])).concat('caustics', 'waves').filter(f => !existsSync(new URL('./scans/' + f + '.webp', import.meta.url))), []) }
+for (const m of Object.keys(MODES)) ok(m + ': first moves', allMoves(newGame(m)).length, MODES[m].plain ? 20 : 34)
 
 // team and capture rules
 const kings2 = [[x(7, 13), 0, 'k'], [x(0, 7), 1, 'k'], [x(6, 0), 2, 'k'], [x(13, 6), 3, 'k']]
@@ -98,17 +100,18 @@ g = empty('pair', [[sq(4, 7), 0, 'k', 0], [sq(7, 7), 0, 'r', 0], [sq(0, 0), 1, '
 
 // move marks (shared board, ordinary chess shapes)
 const far = [[sq(0, 0), 1, 'k'], [sq(7, 7), 0, 'k']]
-g = empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r'], [sq(4, 1), 1, 'p']])
-ok('queen takes a guarded rook: bad', rate(g, { from: sq(3, 7), to: sq(3, 2) }), '?')
-ok('quiet queen move: nothing', rate(g, { from: sq(3, 7), to: sq(4, 7) }), null)
-ok('queen put next to a pawn: blunder', rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(4, 1), 1, 'p']]), { from: sq(3, 7), to: sq(3, 2) }), '??')
-ok('taking a free rook: excellent', rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r']]), { from: sq(3, 7), to: sq(3, 2) }), '!')
-ok('ignoring the free rook: bad', '??' === rate(empty('pair', [...far, [sq(3, 7), 0, 'q'], [sq(3, 2), 1, 'r']]), { from: sq(3, 7), to: sq(4, 7) }), true)
-// queen offered next to the king; the only taker is the rook, and then the other rook mates on the back rank
-g = empty('pair', [[sq(7, 0), 1, 'k'], [sq(6, 1), 1, 'p'], [sq(7, 1), 1, 'p'], [sq(5, 1), 1, 'p'], [sq(0, 0), 1, 'r'], [sq(3, 4), 0, 'q'], [sq(3, 7), 0, 'r'], [sq(1, 7), 0, 'k']])
-ok('queen sacrifice that mates: brilliant', rate(g, { from: sq(3, 4), to: sq(3, 0) }), '!!')
-ok('opening moves get no mark', ['ffa4', 'duo', 'pair', 'ffa3'].flatMap(m => { const g = newGame(m); return allMoves(g).map(x => rate(g, x)) }).filter(Boolean).length, 0)
-{ const marks = {}; let n = 0, slow = 0; for (const m of Object.keys(MODES)) { let g = newGame(m); for (let i = 0; i < 90 && !g.over; i++) { const v = botMove(g), t0 = performance.now(), r = rate(g, v) || '-'; slow = Math.max(slow, performance.now() - t0); marks[r] = (marks[r] || 0) + 1; n++; g = play(g, v) } } console.log('     marks in bot games', marks, 'of', n, 'slowest', slow.toFixed(0) + ' ms') }
+{
+  const { grade } = await import('./bot.js'), { LINES, read } = await import('./book.js'), G = (g, a, b, ms = 700) => grade(g, { from: a, to: b }, ms), line = t => { let g = newGame('solo'), prev; for (const m of t.split(' ')) { prev = g; g = play(g, read(g, m)) } return [prev, g.last.from, g.last.to] }
+  const home = [[sq(0, 6), 0, 'p'], [sq(1, 6), 0, 'p'], [sq(6, 1), 1, 'p'], [sq(7, 1), 1, 'p'], [sq(5, 7), 0, 'r'], [sq(5, 0), 1, 'r']]
+  ok('queen put next to a pawn: blunder', G(empty('solo', [...far, ...home, [sq(3, 7), 0, 'q'], [sq(0, 1), 1, 'q'], [sq(4, 1), 1, 'p'], [sq(2, 1), 1, 'p']]), sq(3, 7), sq(3, 2)), '??')
+  ok('known openings are never marked', LINES.filter(l => { let g = newGame('solo'); return l.moves.some(t => { const m = read(g, t), r = m ? grade(g, m, 1) : 'illegal'; g = m ? play(g, m) : g; return r }) }).map(l => l.name), [])
+  ok("walking into Scholar's mate: blunder", G(...line('e4 e5 Bc4 Nc6 Qh5 Nf6')), '??')
+  ok('stopping it: no blame', [null, '!'].includes(G(...line('e4 e5 Bc4 Nc6 Qh5 g6'))), true)
+  ok('hanging the queen in the opening: blunder', G(...line('e4 e5 Qh5 Nc6 Qxe5+')), '??')
+  ok("Legal's sacrifice: brilliant", G(...line('e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5'), 1500), '!!')
+  ok('quiet developing: nothing', G(...line('e4 e5 Nf3 Nc6 Bc4 Nf6 Nc3 Bc5 h3')), null)
+  ok('opening moves get no mark', ['ffa4', 'duo', 'pair', 'ffa3'].flatMap(m => { const g = newGame(m), all = allMoves(g); return [0, 5, 9, 14].map(i => grade(g, all[i % all.length], 500)) }).filter(Boolean).length, 0)
+}
 
 // whole bot games: nothing may break and every game must end
 let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647
@@ -126,6 +129,26 @@ for (const m of Object.keys(MODES)) {
   console.log('    ', m, ends, plies + ' moves', ((performance.now() - t0) / plies).toFixed(1) + ' ms each')
 }
 function inCheckAfter(g) { return !g.alive[g.turn] }
+// climb plays ordinary chess: the number of positions after 1, 2 and 3 moves is known exactly
+{
+  const count = (g, d) => d ? allMoves(g).reduce((n, m) => n + (d === 1 ? 1 : count(play(g, m), d - 1)), 0) : 1
+  ok('plain chess: 20, 400, 8902 positions', [1, 2, 3].map(d => count(newGame('solo'), d)), [20, 400, 8902])
+}
+// chaos: every twist starts fair and can be played
+for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TWISTS[t].on || TWISTS[t].on.includes(MODES[m].board)) {
+  const g = newGame(m, t), sets = g.alive.map((_, s) => boardFor(m).home[s].concat(boardFor(m).pawns[s]).map(i => g.at[i].k).join(''))
+  if (new Set(sets).size > 1 || g.alive.some((_, s) => inCheck(g, s)) || allMoves(g).some(x => play(g, x).events.length)) ok(m + ' ' + t + ': starts fair', false, true)
+}
+{
+  const sq = (a, b) => b * 8 + a, kings = [[sq(7, 7), 0, 'k'], [sq(7, 0), 1, 'k']], after = (twist, put, a, b) => { const g = empty('pair', [...kings, ...put], { twist }), n = play(g, { from: a, to: b }); return n && n.at.map((p, i) => p && p.k !== 'k' ? i + ':' + p.s + p.k : 0).filter(Boolean) }
+  ok('eat: rook takes a knight and becomes one', after('eat', [[sq(0, 4), 0, 'r'], [sq(0, 2), 1, 'n']], sq(0, 4), sq(0, 2)), [sq(0, 2) + ':0n'])
+  ok('crown: knight takes and becomes a queen', after('crown', [[sq(2, 4), 0, 'n'], [sq(3, 2), 1, 'p']], sq(2, 4), sq(3, 2)), [sq(3, 2) + ':0q'])
+  ok('jump: rook lands behind the piece it takes', after('jump', [[sq(0, 5), 0, 'r'], [sq(0, 3), 1, 'b']], sq(0, 5), sq(0, 2)), [sq(0, 2) + ':0r'])
+  ok('jump: cannot take by landing on it', after('jump', [[sq(0, 5), 0, 'r'], [sq(0, 3), 1, 'b']], sq(0, 5), sq(0, 3)), null)
+  ok('jump: no room behind, no taking', after('jump', [[sq(0, 5), 0, 'r'], [sq(0, 3), 1, 'b'], [sq(0, 2), 1, 'p']], sq(0, 5), sq(0, 2)), null)
+  ok('hooves: rook jumps like a horse', after('hooves', [[sq(2, 5), 0, 'r']], sq(2, 5), sq(3, 3)), [sq(3, 3) + ':0r'])
+  ok('without a twist it cannot', after(undefined, [[sq(2, 5), 0, 'r']], sq(2, 5), sq(3, 3)), null)
+}
 // climb: the computer player and the rating
 {
   const { think, strength, STYLES } = await import('./bot.js'), { settle, rival, expected } = await import('./climb.js')
@@ -135,11 +158,13 @@ function inCheckAfter(g) { return !g.alive[g.turn] }
   { const g = one([[sq(6, 5), 0, 'k'], [sq(0, 6), 0, 'r'], [sq(1, 5), 0, 'r'], [sq(6, 0), 1, 'k'], [sq(0, 1), 0, 'r']]), m = think(g, eye); ok('bot mates in one', !!play(g, m).over, true) }
   let legal = true; for (const style of Object.keys(STYLES)) { let g = newGame('solo'); for (let n = 0; n < 30 && !g.over; n++) { const h = play(g, think(g, { ...strength(1000), style })); if (!h) { legal = false; break } g = h } }
   ok('every style plays legal moves', legal, true)
-  ok('stronger looks further', [strength(400, () => 0.99).depth, strength(2110, () => 0).depth], [1, 4])
+  ok('stronger looks further', [strength(400, () => 0.99).depth, strength(9999, () => 0).depth >= 4], [1, true])
   ok('equal players: a win and a loss weigh the same', [settle(1200, 1200, 1, 9) - 1200, settle(1200, 1200, 0, 9) - 1200, settle(1200, 1200, 0.5, 9) - 1200], [16, -16, 0])
   ok('beating a stronger one gives more', settle(1200, 1400, 1, 9) > settle(1200, 1000, 1, 9), true)
   ok('placement moves in bigger steps', settle(1000, 1000, 1, 0) - 1000 > 100, true)
   ok('400 above wins about 10 of 11', Math.round(expected(1400, 1000) * 11), 10)
-  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250, all styles', [foes.every(f => Math.abs(f.elo - 1200) <= 255), new Set(foes.map(f => f.style)).size], [true, 6])
+  const foes = Array.from({ length: 400 }, () => rival(1200, 9)); ok('rivals: within 250 or a master, all styles', [foes.every(f => f.boss ? f.elo >= 2450 : Math.abs(f.elo - 1200) <= 255), new Set(foes.map(f => f.style)).size], [true, 6])
+  ok('masters come by, never twice in a row, never while placing', [foes.some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 9, '', true)).some(f => f.boss), Array.from({ length: 300 }, () => rival(1200, 2)).some(f => f.boss)], [true, false, false])
+  ok('losing to a master costs next to nothing', [1000 - settle(1000, 2500, 0, 9), 1800 - settle(1800, 2500, 0, 9)], [0, 1])
 }
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)

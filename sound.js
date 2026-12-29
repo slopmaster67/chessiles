@@ -4,7 +4,7 @@ const SOUNDS = {
   take: { files: ['take1', 'take2'], vol: 0.85 },
   check: { files: ['check'], vol: 0.7 },
   turn: { files: ['move3'], vol: 0.14, rate: 1.3 },
-  say: { files: ['move1'], vol: 0.18, rate: 1.4 },
+  lift: { files: ['move3', 'move4'], vol: 0.16, rate: 1.75 }, // a light tick when a piece is picked up
   out: { files: ['out'], vol: 0.6 },
   end: { files: ['end'], vol: 0.6 },
 }
@@ -29,6 +29,24 @@ export function sound(name, piece, wait = 0) {
   src.buffer = clip; g.gain.value = s.vol * volume * volume * 2.4 // squared: even steps to the ear
   src.playbackRate.value = (s.rate || 1) * (DEEPER[piece] || 1) * (0.98 + Math.random() * 0.04)
   src.connect(g).connect(ctx.destination); src.start(ctx.currentTime + wait)
+}
+export function pop(voice = 0) { // chat: a little bubble that goes "bloop", each player at their own pitch
+  if (!volume || ctx?.state !== 'running') return
+  const t = ctx.currentTime, base = 392 * 2 ** ([0, 4, 7, 12][voice % 4] / 12)
+  for (const [at, f, len, loud] of [[0, base, 0.09, 1], [0.075, base * 1.5, 0.13, 0.7]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'
+    o.frequency.setValueAtTime(f * 0.72, t + at); o.frequency.exponentialRampToValueAtTime(f * 1.25, t + at + len * 0.7)
+    g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.13 * loud * volume * volume * 2.4, t + at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + at + len)
+    o.connect(g).connect(ctx.destination); o.start(t + at); o.stop(t + at + len + 0.02)
+  }
+}
+const NOTES = { '!!': [659.3, 987.8, 1318.5], '!': [659.3, 880], '?': [370, 349.2], '??': [329.6, 246.9] } // move marks: a soft mallet, rising when good, sinking when bad
+export function ding(mark, wait = 0) {
+  if (!volume || ctx?.state !== 'running') return
+  NOTES[mark].forEach((f, i) => { for (const [times, loud, len] of [[1, 1, 0.42], [3.93, 0.16, 0.09]]) {
+    const t = ctx.currentTime + wait + i * 0.075, o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f * times
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 * loud * volume * volume * 2.4, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + 0.02)
+  } })
 }
 export const getVolume = () => volume
 export function setVolume(v) { volume = v; try { localStorage.setItem('volume', v) } catch {} }

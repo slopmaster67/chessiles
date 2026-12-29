@@ -2,16 +2,34 @@
 // A board is a set of four-sided cells. Moves follow shared edges and corners, so one engine runs both boards.
 
 export const MODES = {
+  duel: { name: '1v1', seats: 2, board: 'square', teams: [0, 1], promoRank: 7, plain: true }, // ordinary chess
   ffa4: { name: '1v1v1v1', seats: 4, board: 'cross', teams: [0, 1, 2, 3], promoRank: 7 },
   duo: { name: '2v2', seats: 4, board: 'cross', teams: [0, 1, 0, 1], promoRank: 10 },
   pair: { name: '2v2 Shared', seats: 4, armies: 2, board: 'square', teams: [0, 1, 0, 1], promoRank: 7 }, // partners share an army and take turns moving it
   ffa3: { name: '1v1v1', seats: 3, board: 'tri', teams: [0, 1, 2], promoRank: 7 },
-  solo: { name: 'Climb', seats: 2, board: 'square', teams: [0, 1], promoRank: 7 }, // one player against the computer, see climb.js
+  solo: { name: 'Solo', seats: 2, board: 'square', teams: [0, 1], promoRank: 7, plain: true }, // one player against the computer, see climb.js. plain: pawns as in ordinary chess
 }
 export const armyOf = (mode, seat) => MODES[mode].armies ? seat % 2 : seat // g.turn and p.s are armies
 export const seatOf = g => MODES[g.mode].armies ? g.n % 4 : g.turn // the player to move
 export const VALUE = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 100 }
 const BACK = 'rnbqkbnr'
+// Chaos: one twist per match, the same for everyone. row / line: another way to set up. The others change how pieces move or take.
+export const TWISTS = {
+  shuffle: { name: 'Random army', about: 'Everyone gets the same random pieces' },
+  bishops: { name: 'Holy war', about: 'Pawns are bishops', line: 'b', on: ['square', 'tri'] },
+  stables: { name: 'Switcheroo', about: 'Horses and rooks swapped places', row: 'nrbqkbrn' },
+  cavalry: { name: 'Stampede', about: 'Every piece is a horse', row: 'nnnnknnn' },
+  front: { name: 'Pieces first', about: 'Pawns hide at the back', on: ['square'] },
+  eat: { name: 'You are what you eat', about: 'Take a piece and turn into it' },
+  crown: { name: 'Royal meal', about: 'Take a piece and become a queen' },
+  jump: { name: 'Checkers', about: 'Jump over a piece to take it. Horses and kings the usual way' },
+  hooves: { name: 'Horse legs', about: 'Every big piece can also jump like a horse' },
+}
+export function twistFor(mode, last, rnd = Math.random) { // on: only the boards where it starts fair
+  const all = Object.keys(TWISTS).filter(t => t !== last && (TWISTS[t].on || [MODES[mode].board]).includes(MODES[mode].board)); 
+  return all[Math.floor(rnd() * all.length)]
+}
+const turned = (g, p, taken, m) => m.promo || (taken && p.k !== 'k' ? g.twist === 'crown' ? 'q' : g.twist === 'eat' && taken.k !== 'k' ? taken.k : p.k : p.k)
 const QUIET_ROUNDS = 40 // rounds without a capture or pawn move before a draw
 
 // ---------- boards ----------
@@ -61,6 +79,7 @@ function triCells() { // three half boards. My left four columns run on into the
 }
 
 const built = {}
+export const stepsOf = mode => boardFor(mode)[MODES[mode].plain ? 'plainStep' : 'pawnStep']
 export function boardFor(mode) {
   const kind = MODES[mode].board
   if (built[kind]) return built[kind]
@@ -119,30 +138,45 @@ export function boardFor(mode) {
     const e = B.forward(seat, c), s = c.side[e]
     return { to: s ? s.c : -1, take: [...new Set([...c.corner[e], ...c.corner[(e + 1) % 4], s, c.side[(e + 1) % 4], c.side[(e + 3) % 4]].filter(Boolean).map(x => x.c))] }
   }))
+  B.plainStep = B.pawnStep.map((_, seat) => cells.map(c => { const e = B.forward(seat, c), s = c.side[e]; return { to: s ? s.c : -1, take: [...c.corner[e], ...c.corner[(e + 1) % 4]].map(x => x.c) } }))
   return built[kind] = B
 }
 
 // ---------- game state (plain data, sent to every player) ----------
-export function newGame(mode) {
-  const B = boardFor(mode), at = Array(B.cells.length).fill(null)
+export function newGame(mode, twist = null, rnd = Math.random) {
+  const B = boardFor(mode), at = Array(B.cells.length).fill(null), any = 'qqrrrbbbnnn', X = TWISTS[twist] || {}
+  const row = twist === 'shuffle' ? [...BACK].map(k => k === 'k' ? k : any[Math.floor(rnd() * any.length)]).join('') : X.row || BACK, [back, front] = twist === 'front' ? [B.pawns, B.home] : [B.home, B.pawns]
   let id = 0
   for (let s = 0; s < B.home.length; s++) for (let f = 0; f < 8; f++) {
-    at[B.home[s][f]] = { id: id++, s, k: BACK[f] }
-    at[B.pawns[s][f]] = { id: id++, s, k: 'p' }
+    at[back[s][f]] = { id: id++, s, k: row[f] }
+    at[front[s][f]] = { id: id++, s, k: X.line || 'p' }
   }
-  return { mode, at, turn: 0, alive: Array(B.home.length).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
+  return { mode, ...(twist && { twist }), at, turn: 0, alive: Array(B.home.length).fill(true), ep: [], last: null, quiet: 0, n: 0, events: [], over: null }
 }
 const team = (g, s) => MODES[g.mode].teams[s]
 const foe = (g, s, p) => !g.alive[p.s] || team(g, p.s) !== team(g, s) // fallen armies are obstacles anyone can take
 
+const beyond = (c, j) => { const p = [...c.rook, ...c.bishop].find(p => p[0] === j); return p ? p[1] ?? -1 : -1 } // the cell right behind a neighbour
 function attacks(g, i) { // every cell the piece on i attacks
+  const all = reach(g, i), p = g.at[i]
+  if (g.twist !== 'jump' || p.k === 'n') return all
+  return all.filter(j => !g.at[j] || g.at[j].k === 'k' || landing(g, i, j) >= 0) // a piece with no room behind it is safe
+}
+function landing(g, i, j) { // checkers: where the piece on i lands after jumping over j, or -1
+  const c = boardFor(g.mode).cells[i], k = g.at[i].k; let to = -1
+  if (k === 'p' || k === 'k') to = beyond(c, j)
+  else for (const path of [...(k !== 'b' ? c.rook : []), ...(k !== 'r' ? c.bishop : [])]) { const n = path.findIndex(x => g.at[x]); if (n >= 0 && path[n] === j && path[n + 1] !== undefined && !g.at[path[n + 1]]) to = path[n + 1] }
+  return to >= 0 && !g.at[to] ? to : -1
+}
+function reach(g, i) {
   const B = boardFor(g.mode), p = g.at[i], c = B.cells[i]
-  if (p.k === 'p') return B.pawnStep[p.s][i].take
+  if (p.k === 'p') return stepsOf(g.mode)[p.s][i].take
   if (p.k === 'n') return c.knight
   if (p.k === 'k') return c.king
   const out = new Set()
   for (const path of [...(p.k !== 'b' ? c.rook : []), ...(p.k !== 'r' ? c.bishop : [])])
     for (const j of path) { out.add(j); if (g.at[j]) break }
+  if (g.twist === 'hooves') for (const j of c.knight) out.add(j)
   return [...out]
 }
 export function attackersOf(g, i, seat) { // living enemies of `seat` that attack cell i
@@ -155,10 +189,11 @@ export function attackersOf(g, i, seat) { // living enemies of `seat` that attac
 export function sight(g, i) { // what a piece can reach, as paths of cells starting at the piece
   const p = g.at[i], c = boardFor(g.mode).cells[i], open = j => !g.at[j] || foe(g, p.s, g.at[j])
   if ('pnk'.includes(p.k)) return attacks(g, i).filter(open).map(j => [i, j])
+  const ok = new Set(attacks(g, i)), hop = g.twist === 'hooves' ? c.knight.filter(open).map(j => [i, j]) : []
   return [...(p.k !== 'b' ? c.rook : []), ...(p.k !== 'r' ? c.bishop : [])].map(path => {
     const stop = path.findIndex(j => g.at[j])
-    return [i, ...(stop < 0 ? path : path.slice(0, stop + (open(path[stop]) ? 1 : 0)))]
-  }).filter(p => p.length > 1)
+    return [i, ...(stop < 0 ? path : path.slice(0, stop + (open(path[stop]) && ok.has(path[stop]) ? 1 : 0)))]
+  }).concat(hop).filter(p => p.length > 1)
 }
 export function watchers(g, i, seat = g.at[i]?.s) { // every enemy piece that could take what stands on i, as paths that end there
   return attackersOf(g, i, seat).map(a => ({ s: g.at[a].s, path: sight(g, a).find(p => p.at(-1) === i) })).filter(w => w.path)
@@ -192,7 +227,8 @@ function place(g, m) { // moves the pieces only
   const taken = at[m.ep ?? m.to]
   at[m.from] = null
   if (m.ep !== undefined) at[m.ep] = null
-  at[m.to] = { ...p, k: m.promo || p.k, m: 1 }
+  at[m.to] = { ...p, k: turned(g, p, taken, m), m: 1 }
+  if (at[m.to].k === 'p' && p.k !== 'p' && promotes(g, at[m.to], m.to)) at[m.to].k = 'q'
   if (m.rook) { at[m.rook[1]] = { ...at[m.rook[0]], m: 1 }; at[m.rook[0]] = null }
   return { at, taken }
 }
@@ -201,16 +237,17 @@ export function movesFrom(g, i) { // legal moves of the piece on i, for the play
   if (!p || p.s !== g.turn || g.over) return []
   const out = []
   if (p.k === 'p') {
-    const step = B.pawnStep[p.s]
+    const step = stepsOf(g.mode)[p.s], plain = MODES[g.mode].plain
     const one = step[i].to
     if (one >= 0 && !g.at[one]) {
+      if (plain) out.push({ from: i, to: one })
       const two = step[one].to
       if (B.pawns[p.s].includes(i) && !p.m && two >= 0 && !g.at[two]) out.push({ from: i, to: two, skip: one })
     }
-    for (const j of step[i].take) if (!g.at[j] || foe(g, p.s, g.at[j])) {
+    for (const j of attacks(g, i)) if (!g.at[j] || foe(g, p.s, g.at[j])) {
       // en passant: stepping onto the square an enemy pawn just jumped over takes that pawn
       const e = !g.at[j] && g.ep.find(e => e.skip === j && g.at[e.pawn]?.id === e.id && foe(g, p.s, g.at[e.pawn]))
-      out.push(e ? { from: i, to: j, ep: e.pawn } : { from: i, to: j })
+      if (e || g.at[j] || !plain) out.push(e ? { from: i, to: j, ep: e.pawn } : { from: i, to: j })
     }
     for (const m of out) if (promotes(g, p, m.to)) m.promo = 'q'
   } else {
@@ -223,6 +260,10 @@ export function movesFrom(g, i) { // legal moves of the piece on i, for the play
           walk.every(f => !attackersOf(g, h[f], p.s).length)) out.push({ from: i, to: h[walk[1]], rook: [h[r], h[walk[0]]] })
       }
     }
+  }
+  if (g.twist === 'jump' && p.k !== 'n') for (let n = out.length; n--;) { // taking means landing behind it
+    const m = out[n], q = g.at[m.to]; if (!q || q.k === 'k') continue
+    const to = landing(g, i, m.to), twin = out.findIndex(o => o.to === to); out[n] = { from: i, to, ep: m.to, ...(p.k === 'p' && promotes(g, p, to) && { promo: 'q' }) }; if (twin >= 0) out.splice(twin, 1)
   }
   return out.filter(m => !inCheck({ ...g, at: place(g, m).at }, p.s))
 }
@@ -270,9 +311,7 @@ export function resign(g, seat, why = 'resign') { // also used when a clock runs
   return n
 }
 
-// ---------- how good was that move? ----------
-// Compares it with every other legal move by material and mate, a few captures deep. It does not judge plans or position.
-const gives = (g, m, me) => m && g.events.some(e => e.why === 'mate' && team(g, e.seat) !== team(g, me))
+// ---------- giving a piece away on purpose (move marks, see grade in bot.js) ----------
 function swap(g, i, side) { // what the attackers win on cell i if both sides trade there, cheapest piece first
   const p = g.at[i]; let by = -1
   g.at.forEach((q, j) => { if (q && j !== i && g.alive[q.s] && (team(g, q.s) === team(g, side)) === false && (by < 0 || VALUE[q.k] < VALUE[g.at[by].k]) && attacks(g, j).includes(i)) by = j })
@@ -285,32 +324,8 @@ function swap(g, i, side) { // what the attackers win on cell i if both sides tr
   const at2 = at.slice(); at2[i] = at[back]; at2[back] = null
   return Math.max(0, VALUE[p.k] - VALUE[at[i].k] + swap({ ...g, at: at2 }, i, side))
 }
-function worth(g, m, me) { // material won now, minus the most that can be won back
-  const { at, taken } = place(g, m), after = { ...g, at }, hit = new Set()
-  at.forEach((q, i) => { if (q && g.alive[q.s] && team(g, q.s) !== team(g, me)) for (const j of attacks(after, i)) if (at[j]?.s === me && at[j].k !== 'k') hit.add(j) })
-  let loss = 0, risk = 0
-  for (const j of hit) { const l = swap(after, j, me); loss = Math.max(loss, l); if (j === m.to) risk = l }
-  return { m, risk, v: (taken ? VALUE[taken.k] * (g.alive[taken.s] ? 1 : 0.15) : 0) + (m.promo ? VALUE[m.promo] - 1 : 0) - loss }
-}
-const matedNext = (g, me) => !g.over && allMoves(g).some(r => inCheck({ ...g, at: place(g, r).at }, me) && play(g, r).events.some(e => e.why === 'mate' && e.seat === me))
-export function rate(g, want) { // '!!', '!', '?', '??' or null for an ordinary move
-  const me = g.turn, all = allMoves(g), m = all.find(m => m.from === want.from && m.to === want.to)
-  if (!m || all.length < 2) return null
-  if (m.promo && want.promo) m.promo = want.promo
-  const list = all.map(m => worth(g, m, me)).sort((a, b) => b.v - a.v), mine = list.find(x => x.m === m), best = list[0].v, next = play(g, m)
-  const mates = gives(next, m, me)
-  if (mine.risk >= 2 && !mates) { // offered a piece: brilliant if every way of taking it costs them more
-    const takes = next.over ? [] : next.at.flatMap((q, i) => q && next.alive[q.s] && team(g, q.s) !== team(g, me) ? movesFrom({ ...next, turn: q.s }, i).filter(r => r.to === m.to).map(r => ({ r, s: q.s })) : [])
-    if (takes.length && takes.every(({ r, s }) => { const h = { ...next, at: place(next, r).at, turn: me }; return allMoves(h).some(x => worth(h, x, me).v >= mine.risk + 1 || gives(play(h, x), x, me)) })) return '!!'
-  }
-  if (mates) return '!'
-  if (matedNext(next, me) && list.filter(x => x !== mine).slice(0, 12).some(x => !matedNext(play(g, x.m), me))) return '??'
-  const off = best - mine.v
-  if (off >= 4.5) return '??'
-  if (off >= 2) return '?'
-  const retake = g.last?.to === m.to && g.at[m.to]
-  if (off < 0.3 && !retake && list.filter(x => best - x.v < 2).length <= 2) return '!'
-  return null
+export function offered(g, m) { // how much more the piece that moved can lose there than it took: 2 and up is a real sacrifice
+  const { at, taken } = place(g, m); return at[m.to].k === 'k' || at[m.to].k === 'p' ? 0 : swap({ ...g, at }, m.to, g.turn) - (taken ? VALUE[taken.k] * (g.alive[taken.s] ? 1 : 0.15) : 0)
 }
 
 // ---------- stand-in player for empty or absent seats ----------

@@ -1,9 +1,11 @@
 // Rooms. The host's browser runs the room and checks every move; friends connect straight to it (WebRTC through PeerJS).
-import { MODES, newGame, play, resign, botMove, armyOf, seatOf } from './rules.js'
-import { clash, isColor, isTeams, seatColor, SPARE } from './colors.js'
+import { MODES, newGame, play, resign, botMove, armyOf, seatOf, twistFor } from './rules.js'
+import { ask, PARTY, STYLES } from './bot.js'
+import { tidy } from './stuff.js'
+import { clash, isColor, isTeams, seatColor, teamColor, botTeam, freeColor, near } from './colors.js'
 
-const PEER = 'chessiles-', AWAY_MS = 15000, BONUS_MS = 5000, CLOCKS = [3, 5, 10, 0], BOT_MS = 900, PING_MS = 3000, LOST_MS = 14000
-export const FRIENDS = ['ffa4', 'duo', 'pair', 'ffa3'] // what the leader can choose from
+const PEER = 'chessiles-', AWAY_MS = 15000, BONUS_MS = 5000, CLOCKS = [3, 5, 10, 0], BOT_MS = 450, PING_MS = 3000, LOST_MS = 14000
+export const FRIENDS = ['duel', 'ffa3', 'ffa4', 'duo', 'pair'] // what the leader can choose from
 const letters = 'abcdefghjkmnpqrstuvwxyz23456789'
 export const newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map(n => letters[n % letters.length]).join('')
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
@@ -19,17 +21,17 @@ function myToken() {
 export function host(code, name, on) {
   const me = myToken(), people = new Map() // token -> { send }
   const seat = () => ({ token: null, name: '', left: 0, color: '' })
-  let R = saved(code) || { mode: FRIENDS[0], phase: 'lobby', seats: Array.from({ length: MODES[FRIENDS[0]].seats }, seat), game: null }
+  let R = saved(code) || { mode: 'ffa4', phase: 'lobby', seats: Array.from({ length: MODES.ffa4.seats }, seat), game: null }
   R.teams ??= [{ name: '', color: '' }, { name: '', color: '' }]
-  R.clock ??= CLOCKS[0]; R.helper ??= true; R.since = Date.now() // minutes each, 0 = no clock. Time does not run while the host is away.
+  R.clock ??= CLOCKS[0]; R.helper ??= true; R.wild ??= false; R.since = Date.now() // minutes each, 0 = no clock. Time does not run while the host is away.
   let ideas = {} // shared 2v2: seat -> { from, to }, a move suggested to the partner
-  let botAt = 0, peer, closed = false
+  let botAt = 0, busy = null, peer, closed = false
 
   const online = s => !!s.token && people.has(s.token)
   const left = () => R.time[seatOf(R.game)] - (R.game.over ? 0 : Date.now() - R.since)
   const view = token => ({
-    t: 'room', helper: R.helper, clock: R.clock, time: R.phase === 'play' && R.clock ? R.time.map((ms, i) => i === seatOf(R.game) ? left() : ms) : null, mode: R.mode, phase: R.phase, game: R.game, teams: isTeams(R.mode) ? R.teams : null, host: token === me, you: R.seats.findIndex(s => s.token === token),
-    seats: R.seats.map(s => ({ name: s.name, color: s.color || '', on: online(s), taken: !!s.token, host: s.token === me })),
+    t: 'room', helper: R.helper, wild: R.wild, clock: R.clock, time: R.phase === 'play' && R.clock ? R.time.map((ms, i) => i === seatOf(R.game) ? left() : ms) : null, mode: R.mode, phase: R.phase, game: R.game, teams: isTeams(R.mode) ? R.teams : null, host: token === me, you: R.seats.findIndex(s => s.token === token),
+    seats: R.seats.map(s => ({ name: s.name, color: s.color || '', on: online(s), taken: !!s.token, host: s.token === me, ...(people.get(s.token)?.setup || s.setup) })),
   })
   const teams = () => MODES[R.mode].teams, paired = () => isTeams(R.mode) // 2v2: chat can be for the partner only
   const hears = (token, line) => !line.team || teams()[R.seats.findIndex(s => s.token === token)] === teams()[line.seat]
@@ -43,13 +45,23 @@ export function host(code, name, on) {
     let s = R.seats.find(s => s.token === token)
     s ||= R.seats.find(s => s.token && !online(s)) || R.seats.find(s => !s.token) // a seat someone left first, then a bot's
     if (!s) return // room is full: watch
+    if (s.token !== token) delete s.setup
     s.token = token; s.name = clean(nick, 14) || (s.name && R.phase === 'play' ? s.name : '')
+  }
+  const makeRoom = () => { // empty seats, and teams of bots, give way to the colours people picked
+    if (paired()) { for (const t of [0, 1]) if (botTeam(R, t) && !botTeam(R, 1 - t) && near(teamColor(R, t), teamColor(R, 1 - t))) R.teams[t].color = freeColor([teamColor(R, 1 - t)]); return }
+    R.seats.forEach((s, i) => { const rest = R.seats.map((_, j) => seatColor(R, j)).filter((_, j) => j !== i); if (!s.token && R.seats.some((p, j) => p.token && near(seatColor(R, j), seatColor(R, i)))) s.color = freeColor(rest) })
   }
   const choose = mode => { // another game: everyone keeps their place in line, whoever does not fit watches, watchers get a free place
     const here = R.seats.filter(s => s.token), seated = new Set(here.map(s => s.token))
     for (const [token, p] of people) if (!seated.has(token)) here.push({ ...seat(), token, name: p.name || '' })
     R.mode = mode; R.seats = MODES[mode].teams.map((_, i) => here[i] || seat())
-    if (!paired()) R.seats.forEach((s, i) => { if (s.token && clash(R, seatColor(R, i), { seat: i })) s.color = SPARE.find(c => !clash(R, c, { seat: i })) || '' })
+    if (!paired()) R.seats.forEach((s, i) => { if (s.token && clash(R, seatColor(R, i), { seat: i })) s.color = freeColor(R.seats.map((_, j) => seatColor(R, j)).filter((_, j) => j !== i)) })
+    makeRoom()
+  }
+  const grow = () => { // someone joined and there is no place left: the next bigger game
+    const n = [...people.keys()].filter(t => t !== null).length, sizes = FRIENDS.filter(m => MODES[m].seats >= n).sort((a, b) => MODES[a].seats - MODES[b].seats)
+    if (R.phase === 'lobby' && sizes.length && MODES[R.mode].seats < n) choose(sizes[0])
   }
   const setGame = g => {
     if (R.clock && R.game && !R.game.over) { // the mover's clock stops and gets a few seconds back
@@ -61,13 +73,14 @@ export function host(code, name, on) {
   function hear(token, m) {
     if (!m || typeof m !== 'object') return
     const i = R.seats.findIndex(s => s.token === token), s = R.seats[i], p = people.get(token)
+    if (m.t === 'setup' && p) { p.setup = tidy(m); if (s) s.setup = p.setup; share() } // their board and effect
     if (m.t === 'name' && p) p.name = clean(m.name, 14)
     if (m.t === 'name' && s) { s.name = clean(m.name, 14); share() }
-    if (m.t === 'color' && s && !paired() && R.phase === 'lobby' && isColor(m.color) && !clash(R, m.color, { seat: i })) { s.color = m.color; share() }
+    if (m.t === 'color' && s && !paired() && R.phase === 'lobby' && isColor(m.color) && !clash(R, m.color, { seat: i })) { s.color = m.color; makeRoom(); share() }
     if (m.t === 'team' && s && paired() && R.phase === 'lobby') { // either partner can change it
       const t = teams()[i]
       if (typeof m.ins === 'string' && m.at >= 0 && m.del >= 0) { const n = R.teams[t].name; R.teams[t].name = (n.slice(0, m.at) + m.ins.slice(0, 20) + n.slice(m.at + m.del)).replace(/\s+/g, ' ').trimStart().slice(0, 20) } // small edits, so both can type at once
-      if (isColor(m.color) && !clash(R, m.color, { team: t })) R.teams[t].color = m.color
+      if (isColor(m.color) && !clash(R, m.color, { team: t })) { R.teams[t].color = m.color; makeRoom() }
       share()
     }
     if (m.t === 'hold' && s && paired() && R.phase === 'play' && Number.isInteger(m.from) && m.from >= -1 && m.from < R.game.at.length) people.get(R.seats[(i + 2) % 4].token)?.send({ t: 'hold', seat: i, from: m.from })
@@ -93,9 +106,15 @@ export function host(code, name, on) {
       people.get(R.seats[mate].token)?.send(line)
     }
     if (token !== me) return
-    if (m.t === 'start') { R.phase = 'play'; R.game = null; ideas = {}; R.time = R.seats.map(() => R.clock * 60000); R.since = Date.now(); setGame(newGame(R.mode)) }
+    if (m.t === 'start') { R.phase = 'play'; R.game = null; ideas = {}; R.time = R.seats.map(() => R.clock * 60000); R.since = Date.now(); if (R.wild) R.twist = twistFor(R.mode, R.twist); setGame(newGame(R.mode, R.wild ? R.twist : null)) }
     if (m.t === 'mode' && R.phase === 'lobby' && FRIENDS.includes(m.mode) && m.mode !== R.mode) { choose(m.mode); share() }
+    if (m.t === 'kick' && R.phase === 'lobby') {
+      const t = R.seats[m.seat]?.token, q = people.get(t); if (!t || t === me) return
+      R.out = [...(R.out || []), t]; people.delete(t); Object.assign(R.seats[m.seat], seat()); delete R.seats[m.seat].setup
+      q?.send({ t: 'kicked' }); setTimeout(() => { try { q?.dc.close() } catch {} }, 600); share()
+    }
     if (m.t === 'clock' && R.phase === 'lobby') { R.clock = CLOCKS[(CLOCKS.indexOf(R.clock) + 1) % CLOCKS.length]; share() }
+    if (m.t === 'wild' && R.phase === 'lobby') { R.wild = !R.wild; share() }
     if (m.t === 'helper' && R.phase === 'lobby') { R.helper = !R.helper; share() }
     if (m.t === 'lobby') { R.phase = 'lobby'; R.game = null; share() }
   }
@@ -110,7 +129,10 @@ export function host(code, name, on) {
     const s = R.seats[seatOf(R.game)]
     if (online(s) || (s.token && now - s.left < AWAY_MS)) { botAt = 0; return }
     if (!botAt) botAt = now + BOT_MS
-    else if (now >= botAt) { const idea = ideas[(seatOf(R.game) + 2) % 4], next = idea && play(R.game, idea), m = !next && botMove(R.game); if (next || m) setGame(next || play(R.game, m)) } // a bot follows its partner's idea
+    else if (now >= botAt) { const idea = ideas[(seatOf(R.game) + 2) % 4], next = idea && play(R.game, idea), g = R.game // a bot follows its partner's idea
+      if (next) return setGame(next)
+      if (busy === g) return
+      busy = g; ask(g, { ...PARTY, style: Object.keys(STYLES)[seatOf(g) % 5] }).then(m => { const s = R.seats[seatOf(g)]; if (busy === g) busy = null; if (R.game === g && !g.over && !online(s)) setGame(play(g, m || {}) || play(g, botMove(g))) }) }
   }, 300)
   function drop(token, p) {
     if (people.get(token) !== p) return
@@ -128,10 +150,11 @@ export function host(code, name, on) {
       if (!m) return
       if (!token) {
         if (m.t !== 'hello' || typeof m.token !== 'string' || m.token.length < 12 || m.token === me) return dc.close()
+        if (R.out?.includes(m.token)) { dc.send('{"t":"kicked"}'); return setTimeout(() => dc.close(), 600) }
         token = m.token
         p = { dc, name: clean(m.name, 14), seen: Date.now(), pinged: 0, send: x => { if (dc.open) dc.send(JSON.stringify(x)) } }
         people.get(token)?.dc?.close()
-        people.set(token, p); sit(token, m.name); share()
+        people.set(token, p); sit(token, m.name); grow(); share()
         if (R.log) p.send(history(token))
         return
       }
@@ -163,8 +186,9 @@ export function host(code, name, on) {
 
 export function join(code, name, on) {
   const token = myToken()
-  let peer, dc, seen = 0, retry = 0, everIn = false
+  let peer, dc, seen = 0, retry = 0, everIn = false, out = false
   const again = text => {
+    if (out) return
     on.status(text); clearTimeout(retry)
     retry = setTimeout(open, 2000)
   }
@@ -182,6 +206,7 @@ export function join(code, name, on) {
         const m = JSON.parse(raw); seen = Date.now()
         if (m.t === 'ping') link.send('{"t":"pong"}')
         if (m.t === 'room') { everIn = true; on.status(null); on.room(m) }
+        if (m.t === 'kicked') { out = true; peer.destroy(); return on.kicked() }
         if (m.t === 'say') on.say(m)
         if (m.t === 'log') on.log(m.lines)
         if (m.t === 'idea') on.idea(m)

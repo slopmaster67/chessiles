@@ -1,14 +1,17 @@
 /* Spacing and sizes step by the golden ratio: 5 8 13 21 34 55. Type: 13 16 21 34. */
 @font-face { font-family: 'DM Sans'; src: url(lib/DMSans.ttf) format('truetype'); font-weight: 100 1000; font-display: block }
-:root { --ink: #1c2028; --soft: #5a6270; --line: #1c202817; --card: #fff; --hover: #eef0f4; --shadow: 0 8px 34px #1c20281f, 0 1px 3px #1c202814 }
+/* light and dark fade into each other: every colour of the page is a value the browser can blend */
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --soft { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --line { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --card { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --raised { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --hover { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --press { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --page { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --fall { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --close { syntax: '<color>'; inherits: true; initial-value: #0000 } @property --edge { syntax: '<color>'; inherits: true; initial-value: #0000 }
+:root { --ink: #1c2028; --soft: #5a6270; --line: #1c202817; --card: #fff; --raised: #fff; --hover: #eef0f4; --press: #e3e6ec; --page: #dfe3ea; color-scheme: light; --fall: #1c20281f; --close: #1c202814; --edge: #ffffff00; --shadow: 0 8px 34px var(--fall), 0 1px 3px var(--close), 0 0 0 1px var(--edge); transition: --ink .61s cubic-bezier(.37, 0, .63, 1), --soft .61s cubic-bezier(.37, 0, .63, 1), --line .61s cubic-bezier(.37, 0, .63, 1), --card .61s cubic-bezier(.37, 0, .63, 1), --raised .61s cubic-bezier(.37, 0, .63, 1), --hover .61s cubic-bezier(.37, 0, .63, 1), --press .61s cubic-bezier(.37, 0, .63, 1), --page .61s cubic-bezier(.37, 0, .63, 1), --fall .61s cubic-bezier(.37, 0, .63, 1), --close .61s cubic-bezier(.37, 0, .63, 1), --edge .61s cubic-bezier(.37, 0, .63, 1) }
+.dark { --ink: #edf0f6; --soft: #9aa4b8; --card: #1e2430; --raised: #3a4356; --hover: #2a3140; --press: #343c4e; --page: #171b24; --fall: #0006; --close: #0000; --edge: #ffffff0d; color-scheme: dark }
 * { box-sizing: border-box; margin: 0 }
 [hidden] { display: none !important }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none }
-body { font: 500 16px/1.4 'DM Sans', sans-serif; color: var(--ink); background: #dfe3ea; -webkit-font-smoothing: antialiased }
+body { font: 500 16px/1.4 'DM Sans', sans-serif; color: var(--ink); background: var(--page); -webkit-font-smoothing: antialiased }
 button, input { font: inherit; color: inherit; border: 0; background: none }
 button { cursor: pointer; border-radius: 13px; padding: 0 21px; height: 44px; background: var(--hover); font-weight: 600; white-space: nowrap; transition: background .15s, transform .25s cubic-bezier(.3, 1.8, .5, 1) }
-button:hover { background: #e3e6ec } button:active { transform: scale(.97) }
-button.main { background: var(--ink); color: #fff } button.main:hover { background: #333945 }
+button:hover { background: var(--press) } button:active { transform: scale(.97) }
+button.main { background: var(--ink); color: var(--card) } button.main:hover { background: color-mix(in srgb, var(--ink) 86%, var(--card)) }
 :focus-visible { outline: 2px solid #2f6ae8; outline-offset: 2px }
 #stage { position: fixed; inset: 0; height: 100dvh }
 #board { width: 100%; height: 100%; display: block; touch-action: none }
@@ -25,14 +28,12 @@ button.main { background: var(--ink); color: #fff } button.main:hover { backgrou
 .chip.now { background: var(--c); color: var(--on) } .chip.now i { background: var(--on) }
 .chip.out { color: var(--soft); text-decoration: line-through } .chip.out i { background: #aab0bb }
 .chip b { font-size: 13px; font-weight: 700; flex: none } .chip:not(.now) b { color: #c01d24 }
-#status { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: #fff; font-size: 13px }
+#status { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: var(--card); font-size: 13px }
 
 #bottom { grid-template-columns: minmax(0, 1fr); position: fixed; left: 13px; right: 13px; bottom: max(13px, env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 8px; pointer-events: none }
 #bottom > * { pointer-events: auto; background: var(--card); box-shadow: var(--shadow); border-radius: 21px; padding: 21px; max-width: 100% }
 .row { display: flex; gap: 8px; justify-content: center }
-#home { text-align: center }
 h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em } h2 { font-size: 21px; font-weight: 700 }
-#home .row { margin-top: 21px }
 #say::placeholder { color: var(--soft); opacity: 1; font-weight: 500 }
 
 #end { display: flex; align-items: center; gap: 21px; padding: 13px 13px 13px 21px } #end:has(#again[hidden]) { padding: 13px 21px }
@@ -51,7 +52,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 @media (max-width: 640px) {
   .chip .bot { display: none }
   .chip { padding: 0 8px; gap: 5px; font-size: 13px }
-  #home, #lobby { width: 100%; padding: 13px }
+  #lobby { width: 100%; padding: 13px }
   .row button { flex: 1; padding: 0 8px }
   #chat { width: 100% } #say { font-size: 16px } #chat button { padding: 0 8px; font-size: 13px }
 }
@@ -61,7 +62,7 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 
 /* chat log: plain text, no box */
 #log { position: fixed; left: 21px; bottom: 21px; width: 233px; max-height: 144px; overflow-y: auto; scrollbar-width: none; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; mask-image: linear-gradient(transparent, #000 21px); padding-top: 21px }
-#log:empty { display: none } #log b { font-weight: 700; color: color-mix(in srgb, var(--c) 72%, #1c2028) }
+#log:empty { display: none } #log b { font-weight: 700; color: color-mix(in srgb, var(--c) 72%, var(--ink)) }
 @media (max-width: 1050px) { #log { bottom: calc(var(--foot, 76px) + 8px); left: 21px; right: 21px; width: auto; max-height: 89px } body:has(#lobby:not([hidden])) #log, body:has(#end:not([hidden])) #log, body:has(#promo:not([hidden])) #log { display: none } }
 
 /* clocks */
@@ -72,13 +73,13 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 /* corner: volume and graphics */
 #settings { position: fixed; right: 21px; bottom: 21px; display: flex; align-items: center; gap: 8px; pointer-events: auto; color: var(--soft) }
 #volume { appearance: none; width: 89px; height: 21px; background: none; cursor: pointer }
-#volume::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), #1c202826 var(--v)) }
-#volume::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), #1c202826 var(--v)) }
+#volume::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
+#volume::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--ink) var(--v), color-mix(in srgb, var(--ink) 15%, transparent) var(--v)) }
 #volume::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4px; border-radius: 50%; background: var(--ink) }
 #volume::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink) }
-.seg { display: flex; padding: 3px; border-radius: 13px; background: #1c202812 }
+.seg { display: flex; padding: 3px; border-radius: 13px; background: color-mix(in srgb, var(--ink) 7%, transparent) }
 .seg button { height: 28px; padding: 0 13px; border-radius: 10px; font-size: 13px; background: none; color: var(--soft) }
-.seg button[aria-pressed=true] { background: #fff; color: var(--ink) }
+.seg button[aria-pressed=true] { background: var(--ink); color: var(--card) }
 @media (max-width: 1050px) { #settings { position: static } }
 /* shared 2v2: suggest or queue a move. Same height in every state, so the board never jumps */
 #team { display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 8px; border-radius: 21px }
@@ -91,20 +92,26 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 @media (max-width: 640px) { #sayTeam { font-size: 16px } #chat.two { width: 100%; flex-wrap: wrap; justify-content: flex-end } #chat.two input { flex: 1 1 45% } #chat.two button { height: 34px } }
 /* picked colours and team names */
 .chip i { box-shadow: inset 0 0 0 1px #1c202826 } .chip.now { box-shadow: inset 0 0 0 1px #1c202826 }
-#picker { position: fixed; z-index: 8; width: 233px; padding: 13px; display: grid; gap: 13px; border-radius: 21px; background: #fff; box-shadow: var(--shadow); animation: grow .21s cubic-bezier(.2, 1.3, .4, 1); transform-origin: calc(50% + var(--tail, 0px)) 100% }
-#picker::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px) - 6.5px); bottom: -5px; width: 13px; height: 13px; background: #fff; border-radius: 3px; transform: rotate(45deg) }
+#picker { position: fixed; z-index: 8; width: 233px; padding: 13px; display: grid; gap: 13px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); animation: grow .21s cubic-bezier(.2, 1.3, .4, 1); transform-origin: calc(50% + var(--tail, 0px)) 100% }
+#picker::after { content: ''; position: absolute; left: calc(50% + var(--tail, 0px) - 6.5px); bottom: -5px; width: 13px; height: 13px; background: var(--card); border-radius: 3px; transform: rotate(45deg) }
 #picker div { position: relative; cursor: pointer; touch-action: none; outline-offset: 3px } #picker .shade { height: 144px; border-radius: 13px; background: linear-gradient(transparent, #000), linear-gradient(90deg, #fff, transparent), var(--hue) } #picker .hue { height: 21px; border-radius: 13px; background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) }
 #picker i { position: absolute; width: 21px; height: 21px; margin: -10.5px; border-radius: 50%; border: 3px solid #fff; background: var(--pick); box-shadow: 0 1px 5px #1c202866; pointer-events: none } #picker .hue i { top: 50%; width: 26px; height: 26px; margin: -13px; background: var(--hue) }
 #picker p { text-align: center; font-size: 13px; font-weight: 600; color: var(--soft) }
-#versus { font-size: 13px; color: var(--soft) } #versus b { color: color-mix(in srgb, var(--c) 78%, #1c2028) }
-#note { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: #fff; font-size: 13px }
+#versus { font-size: 13px; color: var(--soft) } #versus b { color: color-mix(in srgb, var(--c) 78%, var(--ink)) }
+#note { padding: 8px 13px; border-radius: 13px; background: var(--ink); color: var(--card); font-size: 13px }
 /* who is moving this piece: text only, no bubble */
-.tag { position: absolute; left: 0; top: 0; font-size: 13px; line-height: 1; padding-bottom: 5px; white-space: nowrap; color: var(--soft); paint-order: stroke; -webkit-text-stroke: 4px #fff; animation: tagin .34s cubic-bezier(.3, 1.7, .5, 1) }
-.tag b { font-weight: 800; color: color-mix(in srgb, var(--c) 82%, #1c2028) }
+.tag { position: absolute; left: 0; top: 0; font-size: 13px; line-height: 1; padding-bottom: 5px; white-space: nowrap; color: var(--soft); paint-order: stroke; -webkit-text-stroke: 4px var(--card); animation: tagin .34s cubic-bezier(.3, 1.7, .5, 1) }
+.tag b { font-weight: 800; color: color-mix(in srgb, var(--c) 82%, var(--ink)) }
 @keyframes tagin { from { scale: .5; opacity: 0 } }
-#tip { position: fixed; max-width: min(377px, 80vw); text-wrap: balance; z-index: 9; --c: #fff; --on: var(--ink); font-size: 13px; pointer-events: none; animation-duration: .21s } #tip.below { transform-origin: calc(50% + var(--tail, 0px)) 0 } #tip.below::after { bottom: auto; top: -5px }
+#tip { position: fixed; max-width: min(377px, 80vw); text-wrap: balance; z-index: 9; --c: var(--raised); --on: var(--ink); font-size: 13px; pointer-events: none; animation-duration: .21s } #tip.below { transform-origin: calc(50% + var(--tail, 0px)) 0 } #tip.below::after { bottom: auto; top: -5px }
 #tip.bye { scale: .6; opacity: 0; transition: scale .15s ease-in, opacity .15s ease-in }
-#helper[aria-pressed=false] { color: var(--soft) } #lobby .row { flex-wrap: wrap }
+/* a switch: a pawn on two squares, see main.js */
+.switch { display: inline-flex; align-items: center; gap: 8px; padding-right: 8px } .switch[aria-pressed=false] { color: var(--soft) } .hop { flex: none; overflow: visible; --p: #aeb4be }
+.switch[aria-pressed=true] .hop { --p: var(--c, #2f6ae8) } .hop .t1 { fill: color-mix(in srgb, var(--ink) 15%, var(--card)) } .hop .t2 { fill: color-mix(in srgb, var(--ink) 26%, var(--card)); transition: fill .34s .13s } .switch[aria-pressed=true] .t2 { fill: color-mix(in srgb, var(--p) 42%, var(--card)) }
+.hop stop { transition: stop-color .34s .08s } .hop .l { stop-color: color-mix(in srgb, var(--p) 62%, #fff) } .hop .m { stop-color: var(--p) } .hop .d { stop-color: color-mix(in srgb, var(--p) 66%, #0b1020) } .hop .gl { fill: #fff; opacity: .8 } .hop .rim { fill: none; stroke: #fff; stroke-opacity: .42; stroke-width: 1 } .hop .sh { fill: #0b1020; opacity: .21 }
+.hop .go { transition: translate .42s cubic-bezier(.45, 0, .3, 1) } .switch[aria-pressed=true] .go { translate: 23px } .hop .up { transform-origin: 16px 29px } .switch[aria-pressed=true] .up { animation: hop1 .5s } .switch[aria-pressed=false] .up { animation: hop0 .5s }
+@keyframes hop1 { 0% { transform: scale(1.1, .86) } 42% { transform: translateY(-10px) scale(.95, 1.06) } 80% { transform: scale(1.1, .88) } } @keyframes hop0 { 0% { transform: scale(1.1, .86) } 42% { transform: translateY(-10px) scale(.95, 1.06) } 80% { transform: scale(1.1, .88) } }
+#lobby .row { flex-wrap: wrap }
 /* someone is typing */
 .dots { display: flex; align-items: center; justify-content: center; gap: 5px; height: 21px } .dots b { margin-right: 3px } .dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: dot 1s infinite ease-in-out } .dots i:nth-of-type(2) { animation-delay: .146s } .dots i:nth-of-type(3) { animation-delay: .292s }
 @keyframes dot { 0%, 62%, 100% { translate: 0 0; opacity: .5 } 31% { translate: 0 -5px; opacity: 1 } }
@@ -115,9 +122,74 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 .who small { font-size: 13px; font-weight: 500; color: var(--soft) } .who.team { font-size: 16px } .who span { max-width: 34vw; overflow: hidden; text-overflow: ellipsis }
 #lobby { display: grid; gap: 13px; justify-items: center; padding: 13px } #lobby[hidden] { display: none }
 #modes { display: flex; padding: 3px; border-radius: 16px; background: var(--hover); max-width: 100% } #modes button { height: 38px; padding: 0 16px; border-radius: 13px; background: none; color: var(--soft) }
-#modes button[aria-pressed=true] { background: #fff; color: var(--ink); box-shadow: 0 1px 5px #1c202826 } button:disabled { cursor: default } button:disabled:active { transform: none } #lobby .row button:disabled { background: none; color: var(--soft) }
+#modes button[aria-pressed=true] { background: var(--ink); color: var(--card) } button:disabled { cursor: default } button:disabled:active { transform: none } #lobby .row button:disabled { background: none; color: var(--soft) }
 #wait { align-self: center; padding: 0 13px }
-#ladder { display: flex; align-items: center; gap: 8px; min-height: 34px; font-weight: 700; font-size: 21px } #ladder i { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 2px #1c202833 } #ladder i.win { background: #23845a; box-shadow: none } #ladder i.loss { background: #d93a40; box-shadow: none } #ladder i.even { background: #8d939e; box-shadow: none }
+#ladder { display: flex; align-items: center; gap: 8px; min-height: 34px; font-weight: 700; font-size: 21px } #ladder i { width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ink) 20%, transparent) } #ladder i.win { background: #12b168; box-shadow: none } #ladder i.loss { background: #d93a40; box-shadow: none } #ladder i.even { background: #8d939e; box-shadow: none }
 #gain { font-weight: 700 } #gain.up { color: #1d7550 } #gain.down { color: #c01d24 }
 #chat.solo { width: auto } #chat.solo input, #chat.solo #invite { display: none }
 @media (max-width: 640px) { #modes { width: 100% } #modes button { flex: 1; padding: 0 5px; font-size: 13px } .who { font-size: 13px } .who span { max-width: 23vw } .who input { font-size: 13px; height: 34px; padding: 0 5px; max-width: 24vw } .who.team input { max-width: 44vw } #wait { flex: 1 0 100%; text-align: center; font-size: 13px } }
+/* corner: dark mode. Chaos: what is different this match */
+#dark, #house { flex: none; width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } .fading * { transition: none !important } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor }
+/* Chaos on: dark glass with a hair of split light along its rim, like the edge of a prism, and now and then one soft pass of the same light */
+@property --turn { syntax: '<angle>'; inherits: true; initial-value: 0deg }
+:root { --prism: oklch(.8 .15 25), oklch(.86 .14 75), oklch(.9 .15 120), oklch(.87 .13 175), oklch(.8 .12 230), oklch(.7 .17 285), oklch(.75 .17 335) }
+#wild[aria-pressed=true] { position: relative; isolation: isolate; overflow: hidden; color: #f3f4f8; background: linear-gradient(#232733, #12141b); animation: turn 13s linear infinite }
+#wild[aria-pressed=true]::before { content: ''; position: absolute; z-index: 1; inset: 0; border-radius: inherit; padding: 1.5px; background: conic-gradient(from var(--turn) in oklch, var(--prism), oklch(.8 .15 25)); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none }
+#wild[aria-pressed=true]::after { content: ''; position: absolute; z-index: -1; inset: -21px 0; width: 89px; rotate: 21deg; background: linear-gradient(90deg in oklch, #0000, oklch(.7 .17 285 / .3), oklch(.8 .12 230 / .42), oklch(.96 .02 200 / .6), oklch(.88 .13 100 / .42), oklch(.75 .16 30 / .3), #0000); filter: blur(5px); translate: -144px; animation: pass 5.5s cubic-bezier(.45, 0, .25, 1) infinite }
+#wild[aria-pressed=true] .t1 { fill: #3a4050 } #wild[aria-pressed=true] .t2 { fill: #566079 }
+@keyframes turn { to { --turn: 360deg } } @keyframes pass { 0%, 45% { translate: -144px } 80%, 100% { translate: 288px } }
+@media (prefers-reduced-motion: reduce) { #wild, #wild::before, #wild::after { animation: none !important } }
+#twist { font-size: 13px; color: var(--soft); text-align: center } #twist b { color: var(--ink) }
+#reveal { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 5px; text-align: center; padding: 21px; pointer-events: none; animation: reveal 2.6s both } #reveal b { font-size: clamp(34px, 8vw, 89px); line-height: 1; font-weight: 800; letter-spacing: -.03em } #reveal span { font-size: 21px; font-weight: 600 } #reveal b, #reveal span { paint-order: stroke; -webkit-text-stroke: 8px var(--card) }
+@keyframes reveal { 0% { scale: .5; opacity: 0 } 9% { scale: 1.06; opacity: 1 } 14% { scale: 1 } 86% { scale: 1; opacity: 1 } 100% { scale: .92; opacity: 0 } }
+/* a chaos match begins: one ring of split light opens behind the name, and the same light runs once through the letters */
+#reveal.prism { animation: hold 2.6s both } #reveal.prism b, #reveal.prism span { grid-area: auto; position: relative; -webkit-text-stroke: 0; filter: drop-shadow(0 0 5px var(--card)) drop-shadow(0 0 13px var(--card)) drop-shadow(0 0 21px var(--card)) }
+#reveal.prism b { padding: 0 .1em .1em; color: transparent; background: linear-gradient(105deg in oklch, var(--ink) 0 38%, var(--prism), var(--ink) 62% 100%) 100% 0 / 340% 100%; background-clip: text; -webkit-background-clip: text; animation: focus .55s cubic-bezier(.2, .7, .2, 1) both, through 1.5s .15s cubic-bezier(.45, 0, .2, 1) both }
+#reveal.prism span { animation: focus .55s .21s cubic-bezier(.2, .7, .2, 1) both }
+#reveal.prism::before { content: ''; position: absolute; left: 50%; top: 50%; width: 144vmax; height: 144vmax; margin: -72vmax; border-radius: 50%; background: radial-gradient(closest-side in oklch, #0000 80%, oklch(.7 .17 285 / .55) 85%, oklch(.8 .12 230 / .7) 88%, oklch(.9 .12 150 / .7) 91%, oklch(.88 .14 90 / .7) 94%, oklch(.74 .17 30 / .5) 97%, #0000); animation: ring 1.4s cubic-bezier(.15, .6, .3, 1) both }
+@keyframes focus { from { opacity: 0; filter: blur(13px); letter-spacing: .08em } } @keyframes through { from { background-position: 100% 0 } to { background-position: 0 0 } } @keyframes ring { from { scale: .02; opacity: 1 } 60% { opacity: .8 } to { scale: 1; opacity: 0 } } @keyframes hold { 0%, 86% { opacity: 1 } 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { #reveal.prism::before { display: none } #reveal.prism b, #reveal.prism span { animation: none } }
+/* the way out: always in the corner; in a running game it asks first */
+#exit { position: absolute; right: 0; bottom: calc(100% + 8px); display: flex; gap: 8px; padding: 13px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); white-space: nowrap; animation: grow .21s } #exit[hidden] { display: none }
+@media (max-width: 1050px) { #settings { position: relative; right: auto; bottom: auto } #exit { bottom: auto; top: calc(100% + 8px); right: 50%; translate: 50% } }
+/* what you own: boards and capture effects */
+/* the boards: the one on show fills the screen, all of them wait below */
+#ladder small { font-size: 13px; color: var(--soft); font-weight: 600 } #mine[aria-expanded=true] { background: var(--press) }
+#tip.pic { padding: 8px 8px 13px; width: 249px; text-align: center } #tip img { display: block; border-radius: 10px; margin-bottom: 8px }
+
+#wardrobe { display: grid; gap: 13px; justify-items: center } #wardrobe h2 { font-size: 21px; line-height: 1 } #wardrobe p { margin-top: -8px; font-size: 13px; color: var(--soft) } #wardrobe > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px } #wardrobe .effects { gap: 8px }
+#wardrobe button { position: relative } #wardrobe .boards { max-width: 840px } #wardrobe .boards button { width: 76px; height: 63px; padding: 0; overflow: hidden; background: none; transition: box-shadow .21s, transform .25s cubic-bezier(.3, 1.8, .5, 1) } #wardrobe .boards button:hover { transform: translateY(-3px) } #wardrobe .boards img { display: block; width: 100%; height: 100%; object-fit: cover } #wardrobe .boards button { overflow: visible } #wardrobe .boards img { border-radius: 13px } #wardrobe .boards { gap: 8px }
+#wardrobe .boards button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--card), 0 0 0 5px var(--ink); transform: translateY(-3px); z-index: 1 } #wardrobe .boards button[aria-pressed=true]::before { content: ''; position: absolute; z-index: 1; right: -8px; top: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--card) } #wardrobe .boards button[aria-pressed=true] i { position: absolute; z-index: 2; right: -1px; top: -2px; width: 6px; height: 10px; border: solid var(--card); border-width: 0 2.5px 2.5px 0; rotate: 42deg }
+#wardrobe .effects button { height: 34px; padding: 0 13px; font-size: 13px } #wardrobe .effects button[aria-pressed=true] { background: var(--ink); color: var(--card) }
+#wardrobe .locked img { opacity: .45 } #wardrobe .effects .locked { opacity: .5 } #wardrobe .boards .locked::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808896' stroke-width='3'%3E%3Crect x='5' y='11' width='14' height='9' rx='2'/%3E%3Cpath d='M8 11V8a4 4 0 0 1 8 0v3'/%3E%3C/svg%3E") center / 11px no-repeat }
+.suite #modes, .suite #lobby > .row, .suite #ladder, .suite #chat, .suite #names, .suite #log, .suite #bubbles { display: none }
+@media (min-width: 1051px) { #chat { width: min(610px, 100vw - 640px) } .suite #settings { bottom: auto; top: 21px } }
+#back { position: fixed; z-index: 7; left: 21px; top: 21px; display: flex; align-items: center; gap: 8px; padding: 0 21px 0 13px; background: var(--card); box-shadow: var(--shadow) } #back[hidden] { display: none }
+@media (max-width: 1050px) { .suite #settings { display: none } } @media (max-width: 640px) { #back { left: 13px; top: max(13px, env(safe-area-inset-top)); height: 34px; padding: 0 8px } body:not(.suite) #back span { display: none } #wardrobe .boards button { width: 55px; height: 46px } }
+/* from one screen to the next */
+.melts #lobby { animation: none } #lobby { view-transition-name: panel } #title { view-transition-name: title } #chat { view-transition-name: chat } #players { view-transition-name: players } #settings { view-transition-name: settings } #back { view-transition-name: back }
+::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .42s; animation-timing-function: cubic-bezier(.3, 0, .1, 1) }
+::view-transition-old(panel), ::view-transition-new(panel) { height: 100%; width: 100%; object-fit: none; overflow: clip } ::view-transition-old(panel) { animation-duration: .17s } ::view-transition-new(panel) { animation-delay: .1s; animation-duration: .32s }
+::view-transition-new(chat):only-child, ::view-transition-new(players):only-child, ::view-transition-new(back):only-child { animation-name: come } @keyframes come { from { opacity: 0; scale: .92 } }
+#exit, #picker, #promo, #end { transition: opacity .17s, display .17s allow-discrete } #exit[hidden], #picker[hidden], #promo[hidden], #end[hidden] { opacity: 0; pointer-events: none }
+body { transition: opacity .21s } body.leaving { opacity: 0 }
+/* night falls: one soft edge travels out from the moon */
+@property --reach { syntax: '<percentage>'; inherits: true; initial-value: 0% }
+.dusk, .dusk * { transition: none !important } .dusk #title, .dusk #lobby, .dusk #chat, .dusk #players, .dusk #settings, .dusk #back { view-transition-name: none }
+.dusk::view-transition-old(root) { animation: none } .dusk::view-transition-new(root) { mix-blend-mode: normal; animation: spread .89s cubic-bezier(.4, 0, .3, 1) both; mask: radial-gradient(circle 160vmax at var(--fx) var(--fy), #000 calc(var(--reach) - 34%), #0000 var(--reach)) }
+@keyframes spread { from { --reach: 0% } to { --reach: 134% } }
+/* the menu: the name of the game, your squad, how to play, Play */
+#title { font-size: 34px; line-height: 1.1; margin-top: 13px } #title[hidden] { display: none } #title.wide { font-size: 55px }
+@media (min-width: 900px) and (min-height: 700px) { #title { font-size: 55px; margin-top: 21px } }
+#you { position: absolute; left: 0; top: 0; z-index: 1; display: flex; gap: 5px; pointer-events: auto; animation: tagin .34s .34s cubic-bezier(.3, 1.7, .5, 1) backwards } #you[hidden] { display: none } #you button { height: 34px; padding: 0 13px; font-size: 13px; background: var(--card); box-shadow: var(--shadow) } #you button:hover { background: var(--hover) }
+.who { pointer-events: none } .who:has(.x:not([hidden])) { grid-auto-flow: column; align-items: center; gap: 5px } .x { pointer-events: auto; position: relative; min-width: 26px; height: 26px; padding: 0; border-radius: 13px; font-size: 13px; color: var(--soft) } .x:not(:empty) { padding: 0 13px; background: #c01d24; color: #fff } .x:empty::before, .x:empty::after { content: ''; position: absolute; left: 8px; top: 12px; width: 10px; height: 2px; border-radius: 1px; background: currentColor; rotate: 45deg } .x:empty::after { rotate: -45deg }
+#rules[hidden] { display: none } #go { width: 100% } #go button { height: 55px; font-size: 16px; border-radius: 16px } #copy { flex: 1 } #start { flex: 1.618; font-size: 21px !important } #start small { margin-left: 8px; font-size: 13px; font-weight: 500; opacity: .62 } #go #wait { padding: 13px }
+#modes button:disabled { opacity: .38 } #modes button:disabled[aria-pressed=true] { opacity: 1 }
+#picker::after { display: none } #picker { transform-origin: 0 50% }
+@media (max-width: 640px) { #modes { flex-wrap: wrap } #modes button { flex: 1 0 30% } #rules button { flex: 1 } #you button { padding: 0 8px } }
+#chat[hidden] { display: none }
+::view-transition { pointer-events: none } /* clicks go through while one screen melts into the next */
+/* the middle row reaches both edges, like the rows above and below it */
+#rules { width: 100% } #rules button { flex: 1 1 auto; justify-content: center }
+/* while a prize is handed out there is only the board */
+.treat #top, .treat #bottom, .treat #log, .treat #names, .treat #bubbles, .treat #settings, .treat #house { visibility: hidden } .treat #reveal b { filter: drop-shadow(0 0 13px var(--card)) }

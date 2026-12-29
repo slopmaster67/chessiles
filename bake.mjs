@@ -1,6 +1,8 @@
 // Makes the pieces: every piece is one closed skin, its parts melted together. Run after changing a shape: node bake.mjs
-// Writes pieces.bin (fine) and pieces-lite.bin (phones and Low). The game only loads those files.
+// Writes pieces.bin (few triangles) and pieces.webp (the fine surface direction, baked from the exact shape; alpha: shade). The game only loads those.
 import fs from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { MeshoptSimplifier as Simplifier } from './lib/meshopt_simplifier.js' // MIT, github.com/zeux/meshoptimizer
 const { hypot, min, max, abs, PI, sqrt, atan2 } = Math
 
 // ---------- distance to simple solids (minus = inside) ----------
@@ -108,8 +110,11 @@ export { S }
 
 // ---------- skin: one point per grid cell the surface crosses, pulled exactly onto it ----------
 function skin(f, cell) {
-  const lo = [-0.52, -0.06, -0.52], n = [1.04, 2.08, 1.04].map(v => Math.ceil(v / cell) + 1), at = (i, j, k) => i + n[0] * (j + n[1] * k), D = new Float32Array(n[0] * n[1] * n[2])
-  for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) D[at(i, j, k)] = f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell)
+  const lo = [-0.52, -0.06, -0.52], n = [1.04, 2.08, 1.04].map(v => Math.ceil(v / cell) + 1), at = (i, j, k) => i + n[0] * (j + n[1] * k), D = new Float32Array(n[0] * n[1] * n[2]), Q = 8, far = Q * cell * 1.3
+  for (let K = 0; K < n[2]; K += Q) for (let J = 0; J < n[1]; J += Q) for (let I = 0; I < n[0]; I += Q) { // blocks far from the surface need only one look
+    const mid = f(lo[0] + (I + Q / 2) * cell, lo[1] + (J + Q / 2) * cell, lo[2] + (K + Q / 2) * cell), skip = abs(mid) > far
+    for (let k = K; k < min(K + Q, n[2]); k++) for (let j = J; j < min(J + Q, n[1]); j++) for (let i = I; i < min(I + Q, n[0]); i++) D[at(i, j, k)] = skip ? mid : f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell)
+  }
   const slope = (p, e = 0.004) => { const g = [0, 1, 2].map(a => { const u = [...p], v = [...p]; u[a] += e; v[a] -= e; return f(...u) - f(...v) }), l = hypot(...g) || 1; return g.map(v => v / l) }
   const id = new Map(), pos = [], nor = [], ao = [], idx = []
   for (let k = 0; k < n[2] - 1; k++) for (let j = 0; j < n[1] - 1; j++) for (let i = 0; i < n[0] - 1; i++) {
@@ -118,7 +123,7 @@ function skin(f, cell) {
     if (!c) continue
     let p = s.map((v, a) => lo[a] + ([i, j, k][a] + v / c) * cell)
     for (let r = 0; r < 4; r++) { const g = slope(p), d = max(-cell / 2, min(cell / 2, f(...p))); p = p.map((v, a) => v - g[a] * d) }
-    const g = slope(p, 0.008); id.set(at(i, j, k), pos.length / 3); pos.push(...p); nor.push(...g)
+    const g = slope(p, 0.005); id.set(at(i, j, k), pos.length / 3); pos.push(...p); nor.push(...g)
     ao.push(max(0, min(1, [0.05, 0.12, 0.2].reduce((s, d) => s + f(p[0] + g[0] * d, p[1] + g[1] * d, p[2] + g[2] * d) / d / 3, 0))))
   }
   const step = [1, n[0], n[0] * n[1]]
@@ -128,20 +133,89 @@ function skin(f, cell) {
     const far = (x, y) => hypot(...[0, 1, 2].map(c => pos[q[x] * 3 + c] - pos[q[y] * 3 + c]))
     idx.push(...(far(0, 2) < far(1, 3) ? [q[0], q[1], q[2], q[0], q[2], q[3]] : [q[1], q[2], q[3], q[1], q[3], q[0]]))
   }
-  return { pos, nor, ao, idx }
+  return { pos, nor, ao, idx, slope }
 }
-if (import.meta.filename === process.argv[1]) for (const [file, cell] of [['pieces.bin', 0.023], ['pieces-lite.bin', 0.0445]]) { // for each of p n b r q k: counts, then points, normals + shade, triangles
-  const out = []
-  for (const k of 'pnbrqk') {
-    const m = skin(S[k], cell), n = m.pos.length / 3, use = new Map()
-    for (let i = 0; i < m.idx.length; i += 3) for (let e = 0; e < 3; e++) { const a = m.idx[i + e], b = m.idx[i + (e + 1) % 3]; use.set(a + '>' + b, (use.get(a + '>' + b) || 0) + 1) }
-    const open = [...use].filter(([e, c]) => { const [a, b] = e.split('>'); return use.get(b + '>' + a) !== c }).length
-    const seen = new Set(), next = new Map(); let bodies = 0
-    for (const e of use.keys()) { const [a, b] = e.split('>'); next.has(a) ? next.get(a).push(b) : next.set(a, [b]) }
-    for (const a of next.keys()) if (!seen.has(a)) { bodies++; const todo = [a]; seen.add(a); while (todo.length) for (const b of next.get(todo.pop())) if (!seen.has(b)) { seen.add(b); todo.push(b) } }
-    console.log(file, k, n, 'points', m.idx.length / 3, 'triangles, open edges', open, 'separate bodies', bodies)
-    out.push(Buffer.from(new Uint32Array([n, m.idx.length]).buffer), Buffer.from(Int16Array.from(m.pos, v => Math.round(v * 8192)).buffer), Buffer.alloc(n % 2 * 2))
-    out.push(Buffer.from(Int8Array.from({ length: n * 4 }, (_, i) => Math.round((i % 4 < 3 ? m.nor[(i >> 2) * 3 + i % 4] : m.ao[i >> 2]) * 127)).buffer), Buffer.from(new Uint16Array(m.idx).buffer), Buffer.alloc(m.idx.length % 2 * 2))
+// Sampled very finely, then triangles are taken away for as long as the outline allows it.
+function thin(m, triangles) {
+  const pos = Float32Array.from(m.pos), [idx, off] = Simplifier.simplify(Uint32Array.from(m.idx), pos, 3, triangles * 3, 0.05, [])
+  const [map, n] = Simplifier.compactMesh(idx), out = { n, off, idx, pos: new Float32Array(n * 3), nor: new Float32Array(n * 3) }
+  map.forEach((to, from) => { if (to === 0xffffffff) return; for (let a = 0; a < 3; a++) { out.pos[to * 3 + a] = m.pos[from * 3 + a]; out.nor[to * 3 + a] = m.nor[from * 3 + a] } })
+  return out
+}
+// ---------- flat pieces of the skin, packed into a square picture ----------
+const SIDE = 560, GAP = 5
+function unwrap(m) {
+  const T = m.idx.length / 3, P = i => [0, 1, 2].map(a => m.pos[i * 3 + a]), cross = (u, w) => [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = v => { const l = hypot(...v) || 1; return v.map(x => x / l) }
+  const big = [], face = [], edge = new Map(); for (let t = 0; t < T; t++) { const [a, b, c] = [0, 1, 2].map(e => P(m.idx[t * 3 + e])), n = cross(sub(b, a), sub(c, a)); big.push(hypot(...n)); face.push(unit(n)); for (let e = 0; e < 3; e++) edge.set(m.idx[t * 3 + e] * 65536 + m.idx[t * 3 + (e + 1) % 3], t) }
+  const beside = t => [0, 1, 2].map(e => edge.get(m.idx[t * 3 + (e + 1) % 3] * 65536 + m.idx[t * 3 + e])).filter(x => x !== undefined)
+  const apart = (A, B) => { // two flat triangles that at most touch
+    for (const [X, Y] of [[A, B], [B, A]]) for (let e = 0; e < 3; e++) { const p = X[e], q = X[(e + 1) % 3], nx = q[1] - p[1], ny = p[0] - q[0], l = hypot(nx, ny) || 1; if (Y.every(r => ((r[0] - p[0]) * nx + (r[1] - p[1]) * ny) / l > -1e-5)) return true }
+    return false
   }
-  fs.writeFileSync(new URL(file, import.meta.url), Buffer.concat(out))
+  const done = new Uint8Array(T), charts = []
+  for (const seed of big.map((v, t) => [v, t]).sort((a, b) => b[0] - a[0]).map(x => x[1])) {
+    if (done[seed]) continue
+    const up = face[seed], u = unit(cross(abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up)), v = cross(up, u), flat = t => [0, 1, 2].map(e => { const p = P(m.idx[t * 3 + e]); return [dot(p, u), dot(p, v)] })
+    const chart = { t: [], at: [] }, todo = [seed], tried = new Set([seed])
+    while (todo.length) { const t = todo.shift(), q = flat(t); if (done[t] || dot(face[t], up) < 0.55 || chart.at.some(o => !apart(o, q))) continue; done[t] = 1; chart.t.push(t); chart.at.push(q); for (const o of beside(t)) if (!tried.has(o)) { tried.add(o); todo.push(o) } }
+    let best = null; for (let r = 0; r < 90; r += 5) { const c = Math.cos(r * PI / 180), s = Math.sin(r * PI / 180), at = chart.at.map(q => q.map(([x, y]) => [x * c - y * s, x * s + y * c])), xs = at.flat().map(p => p[0]), ys = at.flat().map(p => p[1]), x = xs.reduce((a, b) => min(a, b)), y = ys.reduce((a, b) => min(a, b)), w = xs.reduce((a, b) => max(a, b)) - x, h = ys.reduce((a, b) => max(a, b)) - y; if (!best || w * h < best.w * best.h) best = { t: chart.t, at: at.map(q => q.map(p => [p[0] - x, p[1] - y])), w, h } }
+    if (best.h > best.w) best = { ...best, w: best.h, h: best.w, at: best.at.map(q => q.map(([x, y]) => [y, best.w - x])) }
+    charts.push(best)
+  }
+  charts.sort((a, b) => b.h - a.h)
+  const place = k => { // skyline: each one as high up as it fits
+    const sky = new Int32Array(SIDE); return charts.every(c => {
+      const w = Math.ceil(c.w * k) + GAP * 2, h = Math.ceil(c.h * k) + GAP * 2; let bx = -1, by = 1e9
+      for (let x = 0; x + w <= SIDE; x += 2) { let y = 0; for (let i = x; i < x + w && y < by; i++) y = max(y, sky[i]); if (y < by) { by = y; bx = x } }
+      if (bx < 0 || by + h > SIDE) return false
+      sky.fill(by + h, bx, bx + w); c.x = bx + GAP; c.y = by + GAP; return true
+    })
+  }
+  let lo = 20, hi = 2000; for (let i = 0; i < 14; i++) { const k = (lo + hi) / 2; if (place(k)) lo = k; else hi = k } place(lo)
+  const out = { off: m.off, idx: [], pos: [], nor: [], uv: [], tri: [], charts: charts.length, scale: lo }
+  for (const c of charts) { const known = new Map(); c.t.forEach((t, n) => { const at = c.at[n].map(p => [p[0] * lo + c.x, p[1] * lo + c.y]); out.tri.push([t, at]); for (let e = 0; e < 3; e++) { const i = m.idx[t * 3 + e]; if (!known.has(i)) { known.set(i, out.pos.length / 3); out.pos.push(...P(i)); out.nor.push(...[0, 1, 2].map(a => m.nor[i * 3 + a])); out.uv.push(...at[e]) } out.idx.push(known.get(i)) } }) }
+  out.n = out.pos.length / 3; return out
+}
+function paint(m, w, f, slope) { // every pixel looks up its spot on the exact shape
+  const pic = new Uint8Array(SIDE * SIDE * 4), near = new Float32Array(SIDE * SIDE).fill(1e9), spot = new Float32Array(SIDE * SIDE * 3), flat = new Float32Array(SIDE * SIDE * 3)
+  for (const [t, q] of w.tri) {
+    const p = [0, 1, 2].map(e => [0, 1, 2].map(a => m.pos[m.idx[t * 3 + e] * 3 + a])), N = [0, 1, 2].map(e => [0, 1, 2].map(a => m.nor[m.idx[t * 3 + e] * 3 + a])), area = (q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[1][1] - q[0][1]) * (q[2][0] - q[0][0]); if (abs(area) < 1e-9) continue
+    for (let y = max(0, Math.floor(min(...q.map(v => v[1])) - GAP)); y <= min(SIDE - 1, max(...q.map(v => v[1])) + GAP); y++) for (let x = max(0, Math.floor(min(...q.map(v => v[0])) - GAP)); x <= min(SIDE - 1, max(...q.map(v => v[0])) + GAP); x++) {
+      const X = x + 0.5, Y = y + 0.5, i = y * SIDE + x; let far = 0, cx = X, cy = Y, k = [0, 1, 2].map(e => { const a = q[(e + 1) % 3], b = q[(e + 2) % 3]; return ((a[0] - X) * (b[1] - Y) - (a[1] - Y) * (b[0] - X)) / area })
+      if (min(...k) < 0) { far = 1e9; for (let e = 0; e < 3; e++) { const a = q[e], b = q[(e + 1) % 3], ex = b[0] - a[0], ey = b[1] - a[1], s = max(0, min(1, ((X - a[0]) * ex + (Y - a[1]) * ey) / (ex * ex + ey * ey || 1))), d = hypot(X - a[0] - ex * s, Y - a[1] - ey * s); if (d < far) { far = d; cx = a[0] + ex * s; cy = a[1] + ey * s } } }
+      if (far >= near[i] || far > GAP) continue
+      if (far > 1.5) k = [0, 1, 2].map(e => { const a = q[(e + 1) % 3], b = q[(e + 2) % 3]; return ((a[0] - cx) * (b[1] - cy) - (a[1] - cy) * (b[0] - cx)) / area })
+      near[i] = far; for (let a = 0; a < 3; a++) { spot[i * 3 + a] = k[0] * p[0][a] + k[1] * p[1][a] + k[2] * p[2][a]; flat[i * 3 + a] = k[0] * N[0][a] + k[1] * N[1][a] + k[2] * N[2][a] }
+    }
+  }
+  let used = 0
+  for (let i = 0; i < near.length; i++) { if (near[i] > 1e8) continue; used++
+    let p = [...spot.subarray(i * 3, i * 3 + 3)]; for (let r = 0; r < 2; r++) { const g = slope(p), d = max(-0.02, min(0.02, f(...p))); p = p.map((v, a) => v - g[a] * d) }
+    const g = slope(p, 0.005), ao = max(0, min(1, [0.05, 0.12, 0.2].reduce((s, d) => s + f(p[0] + g[0] * d, p[1] + g[1] * d, p[2] + g[2] * d) / d / 3, 0))), t = max(0, min(1, p[1] / 0.38))
+    const l = hypot(...flat.subarray(i * 3, i * 3 + 3)) || 1; for (let a = 0; a < 3; a++) { const d = max(-1, min(1, (g[a] - flat[i * 3 + a] / l) / 2)); pic[i * 4 + a] = Math.round(Math.sign(d) * sqrt(abs(d)) * 127 + 128) } // only what the triangles miss, with most precision for the smallest bends
+    pic[i * 4 + 3] = Math.round(255 * (0.62 + 0.38 * t * t * (3 - 2 * t)) * (0.8 + 0.2 * ao)) // a little darker at the foot and in the creases
+  }
+  for (let r = 0; r < 24; r++) { const add = []; for (let i = 0; i < near.length; i++) if (near[i] > 1e8) for (const o of [i - 1, i + 1, i - SIDE, i + SIDE]) if (near[o] < 1e8) { add.push([i, o]); break } for (const [i, o] of add) { pic.copyWithin(i * 4, o * 4, o * 4 + 4); near[i] = 0 } } // the empty rest: no foreign colour may bleed in from far away
+  return { pic, used: used / near.length }
+}
+function pack({ n, pos, nor, uv, idx }, slot) { // counts, then points, directions, picture spots, triangles
+  const whole = (list, k) => Buffer.from(Int16Array.from(list, v => Math.round(v * k)).buffer), even = b => b.length % 4 ? Buffer.concat([b, Buffer.alloc(2)]) : b
+  return Buffer.concat([Buffer.from(new Uint32Array([n, idx.length]).buffer), even(whole(pos, 8192)), even(whole(nor, 32767)), Buffer.from(Uint16Array.from(uv, (v, i) => Math.round((v + (i % 2 ? Math.floor(slot / 3) : slot % 3) * SIDE) / (SIDE * (i % 2 ? 2 : 3)) * 65535)).buffer), even(Buffer.from(new Uint16Array(idx).buffer))])
+}
+function sound(m) { // is it one closed body?
+  const use = new Map(), next = new Map(), seen = new Set(); let bodies = 0, back = 0
+  for (let i = 0; i < m.idx.length; i += 3) for (let e = 0; e < 3; e++) { const a = m.idx[i + e], b = m.idx[i + (e + 1) % 3]; use.set(a * 65536 + b, (use.get(a * 65536 + b) || 0) + 1); next.has(a) ? next.get(a).push(b) : next.set(a, [b]) }
+  const open = [...use].filter(([e, c]) => use.get(e % 65536 * 65536 + Math.floor(e / 65536)) !== c).length
+  for (const a of next.keys()) if (!seen.has(a)) { bodies++; const todo = [a]; seen.add(a); while (todo.length) for (const b of next.get(todo.pop())) if (!seen.has(b)) { seen.add(b); todo.push(b) } }
+  for (let i = 0; i < m.idx.length; i += 3) { const [p, q, r] = [0, 1, 2].map(e => [0, 1, 2].map(a => m.pos[m.idx[i + e] * 3 + a])), u = q.map((v, a) => v - p[a]), w = r.map((v, a) => v - p[a]), c = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; for (let e = 0; e < 3; e++) if (c.reduce((s, v, a) => s + v * m.nor[m.idx[i + e] * 3 + a], 0) < -1e-9) { back++; break } }
+  return m.n + ' points, ' + m.idx.length / 3 + ' triangles, open edges ' + open + ', bodies ' + bodies + ', folded ' + back + ', off by ' + m.off.toFixed(5)
+}
+const WANT = { p: 2600, n: 2600, b: 2600, r: 2800, q: 4600, k: 3200 }
+if (import.meta.filename === process.argv[1]) { // each piece in its own process, then joined
+  await Simplifier.ready; const k = process.argv[2], all = [...'pnbrqk']
+  if (k) { const m = skin(S[k], 0.0095), t = thin(m, WANT[k]), w = unwrap(t), { pic, used } = paint(t, w, S[k], m.slope); console.error(k, sound(t), '| parts', w.charts, 'pixels per unit', Math.round(w.scale), 'filled', used.toFixed(2)); process.stdout.write(pack(w, all.indexOf(k)).toString('base64') + '\n' + Buffer.from(pic).toString('base64')) } else {
+    const done = await Promise.all(all.map(k => new Promise(d => { const c = spawn(process.execPath, [import.meta.filename, k], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; c.stdout.on('data', x => t += x); c.on('close', () => d(t.split('\n').map(x => Buffer.from(x, 'base64')))) })))
+    const big = Buffer.alloc(SIDE * SIDE * 24); done.forEach(([, pic], n) => { for (let y = 0; y < SIDE; y++) pic.copy(big, ((Math.floor(n / 3) * SIDE + y) * SIDE * 3 + n % 3 * SIDE) * 4, y * SIDE * 4, (y + 1) * SIDE * 4) })
+    fs.writeFileSync(new URL('pieces.bin', import.meta.url), Buffer.concat(done.map(d => d[0]))); const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', SIDE * 3 + 'x' + SIDE * 2, '-i', '-', '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-pix_fmt', 'bgra', 'pieces.webp'], { input: big, cwd: import.meta.dirname }); if (r.status !== 0) throw Error('ffmpeg: ' + (r.error || r.stderr))
+  }
 }
