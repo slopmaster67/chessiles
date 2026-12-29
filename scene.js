@@ -668,7 +668,8 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
       return { limbs: fuse(limbs), puffs: fuse(blobs.map(([x, y, z, r]) => new T.SphereGeometry(r * 0.97, 20, 14).translate(x, y, z))), seats, hues } }, four = []; for (const [v, o] of grown.entries()) { yield; four.push(grow1(o, v)) }
     const flower = weave(2, 4, (u, a) => { const s = u * 2 - 1, w = 0.076 * Math.sin(Math.PI * (0.13 + 0.77 * a)) ** 0.7; return [s * w, 0.02 * (1 - s * s) + 0.014 * a, 0.158 * a * (1 - 0.09 * (1 - Math.abs(s)) * a ** 4) - 0.05] }, (u, a) => [u, a])
     four.flower = flower; tree = four }
-  function temple(half) { while (!wall && !shape('wall')); while (!tree && !shape('tree')); const all = new T.Group(), w = new T.Group(); for (const [g, m] of wall) { const o = new T.Mesh(g, m); o.castShadow = true; o.receiveShadow = m !== paperlamp; if (m.transparent) o.renderOrder = 4; w.add(o) } if (!half) w.rotation.y = Math.PI; all.add(w)
+  const unseen = new T.MeshBasicMaterial({ colorWrite: false, transparent: true }) // drawn just before the wall, only to know what is in front: stones and tiles behind others are then never coloured, which was half the work of this board
+  function temple(half) { while (!wall && !shape('wall')); while (!tree && !shape('tree')); const all = new T.Group(), w = new T.Group(); for (const [g, m] of wall) { const o = new T.Mesh(g, m); o.castShadow = true; o.receiveShadow = m !== paperlamp; if (m.transparent) o.renderOrder = 4; const front = new T.Mesh(g, unseen); front.renderOrder = 3; w.add(front, o) } if (!half) w.rotation.y = Math.PI; all.add(w)
     for (const side of [-1, 1]) [1.75].forEach(z => { const v = (side > 0 ? 1 : 0) + (half ? 2 : 0), own1 = tree[v], g = new T.Group(), crown = new T.Group(), many = new T.InstancedMesh(tree.flower, bloom1, own1.seats.length); own1.seats.forEach((m, j) => { many.setMatrixAt(j, m); many.setColorAt(j, own1.hues[j]) }); const mesh = (x, m) => { const o = new T.Mesh(x, m); o.receiveShadow = true; return o }; many.receiveShadow = true; // no shadow of a tree on the empty background: there is no ground there
       many.frustumCulled = false; crown.add(mesh(own1.puffs, puff), many); g.add(crown, mesh(own1.limbs, twig)); g.scale.setScalar([0.94, 0.88, 0.92, 0.96][v]); g.position.set(side * 5.4, 0.1, (z + [0.08, -0.16, 0.05, -0.1][v]) * (half ? 1 : -1)); g.rotation.set(-0.34, [0.12, -0.16, 3.0, 0.1][v], 0); palms.push([crown, side * 1.7 + z]); all.add(g) })
     all.traverse(o => { o.raycast = () => {} }); all.userData = { extra: 'temple', half }; all.visible = false; return all }
@@ -1810,8 +1811,12 @@ vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
     gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); quality === 'high' ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
-  let ease = 1, slow = 0, count = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step
-  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < 45) return; const mean = slow / count; slow = count = 0; if (mean > 19.5 && ease > 0.3 && document.hasFocus()) { ease *= 0.75; resize(); dirty = true } }
+  let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
+  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < 45) return; const mean = slow / count; slow = count = 0; if (mean <= 19.5 || !document.hasFocus() || first < 0) { bad = 0; return }
+    if (ease === 1) { if (++bad < 3) return; first = mean } // one slow second is only loading
+    if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
+    resize(); dirty = true
+  }
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
