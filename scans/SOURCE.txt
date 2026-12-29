@@ -1,6 +1,5 @@
 Surfaces from ambientCG.com (Wood094, Wood026, Marble012, Marble016, Marble021, Metal009, Concrete032, Concrete034, Onyx013, Onyx015, Travertine009), CC0: free to use, no credit needed.
 ice.webp: red = vein map of our own crystal lab, green = ambientCG Ice004, blue = our own sculpted cloud snow with a little of ambientCG Snow010A, alpha = ambientCG Scratches003 and Scratches005 (all CC0).
-basalt.webp: red and green = colour and height of "Dark Rock", polyhaven.com/a/dark_rock, blue = ambientCG Lava004 (both CC0).
 pebbles.webp: our own bed of single stones (alpha = height), grain from Poly Haven Granite Tile, Dark Rock 02 and the marble and travertine here (CC0).
 layers.webp and pores.webp: "Concrete Layers" and "Gravel Concrete 03", polyhaven.com, CC0.
 waves.webp: waternormals from three.js examples, MIT.
@@ -17,6 +16,6 @@ beach.webp: Ground033 (alpha = its height), ambientCG.com, CC0. grain.webp: our 
 
 granite.webp: Granite005A, ambientCG.com, CC0.
 
-quartz.webp: Ice004 and Ice003 (ambientCG.com, CC0), alpha: height of "Marble Cliff 01" (polyhaven.com, CC0). basalt.webp: Rock050 (ambientCG.com, CC0). temple.webp, jungle.webp: Rock063, Rock064 (ambientCG.com, CC0). rockface.webp: "Seaworn Stone Tiles" (polyhaven.com, CC0).
+quartz.webp: Ice004 and Ice003 (ambientCG.com, CC0), alpha: height of "Marble Cliff 01" (polyhaven.com, CC0). jungle.webp: Rock064, sand.webp: Ground080, lava.webp: Lava001, moss.webp: Moss002 (ambientCG.com, CC0).
 
 foil.webp: Foil002, solar.webp: SolarPanel001, ambientCG.com, CC0.

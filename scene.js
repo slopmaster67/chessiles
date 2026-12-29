@@ -508,18 +508,6 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     let moved = false; for (let i = 0; i < 64; i++) { stood[i] += ((here.has(i) ? 1 : 0) - stood[i]) * 0.1; const v = Math.round(stood[i] * 255); if (v !== feet[i]) { feet[i] = v; moved = true } }
     if (moved) feetMap.needsUpdate = true
   }
-  // the cracks of the Ember board: two for each half, drawn once. Brightness = how near the crack is, so the shader can give it a clean edge and a glow
-  let lava = null
-  function cracked() {
-    if (lava) return lava
-    const n = 1024, c = document.createElement('canvas'), g = c.getContext('2d'), k = n / 8, open = []; c.width = c.height = n; g.fillStyle = '#000'; g.fillRect(0, 0, n, n); g.globalCompositeOperation = 'lighten'; g.lineCap = 'round'
-    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    const run = (x, z, a, steps, size, side) => { const pts = [[x, z]]; let b = a; for (let i = 0; i < steps; i++) { b = a + (rnd() - 0.5) * 1.7; const l = 0.2 + rnd() * 0.34; x += Math.cos(b) * l; z += Math.sin(b) * l; pts.push([x, z]) }
-      for (let i = 1; i < pts.length; i++) { const t = i / (pts.length - 1), s = size * (0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, t * 1.02))); for (let w = 40; w > 0; w--) { const v = Math.max(0, s - w / 40) * 255 | 0; if (!v) continue; g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = w / 40 * 0.34 * 2 * k; g.beginPath(); g.moveTo((pts[i - 1][0] + 4) * k, (pts[i - 1][1] + 4) * k); g.lineTo((pts[i][0] + 4) * k, (pts[i][1] + 4) * k); g.stroke() } if (s > 0.9) open.push([...pts[i], side]) }
-      return pts }
-    for (const side of [-1, 1]) { const on = side > 0 ? 0 : Math.PI, a = run(-4 * side, 1.75 * side, on - 0.16, 13, 1, side), m = a[6]; run(m[0], m[1], on + 0.8, 5, 0.93, side); run(4 * side, 0.55 * side, on + Math.PI - 0.3, 6, 0.97, side) }
-    const t = new T.CanvasTexture(c); t.flipY = false; t.anisotropy = 4; t.colorSpace = T.NoColorSpace; return lava = { map: t, open: open.filter(p => Math.abs(p[0]) < 3.7 && Math.abs(p[1]) < 3.7 && p[1] * p[2] > 0.2) }
-  }
   // the Disco floor: where the last three pieces came down, and how many seconds ago
   const beats = [0, 1, 2].map(() => new T.Vector3(0, 0, -1)), struckAt = [0, 0, 0]; const soaked = [0, 0, 0]; let dancing = false, turnBeat = 0
   const beat = (x, z) => { if (!dancing || !alive) return; soaked[turnBeat] = +pools3[z > 0 ? 1 : 0]; beats[turnBeat].set(x, z, 0); struckAt[turnBeat] = performance.now(); turnBeat = (turnBeat + 1) % 3 }
