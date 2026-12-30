@@ -159,6 +159,8 @@ export const FACTS = [
   ['Stalemate', 'Black is not in check and has no legal move, so the game is a draw. In England in the 1700s this counted as a win for Black.', '7k/5Q2/6K1/8/8/8/8/8='],
   ['Fischer Random', 'Bobby Fischer presented this version in Buenos Aires in 1996. The back row is shuffled into one of 960 starting positions.', 'nrbbqnkr/pppppppp/8/8/8/8/PPPPPPPP/NRBBQNKR'],
   ['Fischer’s 6–0, 6–0', 'In 1971 Fischer beat Mark Taimanov 6–0 in Vancouver and then Bent Larsen 6–0 in Denver, on the way to the world title.', 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5'],
+  ['Sixty-Four Pawns', 'A pawn on every square, black on the top half and white on the bottom. It can never happen: each side starts with eight pawns and can only ever have fewer, and a pawn cannot stand on the first or last rank, because there it would already have become another piece.', 'pppppppp/pppppppp/pppppppp/pppppppp/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP'],
+  ['Two Kings, Side by Side', 'Two kings on neighbouring squares. No game can reach this: each king would attack the other, and a king may never step next to the other one. It is the one position with only two pieces that the rules forbid.', '8/8/8/3kK3/8/8/8/8']
 ]
 // one in twenty has nothing to do with chess
 export const LIFE = [

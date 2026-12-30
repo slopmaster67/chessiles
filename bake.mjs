@@ -109,6 +109,7 @@ const cup = (neck, y0, y1) => [[0, y0 - g(6)], [neck, y0 - g(6), 0], [neck, y0, 
 }
 export { S }
 
+const LITE = !!process.env.LITE // LITE=1 node bake.mjs: the light set for phones, pieces-lite.bin and pieces-lite.webp, a tenth of the triangles
 const SIDE = 560
 function pack({ n, pos, nor, uv, idx }, slot) { // counts, then points, directions, picture spots, triangles
   const whole = (list, k) => Buffer.from(Int16Array.from(list, v => Math.round(v * k)).buffer), even = b => b.length % 4 ? Buffer.concat([b, Buffer.alloc(2)]) : b
@@ -123,7 +124,7 @@ function sound(m) { // is it one closed body?
   return m.n + ' points, ' + m.idx.length / 3 + ' triangles, open edges ' + open + ', bodies ' + bodies + ', folded ' + back 
 }
 // Pawn and bishop are round all the way: their outline is followed once and spun, so every point carries the exact direction and the picture has nothing to correct
-const ROUND = { p: 72, b: 72 }
+const ROUND = LITE ? { p: 32, b: 32 } : { p: 72, b: 72 }
 function spin(f, H, turns) {
   const slope = (r, y, e = 0.004) => { const a = f(r + e, y, 0) - f(r - e, y, 0), b = f(r, y + e, 0) - f(r, y - e, 0), l = hypot(a, b) || 1; return [a / l, b / l] }
   const line = []; let r = 0, y = H; for (let i = 0; i < 9000; i++) { // from the top down, always along the skin
@@ -131,7 +132,7 @@ function spin(f, H, turns) {
     const g = i ? slope(r, y) : [0, 1]; line.push({ r: i ? max(r, 0) : 0, y, g }); if (i > 50 && y < 0.02 && g[1] < -0.999) break
     r += g[1] * 0.001; y -= g[0] * 0.001
   }
-  const rows = [line[0]]; let sum = 0; for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i]; sum += Math.acos(max(-1, min(1, a.g[0] * b.g[0] + a.g[1] * b.g[1]))) / (8 * PI / 180) + hypot(a.r - b.r, a.y - b.y) / 0.09; if (sum >= 1) { rows.push(b); sum = 0 } } if (rows.at(-1) !== line.at(-1)) rows.push(line.at(-1))
+  const rows = [line[0]]; let sum = 0; for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i]; sum += Math.acos(max(-1, min(1, a.g[0] * b.g[0] + a.g[1] * b.g[1]))) / ((LITE ? 14 : 8) * PI / 180) + hypot(a.r - b.r, a.y - b.y) / (LITE ? 0.085 : 0.09); if (sum >= 1) { rows.push(b); sum = 0 } } if (rows.at(-1) !== line.at(-1)) rows.push(line.at(-1))
   const foot = { r: 0, y: line.at(-1).y, g: [0, -1] }, all = [...rows, foot], pos = [], nor = [], uv = [], idx = [], at = (i, j) => i * (turns + 1) + j
   all.forEach((q, i) => { for (let j = 0; j <= turns; j++) { const a = j % turns * 2 * PI / turns, c = Math.cos(a), d = Math.sin(a); pos.push(q.r * c, q.y, q.r * d); nor.push(q.g[0] * c, q.g[1], q.g[0] * d); uv.push(SIDE / 2, 4 + (SIDE - 8) * i / (all.length - 1)) } })
   for (let i = 0; i < all.length - 1; i++) for (let j = 0; j < turns; j++) { const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j), d = at(i + 1, j + 1); if (all[i].r > 0) idx.push(a, b, d); if (all[i + 1].r > 0) idx.push(a, d, c) }
@@ -149,6 +150,6 @@ if (import.meta.filename === process.argv[1]) { // each piece in its own process
   if (ROUND[k]) { const w = spin(S[k], TOP[k], ROUND[k]); console.error(k, w.n + ' points, ' + w.idx.length / 3 + ' triangles, spun in ' + w.rows + ' rows'); process.stdout.write(pack(w, all.indexOf(k)).toString('base64') + '\n' + w.pic.toString('base64')) } else if (BUILT.includes(k)) { const w = built(k); console.error(k, sound(w), '| quads', w.quads, 'facing', w.aside.toFixed(3)); process.stdout.write(pack(w, all.indexOf(k)).toString('base64') + '\n' + w.pic.toString('base64')) } else {
     const done = await Promise.all(all.map(k => new Promise(d => { const c = spawn(process.execPath, [import.meta.filename, k], { stdio: ['ignore', 'pipe', 'inherit'] }); let t = ''; c.stdout.on('data', x => t += x); c.on('close', () => d(t.split('\n').map(x => Buffer.from(x, 'base64')))) })))
     const big = Buffer.alloc(SIDE * SIDE * 24); done.forEach(([, pic], n) => { for (let y = 0; y < SIDE; y++) pic.copy(big, ((Math.floor(n / 3) * SIDE + y) * SIDE * 3 + n % 3 * SIDE) * 4, y * SIDE * 4, (y + 1) * SIDE * 4) })
-    fs.writeFileSync(new URL('pieces.bin', import.meta.url), Buffer.concat(done.map(d => d[0]))); const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', SIDE * 3 + 'x' + SIDE * 2, '-i', '-', '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-pix_fmt', 'bgra', 'pieces.webp'], { input: big, cwd: import.meta.dirname }); if (r.status !== 0) throw Error('ffmpeg: ' + (r.error || r.stderr))
+    fs.writeFileSync(new URL(LITE ? 'pieces-lite.bin' : 'pieces.bin', import.meta.url), Buffer.concat(done.map(d => d[0]))); const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', SIDE * 3 + 'x' + SIDE * 2, '-i', '-', '-c:v', 'libwebp', '-lossless', '1', '-compression_level', '6', '-pix_fmt', 'bgra', LITE ? 'pieces-lite.webp' : 'pieces.webp'], { input: big, cwd: import.meta.dirname }); if (r.status !== 0) throw Error('ffmpeg: ' + (r.error || r.stderr))
   }
 }

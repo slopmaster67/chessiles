@@ -118,7 +118,7 @@ export function createMuseum(scene, ui) { // ui: { text(title, story), veil(on),
     ui.text(); open = true; table(g, sides, colors); do add(); while (!live && S.cuts.length < shots.length) // a live game moves on, so its shots are chosen when they are due
     scene.film(film); setTimeout(() => run === me && ui.veil(false), 120)
     if (live) (async () => { while (run === me && show1 === S && !g.over) { const at = Date.now(), m = await ask(g, { ...strength(1500), style: 'Attacker' }); await wait(Math.max(0, 2300 - Date.now() + at)); if (run !== me || show1 !== S) return; const n = play(g, m || {}) || play(g, botMove(g)); if (!n) return; g = n; const s = S.cuts.at(-1).star, now1 = stand(g).find(o => o.id === s.id); if (now1) { s.tx = now1.x; s.tz = now1.z } else s.lost = true; scene.setGame(g, false); scene.mark({ game: g, last: g.last }) } })()
-    for (let told = false; ;) { const { i, cut, ms, over } = place(), words = !!title && !i && (ms > 1300 || S.held); if (words !== told) { told = words; words ? ui.text(title, story) : ui.text() }
+    for (let told = false; ;) { const { i, cut, ms, over } = place(), words = !!title && (!i ? ms > 1300 || S.held : i === 1 && ms < 1500); // the words stay up a second and a half into the next shot if (words !== told) { told = words; words ? ui.text(title, story) : ui.text() }
       if (over && !S.held || cut.star.lost && ms > 1500) { if (S.cuts.length === shots.length) break; S.clock = S.cuts.reduce((n, c) => n + c.s * 1000, 0); add() }
       await wait(50); if (run !== me) return }
     if (run === me) ui.text()

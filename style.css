@@ -136,8 +136,10 @@ h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em
 #gear, #dark { flex: none } #dark { width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } #dark svg { fill: transparent } #dark[aria-pressed=true] svg { fill: currentColor } #gear { width: 34px; height: 34px; padding: 0; border-radius: 13px; background: none; color: var(--soft); display: grid; place-items: center } #gear svg { transition: rotate .42s cubic-bezier(.3, 1.5, .5, 1) } #gear:hover svg, .setting #gear svg { rotate: 60deg } .fading * { transition: none !important }
 /* Chaos on: a purple infinity mirror, drawn by chaos.js. The plain purple below is only for browsers that cannot */
 :root { --prism: oklch(.8 .15 25), oklch(.86 .14 75), oklch(.9 .15 120), oklch(.87 .13 175), oklch(.8 .12 230), oklch(.7 .17 285), oklch(.75 .17 335) }
-#wild[aria-pressed=true] { position: relative; isolation: isolate; color: #fff; background: #0d0c12; box-shadow: inset 0 0 0 2px #7a4fd0 } #wild:has(.glass)[aria-pressed=true] { background: none; box-shadow: 0 0 13px rgb(160 96 255 / .34); text-shadow: 0 0 5px #1a0838cc, 0 1px 3px #1a0838cc }
-#wild .glass { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none } #wild[aria-pressed=false] .glass { display: none }
+/* Chaos on: a soft, blurred version of the Chaos piece: a dark violet shell with violet, magenta and deep blue light drifting slowly inside, no outer glow */
+@property --c1 { syntax: '<percentage>'; inherits: false; initial-value: 15% } @property --c2 { syntax: '<percentage>'; inherits: false; initial-value: 80% } @property --c3 { syntax: '<percentage>'; inherits: false; initial-value: 45% }
+#wild[aria-pressed=true] { color: #fff; text-shadow: 0 1px 3px #4a1a9a99; background-color: #8a4dff; background-image: radial-gradient(70% 150% at var(--c1) 25%, #b07cffcc, #b07cff00 72%), radial-gradient(65% 140% at var(--c2) 85%, #e45cd0aa, #e45cd000 74%), radial-gradient(80% 160% at var(--c3) 0%, #6f7cffaa, #6f7cff00 76%); animation: chaosdrift 11s ease-in-out infinite alternate }
+@keyframes chaosdrift { 0% { --c1: 10%; --c2: 90%; --c3: 35% } 50% { --c1: 55%; --c2: 40%; --c3: 80% } 100% { --c1: 90%; --c2: 12%; --c3: 50% } } @media (prefers-reduced-motion: reduce) { #wild[aria-pressed=true] { animation: none } }
 #wild[aria-pressed=true] .t1 { fill: #2b2a35 } #wild[aria-pressed=true] .t2 { fill: #6547a8 }
 #twist { font-size: 13px; color: var(--soft); text-align: center } #twist b { color: var(--ink) }
 #reveal { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 5px; text-align: center; padding: 21px; pointer-events: none; animation: reveal 2.6s both } #reveal b { font-size: clamp(34px, 8vw, 89px); line-height: 1; font-weight: 800; letter-spacing: -.03em } #reveal span { font-size: 21px; font-weight: 600 } #reveal b, #reveal span { paint-order: stroke; -webkit-text-stroke: 8px var(--card) }
@@ -223,7 +225,7 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
 #leave { padding: 5px 13px; border-radius: 13px; background: var(--card); box-shadow: var(--shadow); font-size: 13px; font-weight: 600 }
 /* the debug panel */
 #debug.tour section:not(:has(input[type=range])) { display: none } #debug input[type=range] { padding: 0; margin: 8px 0; background: none; accent-color: var(--ink) } #debug select.wide { flex: 1 0 100% } body:has(#debug:not([hidden])).bare, body:has(#debug:not([hidden])).bare #board { cursor: auto !important }
-#debug { position: fixed; z-index: 20; right: 21px; top: 76px; width: 288px; max-height: calc(100vh - 97px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 13px; padding: 21px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); font-size: 13px } #debug[hidden] { display: none } #debug h3 { margin-bottom: 8px; font-size: 13px; font-weight: 700 } #debug section[hidden] { display: none }
+#debug { position: fixed; z-index: 20; right: 21px; top: 76px; width: 288px; max-width: calc(100vw - 42px); max-height: calc(100dvh - 97px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 13px; padding: 21px; border-radius: 21px; background: var(--card); box-shadow: var(--shadow); font-size: 13px } #debug[hidden] { display: none } #debug h3 { margin-bottom: 8px; font-size: 13px; font-weight: 700 } #debug section[hidden] { display: none }
 #debug .keys { display: flex; flex-wrap: wrap; gap: 5px } #debug button { height: 34px; padding: 0 13px; font-size: 13px; border-radius: 13px } #debug button[aria-pressed=true] { background: var(--ink); color: var(--card) } #debug select, #debug input { min-width: 0; flex: 1; height: 34px; padding: 0 8px; border: 0; border-radius: 13px; background: var(--hover); color: var(--ink); font: inherit } #debug input { width: 100%; padding: 0 13px } #debug input.no { animation: no .34s } @keyframes no { 25% { translate: -5px } 75% { translate: 5px } }
 #debug dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 13px; font-variant-numeric: tabular-nums } #debug dt { color: var(--soft) } #debug dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere } #debug canvas { width: 100%; height: 55px; display: block; margin-bottom: 8px; border-radius: 8px; background: var(--hover) } #debug p { font-size: 13px; line-height: 1.4; color: var(--soft) }
 @media (prefers-reduced-motion: reduce) { #lobby, #end, #chat, #title, #players, #names, #back, .moving * { transition: none !important } }
@@ -251,3 +253,41 @@ body { transition: opacity .21s } body.leaving { opacity: 0 }
 #debug .shut { display: none } @media (pointer: coarse) { #debug { left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 55dvh } #debug.shy { top: 21dvh; bottom: auto; left: 50%; right: auto; translate: -50% 0; width: 233px } #debug .shut { display: block; position: sticky; top: 0; z-index: 1; justify-self: end } #debug input:not([type=range]) { text-align: center } }
 @media (max-width: 640px) { #end:has(#share:not([hidden])) { display: grid; grid-template-columns: 1fr 1.618fr; gap: 13px; padding: 13px; text-align: center } #end:has(#share:not([hidden])) :is(h2, p) { grid-column: 1 / -1 } #end:has(#share:not([hidden])) p { margin-top: -8px } #end[hidden] { display: none !important } }
 #prefs { scrollbar-width: none } #prefs > div { padding-block: 21px 13px }
+
+/* the settings are a panel at the side: the board stays in view and changes as you press */
+#prefs { inset: 12px 12px 12px auto; width: min(404px, calc(100vw - 24px)); padding: 0; display: block; border-radius: 30px; background: color-mix(in srgb, var(--card) 87%, transparent); -webkit-backdrop-filter: blur(9px) saturate(1.15); backdrop-filter: blur(9px) saturate(1.15); box-shadow: var(--shadow); transition: opacity .21s, transform .32s cubic-bezier(.2, 1, .3, 1), display .21s allow-discrete }
+@starting-style { #prefs { opacity: 0; transform: translateX(34px) } } #prefs[hidden] { display: none; opacity: 0; transform: translateX(34px) }
+#prefs > div { width: 100%; padding: 28px; border-radius: 0; background: none; box-shadow: none; animation: none }
+@media (max-width: 640px) { #prefs { inset: auto 8px 8px 8px; width: auto; max-height: 46vh; border-radius: 26px } @starting-style { #prefs { transform: translateY(34px) } } #prefs[hidden] { transform: translateY(34px) } #prefs > div { padding: 21px } }
+.setting #settings { opacity: 0; pointer-events: none }
+
+/* with the settings open nothing else is on the screen: only the panel and the board */
+#top, #bottom, #back, #log, #names, #bubbles, #exit, #you { transition: opacity .32s ease } .setting #top, .setting #bottom, .setting #back, .setting #log, .setting #names, .setting #bubbles, .setting #exit, .setting #you, .setting #looks, .setting #wardrobe, .setting #shown { opacity: 0; pointer-events: none }
+
+/* in the museum: go wild with the mouse and a soft bubble pops up under it, floats, and you can pop it to play from here or go home */
+#bub { position: fixed; z-index: 14; translate: -50% -50%; display: grid; gap: 8px; padding: 12px; border-radius: 24px; background: var(--card); box-shadow: var(--shadow); animation: bubpop .4s cubic-bezier(.2, 1.3, .4, 1) both, bubfloat 5.5s ease-in-out .4s infinite; transition: opacity .4s, scale .4s } #bub.gone { opacity: 0; scale: .9; pointer-events: none } #bub button { min-width: 168px; height: 45px; padding: 0 21px }
+
+body.bubbly, body.bubbly *, body.bubbly #board { cursor: auto !important } body.bubbly #bub button { cursor: pointer !important }
+@keyframes bubpop { from { scale: .6; opacity: 0 } to { scale: 1; opacity: 1 } } @keyframes bubfloat { 0%, 100% { translate: -50% -50% } 25% { translate: calc(-50% + 9px) calc(-50% - 13px) } 50% { translate: calc(-50% - 5px) calc(-50% - 26px) } 75% { translate: calc(-50% - 11px) calc(-50% - 11px) } }
+
+#wardrobe .mycolor button { height: 34px; padding: 0 13px; font-size: 13px }
+@media (min-width: 900px) { body.setting #debug { right: 449px } } /* beside the settings panel, never under it */
+.bare.moused:not(.suite), .bare.moused:not(.suite) #board { cursor: auto !important }
+#bub { left: auto; top: 21px; right: 21px; translate: none; animation: bubpop .4s cubic-bezier(.2, 1.3, .4, 1) both } /* the museum panel sits in the top right corner and does not float */
+#bubHome { position: fixed; z-index: 14; left: 21px; top: 21px; display: flex; align-items: center; gap: 8px; padding: 0 21px 0 13px; background: var(--card); box-shadow: var(--shadow); animation: bubpop .4s cubic-bezier(.2, 1.3, .4, 1) both; transition: opacity .4s, scale .4s } #bubHome.gone { opacity: 0; scale: .9; pointer-events: none } body.bubbly #bubHome { cursor: pointer !important } @media (max-width: 640px) { #bubHome { left: 13px; top: max(13px, env(safe-area-inset-top)); height: 34px; padding: 0 8px } #bubHome span { display: none } }
+@media (min-width: 1051px) { body.setting #settings { right: calc(min(404px, 100vw - 24px) + 36px); z-index: 13 } } /* volume and day/night stay reachable beside the settings panel, not under it */
+#debug { grid-template-columns: minmax(0, 1fr); overflow-x: hidden } #debug canvas { max-width: 100% } /* the graph was 270 wide in a 246 wide panel, which pushed every value off the right edge */
+
+/* the result card: it comes up after the finish effects, centred, with the rating and what you won */
+#bottom > #end { position: fixed; left: 50%; top: 36%; translate: -50% -50%; flex-direction: column; justify-content: center; text-align: center; gap: 8px; min-width: min(360px, calc(100vw - 26px)); padding: 34px 40px 26px; border-radius: 34px; overflow: visible; animation: resultpop .62s .9s cubic-bezier(.2, 1.35, .4, 1) both }
+#bottom > #end.lose { animation-name: resultdrop } #end:has(#again[hidden]) { padding: 34px 40px 26px }
+#end h2 { font-size: 46px; line-height: 1.05; letter-spacing: -.02em }
+#end.win h2 { background: var(--rain); background-size: 300% 100%; animation: drift 8s linear infinite alternate; -webkit-background-clip: text; background-clip: text; color: transparent }
+#end.lose h2, #end.draw h2 { color: var(--soft) }
+#loot { font-weight: 700; padding: 9px 18px; border-radius: 16px; background: color-mix(in srgb, var(--ink) 7%, transparent) } #loot.yes { background: color-mix(in srgb, #12b168 16%, transparent); color: #14744a }
+#end button { margin-top: 8px; min-width: 200px }
+.confetti { position: absolute; left: 50%; top: 24%; width: 0; height: 0; pointer-events: none } .confetti i { position: absolute; width: 9px; height: 15px; margin: -7px 0 0 -4px; border-radius: 3px; background: var(--c); opacity: 0; animation: confetti 1.6s calc(.9s + var(--d)) cubic-bezier(.15, .7, .3, 1) forwards }
+@keyframes confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0) } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) } }
+@keyframes resultpop { from { opacity: 0; scale: .6; translate: -50% -38% } to { opacity: 1; scale: 1; translate: -50% -50% } }
+@keyframes resultdrop { from { opacity: 0; scale: 1.08; translate: -50% -62% } to { opacity: 1; scale: 1; translate: -50% -50% } }
+@media (prefers-reduced-motion: reduce) { #bottom > #end { animation: none } .confetti { display: none } }

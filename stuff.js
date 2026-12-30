@@ -4,7 +4,7 @@
 export const BOARDS = {
   slate: { name: 'Mist', light: '#e6e9ef', dark: '#a3adbc', frame: '#66728a', metal: 0, bounce: '#e8edf5', feel: 0, skin: 0 },
   concrete: { name: 'Concrete', light: '#8d877e', dark: '#45443f', frame: '#3b3a37', rail: '#c8a878', metal: 0, bounce: '#efe9e0', feel: 0.08, vary: 0.01, skin: 11, real: [['layers', 0.8, 0.31, 0.16, -5], ['pores', 0.8, 0.31, 0.11, -5], ['pores', 0.8, 0.31, 0.3, -4], ['plywood', 0.75, 0.6, 0.31, -0.2]] },
-  loft: { name: 'Loft', light: '#8b8d88', dark: '#41433f', frame: '#5b5d59', metal: 0, bounce: '#e6e8e4', feel: 0.08, vary: 0.01, skin: 11, real: [['pores', 0.9, 0.31, 0.26, -4], ['pores', 0.9, 0.31, 0.24, -4], ['pores', 0.9, 0.31, 0.3, -4]] },
+  loft: { name: 'Loft', light: '#8b8d88', dark: '#41433f', frame: '#5b5d59', metal: 0, bounce: '#e6e8e4', feel: 0.08, vary: 0.01, skin: 11, real: [['pores', 1, 0.31, 0.46, -4], ['pores', 0.7, 0.31, 0.1, -4], ['pores', 0.9, 0.31, 0.38, -4]] },
   green: { name: 'Green', light: '#e6e2c3', dark: '#66894f', frame: '#3f5a38', metal: 0, bounce: '#cfe8a8', feel: 0.15, vary: 0.5, skin: 11, real: [['stone', 0.22, 0.17, 0.33, 0], ['stone', 0.3, 0.17, 0.33, 0], ['stone', 0.3, 0.17, 0.36, 0]] }, // smooth plastic, a little yellowed with age
   checker: { name: 'Checker', light: '#ebe6da', dark: '#2a2b2f', frame: '#1a1b1e', metal: 0, bounce: '#e9e6df', feel: 0, skin: 11, real: [['maple', 0.5, 0.3, 0.38, 0], ['walnut', 0.45, 0.3, 0.36, 0], ['walnut', 0.5, 0.3, 0.34, 0]] },
   wood: { name: 'Wood', light: '#d3a878', dark: '#6b4128', frame: '#472a1a', metal: 0, bounce: '#ffbe85', feel: 0.25, skin: 11, real: [['maple', 1.25, 0.34, 0.24, 0], ['walnut', 0.95, 0.34, 0.22, 0], ['walnut', 0.9, 0.3, 0.2, 0]] },
@@ -27,6 +27,7 @@ export const BOARDS = {
   amethyst: { name: 'Quartz', light: '#d9d8df', dark: '#5a2fa0', frame: '#3a1c70', metal: 0, bounce: '#c39cf5', feel: 0.45, skin: 4, real: [['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0], ['quartz', 1, 1, 0.1, 0]] },
   frost: { name: 'Frost', light: '#f3f7fa', dark: '#2f7fae', frame: '#2a6f99', metal: 0, bounce: '#a5dcf5', feel: 0.35, skin: 6, real: [['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0], ['ice', 1, 1, 0.1, 0]] },
   ember: { name: 'Ember', light: '#8b8885', dark: '#2a2626', frame: '#3c3a3a', metal: 0, bounce: '#ff9a5a', feel: 0.18, skin: 7, real: [['pores', 1, 1, 0.1, 0], ['lava', 1, 1, 0.1, 0], ['pores', 1, 1, 0.1, 0]] },
+  cpu: { name: 'Processor', light: '#d3d8e1', dark: '#14161f', frame: '#14633a', metal: 0, bounce: '#dde6f4', feel: 0.12, skin: 24, real: [['cpumetal', 1, 0.25, 0.3, 1], ['cpusilicon', 1, 0.25, 0.18, 0], ['cpupcb', 1, 0.25, 0.25, 0]] },
   void: { name: 'Satellite', light: '#e8a63c', dark: '#123a8c', frame: '#a8a5a1', metal: 0, bounce: '#ffd28a', feel: 0.3, skin: 9, real: [['foil', 1, 1, 0.17, 0], ['solar', 1, 1, 0.1, 0], ['steel', 1, 1, 0.3, 0]] },
 }
 for (const [id, b] of Object.entries({
@@ -55,11 +56,14 @@ export function streak() { const k = read().streak, gap = today() - k.day; retur
 export function playedToday() { const k = streak(); if (k.lit) return false; read().streak = { n: k.n + 1, day: today() }; keep(); return true }
 export function winLook(k) { const s = read(); if (s[k] && !HERE) return false; s[k] = true; keep(); return true } // rainbow, gloom, rift: the pieces of a special opponent, for whoever beats them
 export function wear(kind, id) { read()[kind] = id; keep() }
-const EFFECT = 0.05, BOARD = 0.1 // chances after a win against friends. Beating a bot in Solo always brings a board, the simpler ones first, and an effect once you have them all
-export function unbox(solo, rnd = Math.random) { // { kind, id, name } or null. Only things you do not have yet
-  const s = read(), r = rnd(), missing = Object.keys(BOARDS).some(b => !s.boards.includes(b)), kind = solo ? missing ? 'board' : 'effect' : r < EFFECT ? 'effect' : r < EFFECT + BOARD ? 'board' : null; if (!kind) return null
-  const all = kind === 'effect' ? EFFECTS : BOARDS, left = Object.keys(all).filter(id => !s[kind + 's'].includes(id)); if (!left.length) return null
-  const id = left[Math.floor(rnd() * (solo && kind === 'board' ? Math.min(4, left.length) : left.length))]; s[kind + 's'].push(id); s[kind] = id; keep()
+const NOTHING = 0.25 // any win brings something, three times out of four. Against a special opponent it always does, and from the rarer half
+export function unbox(solo, special = false, rnd = Math.random) { // { kind, id, name } or null. Only things you do not have yet. In Solo the simpler boards come first, and the effects once you have them all
+  if (!special && rnd() < NOTHING) return null
+  const s = read(), left = k => Object.keys(k === 'effect' ? EFFECTS : BOARDS).filter(id => !s[k + 's'].includes(id)), missing = left('board').length > 0
+  let kind = solo ? missing ? 'board' : 'effect' : rnd() < 1 / 3 ? 'effect' : 'board'; if (!left(kind).length) kind = kind === 'effect' ? 'board' : 'effect'
+  const pool = left(kind); if (!pool.length) return null
+  const from = special ? Math.floor(pool.length / 2) : 0, to = solo && kind === 'board' && !special ? Math.min(4, pool.length) : pool.length, id = pool[from + Math.floor(rnd() * (to - from))]
+  s[kind + 's'].push(id); s[kind] = id; keep(); const all = kind === 'effect' ? EFFECTS : BOARDS
   return { kind, id, name: all[id].name || all[id] }
 }
 export function rivalSetup(elo, rnd = Math.random) { // stronger opponents own rarer things

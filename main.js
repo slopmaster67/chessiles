@@ -6,7 +6,6 @@ import { askGrade } from './bot.js'
 import { createPicker } from './picker.js'
 import { host, join, isHost, newCode, FRIENDS } from './net.js'
 import { climb, jerome, nondescript, machine, deal, PLACEMENT } from './climb.js'
-import { chaosGlass } from './chaos.js'
 import { createMuseum } from './museum.js'
 import { daily, today, tried, note as noteDay, dateOf } from './daily.js'
 import { remember } from './past.js'
@@ -254,9 +253,12 @@ function render() {
   if (g && !g.n && !shown0) { meet(X); setTimeout(() => R?.game && !R.game.over && R.game.n < 2 && scene.speak(...hello()), meetOf(R.mode) + (X ? RULE : 0) + 150) } else if (inLobby || g?.n && !g.over && $('reveal').matches('.meet, .prism')) $('reveal').hidden = true // a prize is announced after the end
   $('versus').hidden = !g || !R.teams?.some(t => t.name)
   if (!$('versus').hidden) $('versus').replaceChildren(dye(el('b', '', teamName(R, 0)), teamColor(R, 0)), ' vs ', dye(el('b', '', teamName(R, 1)), teamColor(R, 1)))
-  $('end').hidden = !g?.over
+  $('end').hidden = !g?.over; if (!g?.over) { prizeNote = ''; $('end').querySelector('.confetti').replaceChildren() }
   if (g?.over) {
     const t = g.over.team, won = R.seats.map((_, s) => s).filter(s => MODES[R.mode].teams[s] === t)
+    const mine = R.you >= 0 && won.includes(R.you), confetti = $('end').querySelector('.confetti'); $('end').className = t < 0 || R.you < 0 ? 'draw' : mine ? 'win' : 'lose'
+    if (mine && !confetti.children.length) confetti.replaceChildren(...Array.from({ length: 30 }, (_, i) => { const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 240, e = el('i'); e.style.cssText = '--x:' + Math.cos(a) * d + 'px;--y:' + (Math.sin(a) * d * 0.8 - 80) + 'px;--r:' + (Math.random() - 0.5) * 900 + 'deg;--d:' + Math.random() * 0.25 + 's;--c:' + ['#ff5a5f', '#ffcf24', '#12b168', '#10a9eb', '#8a4fe0', '#ff7ab8'][i % 6]; return e })); else if (!mine) confetti.replaceChildren()
+    $('loot').hidden = !(mine && !R.climb?.day && prizeNote); $('loot').className = prizeNote === 'yes' ? 'yes' : ''; $('loot').textContent = prizeNote === 'yes' ? 'A reward is on its way' : 'No reward this time'
     $('result').textContent = t < 0 ? 'Draw' : won.includes(R.you) ? 'You win' : R.teams?.[t]?.name ? R.teams[t].name + ' win' : won.map(nameOf).join(' and ') + (won.length > 1 ? ' win' : ' wins')
     $('again').hidden = !R.host; $('again').textContent = 'Continue'
     const c = R.climb, n = c?.scores.length; $('gain').hidden = !c || !!c.foe.unrated || c.free; $('share').hidden = !c?.day
@@ -329,8 +331,9 @@ function placePicker() { // beside your piece, so you see it change; at the foot
   const p = $('picker'), small = innerWidth < 900, w = p.offsetWidth, h = p.offsetHeight
   p.style.left = (small ? (innerWidth - w) / 2 : Math.min(innerWidth - w - 13, scene.above(R.you)[0] + 144)) + 'px'; p.style.bottom = (small ? 13 : Math.max(13, innerHeight - scene.above(R.you)[1] - h)) + 'px'
 }
+$('suiteColor').onclick = () => { if (!$('picker').hidden) return picker.close(); hideTip(); picker.open(); const b = $('suiteColor').getBoundingClientRect(), p = $('picker'); p.style.left = Math.max(13, Math.min(innerWidth - p.offsetWidth - 13, b.left + b.width / 2 - p.offsetWidth / 2)) + 'px'; p.style.bottom = innerHeight - b.top + 13 + 'px' } // the board menu: the pieces on show change as you drag
 $('teamPick').onclick = () => { if (!$('picker').hidden) return picker.close(); hideTip(); picker.open(); placePicker() }
-addEventListener('pointerdown', e => { busyTap = !!bare || writing() || !$('picker').hidden; if (!$('picker').hidden && !e.target.closest('#picker, #teamPick')) picker.close() }, true) // busyTap: this tap only closes the colours, ends typing or wakes the menu
+addEventListener('pointerdown', e => { busyTap = !!bare || writing() || !$('picker').hidden; if (!$('picker').hidden && !e.target.closest('#picker, #teamPick, #suiteColor')) picker.close() }, true) // busyTap: this tap only closes the colours, ends typing or wakes the menu
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('picker').hidden) { picker.close(); $('teamPick').focus() } })
 let noteT = 0
 function note(text) { clearTimeout(noteT); $('note').textContent = text; $('note').hidden = !text; if (text) noteT = setTimeout(() => $('note').hidden = true, 2600) }
@@ -507,10 +510,11 @@ const lay = (row, col, side) => { const from = row * 8 + col, to = from - 8 + si
 let table2 = null // where the two stand this time
 let treat = null, treatT = 0, waitingPrize = null // treat: the prize being handed out
 function dropTreat() { clearTimeout(treatT); treat = waitingPrize = null }
+let prizeNote = '' // 'yes' once a win has been rewarded, 'none' when not: the result card says which
 function prize() { // a win in Solo always brings one, one against friends sometimes
   const show1 = at === 'stage', c = R.climb?.foe.color, look = LOOKS[c]; if (show1 && !look) return
-  if (look && (show1 || winLook(look[0]))) return void setTimeout(() => { if (show1 && at !== 'stage') return; announceBig(look[1], 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: c }); if (!show1) try { localStorage.setItem('color', c) } catch {} }, 2600) // they change in front of you
-  const p = unbox(!!R.climb); if (!p) return
+  if (look && (show1 || winLook(look[0]))) return void (prizeNote = 'yes', setTimeout(() => { if (show1 && at !== 'stage') return; announceBig(look[1], 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: c }); if (!show1) try { localStorage.setItem('color', c) } catch {} }, 2600)) // they change in front of you
+  const p = unbox(!!R.climb, !!look); prizeNote = p ? 'yes' : 'none'; if (!p) return
   waitingPrize = p; const ready = p.kind === 'board' ? scene.wrap(p.id) : null; scene.prime(p.id)
   clearTimeout(treatT); treatT = setTimeout(async () => { await ready; if (waitingPrize === p) showTreat() }, 3200)
 }
@@ -704,15 +708,35 @@ function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum()
 let restT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
 function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
+let hits = [], keys = [], wild = null, wig = [], wildT = 0, lastX = -1, lastY = -1
+function frenzy(ev) {
+  const now = performance.now()
+  if (ev.type === 'keydown') { keys = keys.filter(t => now - t < 1500); keys.push(now); if (keys.length >= 5) { keys = []; bubbleAt() } }
+  else if (ev.type === 'pointerdown') { hits = hits.filter(t => now - t < 1500); hits.push(now); if (hits.length >= 5) { hits = []; bubbleAt() } }
+  else if (ev.type === 'pointermove' && ev.pointerType !== 'touch') { // a little movement brings the panel up in the corner; it stays while the mouse moves
+    if (wild) { clearTimeout(wildT); wildT = setTimeout(() => wild?.matches(':hover') || wild?.home.matches(':hover') ? 0 : wild?.endNow?.(), 2500); return }
+    wig = wig.filter(t => now - t[0] < 600); wig.push([now, lastX < 0 ? 0 : Math.hypot(ev.clientX - lastX, ev.clientY - lastY)]); lastX = ev.clientX; lastY = ev.clientY; if (wig.reduce((s, t) => s + t[1], 0) > 90) { wig = []; bubbleAt() } }
+}
+function bubbleAt() { // the museum's Play panel in the top right corner, and Home in the top left, styled like the Done button
+  if (wild) return; const p = museum.here(), box = el('div'), home = el('button'); box.id = 'bub'; home.id = 'bubHome'; home.type = 'button'; wild = box
+  home.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg><span>Home</span>'
+  document.body.classList.add('bubbly')
+  const end = fn => { if (!wild) return; document.body.classList.remove('bubbly'); box.classList.add('gone'); home.classList.add('gone'); clearTimeout(wildT); setTimeout(() => { box.remove(); home.remove(); if (wild === box) wild = null }, 520); if (fn) fn() }; box.endNow = () => end(); box.home = home
+  if (p) { const go = el('button', 'main', p.day ? 'Try it' : 'Play from here'); go.type = 'button'; go.onclick = () => end(() => { const q = museum.here(); if (q) playOn(q) }); box.append(go) }
+  home.onclick = () => end(() => strip(''))
+  if (box.children.length) document.body.append(box); document.body.append(home); clearTimeout(wildT); wildT = setTimeout(() => box.endNow(), 3500)
+}
+let mousedT = 0
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
   if (bare === 'away' && museum.on && (ev.target.closest?.('#debug') || ev.code === 'Backquote' || museum.browsing && ['ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code))) return
-  if (bare === 'away' && museum.on) { if (ev.target.closest?.('#here')) return; if (ev.type === 'pointerdown' && ev.pointerType === 'touch' && !document.body.classList.contains('awake')) wake(true); else if (ev.type === 'pointerdown' || ev.type === 'keydown') strip(''); else if (!museum.browsing && ev.pointerType !== 'touch' && ev.type === 'pointermove' && Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1) wake() } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
+  if (bare === 'away' && ev.type === 'pointermove') { document.body.classList.add('moused'); clearTimeout(mousedT); mousedT = setTimeout(() => document.body.classList.remove('moused'), 2000) } // the cursor shows while you move it, then hides again
+  if (bare === 'away' && museum.on) { if (ev.target.closest?.('#bub')) return; frenzy(ev) } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
   else if (bare === 'shot' && ev.type === 'pointerdown' && !(suite && ev.target === $('board')) && !ev.target.closest?.('#debug')) { ev.stopPropagation(); strip('') } // the first tap only brings everything back
   if (!bare) rest()
 }, { capture: true, passive: true })
 addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing()) return; if (e.key.toLowerCase() === 'h') strip(bare ? '' : 'shot'); else if (e.key === 'Escape' && bare) strip('') })
 $('hide').onclick = () => { prefs(false); strip('shot') }; rest()
-$('wild').onclick = () => room.send({ t: 'wild' }); chaosGlass($('wild'))
+$('wild').onclick = () => room.send({ t: 'wild' })
 let night = document.documentElement.classList.contains('dark'), wasDark = null
 function lights(atOnce) { const on = night; if (on === wasDark) return; wasDark = on; const root = document.documentElement; root.classList.add('fading'); clearTimeout(lights.t); lights.t = setTimeout(() => root.classList.remove('fading'), 700); root.classList.toggle('dark', on); scene.setDark(on, atOnce); document.querySelector('meta[name=theme-color]').content = on ? '#12151c' : '#ffffff' }
 function setDark(on, atOnce) { night = on; setTimeout(() => { if (suite) drawWardrobe() }); $('dark').setAttribute('aria-pressed', on); lights(atOnce) }
@@ -723,25 +747,28 @@ setDark(night)
 const PACE = { game: 'fps', museum: 'fpsMuseum' }
 for (const k in PACE) { let v = 0; try { v = +localStorage.getItem(PACE[k]) } catch {} if (v) scene.setPace(k, v) }
 function drawPaces() { for (const box of document.querySelectorAll('.pace')) { const k = box.dataset.for, now = scene.pace(k); box.replaceChildren(...scene.paces().map(v => { const b = el('button', '', String(v)); b.type = 'button'; b.setAttribute('aria-pressed', v === now); b.onclick = () => { scene.setPace(k, v); try { localStorage.setItem(PACE[k], v) } catch {} for (const o of box.children) o.setAttribute('aria-pressed', o === b) }; return b })) } } // only steps this screen can show evenly
-function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.freeze(on); hideTip(); if (on) { drawPaces(); drawOptions(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest(); if (scene.smooth === (own.edges === 'off') && R?.phase === 'lobby' && at !== 'stage' && alone()) location.reload() } } // smooth edges on or off needs a fresh page. In a match it waits for the next visit
+const SHOWS = { grass: 'lawn', water: 'zen', moving: 'town', glow: 'town', edges: 'town', mirror: 'silver', pieces: 'onyx' } // pointing at a line brings the board it is about
+let showing = null
+function showFor(k) { const id = SHOWS[k]; if (!id || $('prefs').hidden || R?.phase !== 'lobby' || suite === id) return; if (!showing) showing = { suite }; suite = id; draw() }
+function unshow() { if (!showing) return; suite = showing.suite; showing = null; draw() }
+function prefs(on) { if ($('prefs').hidden === !on) return; $('prefs').hidden = !on; document.body.classList.toggle('setting', on); scene.setSide(...(on ? innerWidth > 640 ? [Math.min(404, innerWidth - 24) + 24, 0] : [0, Math.round(innerHeight * 0.46)] : [0, 0])); hideTip(); if (!on) unshow(); if (on) { drawPaces(); drawOptions(); $('done').focus({ preventScroll: true }) } else { $('gear').focus({ preventScroll: true }); $('gear').blur(); rest(); if (scene.smooth === (own.edges === 'off') && R?.phase === 'lobby' && at !== 'stage' && alone()) location.reload() } } // smooth edges on or off needs a fresh page. In a match it waits for the next visit
 $('gear').onclick = () => prefs(true); $('done').onclick = () => prefs(false)
-$('prefs').addEventListener('pointerdown', e => { if (e.target === $('prefs')) prefs(false) })
 addEventListener('keydown', e => { if ($('prefs').hidden) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return prefs(false) } if (e.key === 'Tab') { const all = [...$('prefs').querySelectorAll('button, input')], i = all.indexOf(document.activeElement), to = e.shiftKey ? i <= 0 && all.at(-1) : i === all.length - 1 && all[0]; if (to) { e.preventDefault(); to.focus() } } else if (e.key.length === 1 && e.key !== ' ') e.stopImmediatePropagation() }, true)
 $('volume').value = getVolume() * 100
 $('volume').oninput = e => { setVolume(e.target.value / 100); e.target.style.setProperty('--v', e.target.value + '%') }
 $('volume').style.setProperty('--v', getVolume() * 100 + '%')
 $('volume').onchange = () => sound('land') // hear the new level
 // High and Low set everything; each line below changes one thing. Pointing at a line shows the difference
-const OPTIONS = { water: ['Water light', { live: 'Live', simple: 'Simple', off: 'Off' }], shadows: ['Shadows', { fine: 'Fine', simple: 'Simple', off: 'Off' }], mirror: ['Reflections', { on: 'On', off: 'Off' }], moving: ['Moving boards', { on: 'On', off: 'Off' }], grass: ['Grass', { thick: 'Thick', normal: 'Normal', thin: 'Thin' }], motion: ['Motion blur', { on: 'On', off: 'Off' }], glow: ['Glow', { on: 'On', off: 'Off' }], lens: ['Close-up blur', { on: 'On', off: 'Off' }], edges: ['Smooth edges', { fine: 'Fine', simple: 'Simple', off: 'Off' }] }
-const SAY = { motion: 'Pieces leave a soft trail while they fly', moving: 'Petals, rain and water keep moving while you think', glow: 'Soft light around the brightest spots', lens: 'In the museum, everything behind the piece goes soft' } // the lines that say it in words
+const OPTIONS = { water: ['Water light', { live: 'Live', simple: 'Simple', off: 'Off' }], shadows: ['Shadows', { fine: 'Fine', simple: 'Simple', off: 'Off' }], mirror: ['Reflections', { on: 'On', off: 'Off' }], moving: ['Moving boards', { on: 'On', off: 'Off' }], saver: ['Battery saver', { on: 'On', off: 'Off' }], grass: ['Grass', { thick: 'Thick', normal: 'Normal', thin: 'Thin' }], motion: ['Motion blur', { on: 'On', off: 'Off' }], glow: ['Bloom', { on: 'On', off: 'Off' }], lens: ['Close-up blur', { on: 'On', off: 'Off' }], pieces: ['Piece reflections', { on: 'On', off: 'Off' }], edges: ['Anti-aliasing', { best: 'TAA + SMAA', fine: 'TAA', simple: 'SMAA', off: 'Off' }] }
+const SAY = { saver: 'Fewer pictures a second, so the phone stays cool and lasts longer', motion: 'Pieces leave a soft trail while they fly', moving: 'Petals, rain and water keep moving while you think', edges: 'SMAA cleans up stair-steps on edges in every picture. TAA + SMAA does both, the cleanest, on PC. TAA blends in the last pictures while things move and adds sharp extra pictures when the view is still: the cleanest, on PC (phones use SMAA instead). Off only takes effect after a reload', glow: 'Bloom: soft light that spreads from the brightest spots. Boards that glow by themselves, like Neon and Ember, keep their own glow', lens: 'In the museum, everything behind the piece goes soft', pieces: 'Glossy pieces mirror the board and each other (PC)' } // the lines that say it in words
 let level = phone ? 'low' : 'high', own = {}
 try { level = localStorage.getItem('look') === 'high' ? 'high' : localStorage.getItem('look') === 'low' ? 'low' : level; const o = JSON.parse(localStorage.getItem('options') || '{}'); for (const k in OPTIONS) if (o && Object.hasOwn(OPTIONS[k][1], o[k])) own[k] = o[k]; if (o?.res >= 30 && o.res <= 200) own.res = Math.round(o.res / 10) * 10 } catch {}
 function setLook() { scene.setQuality(level, own); try { localStorage.setItem('look', level); localStorage.setItem('options', JSON.stringify(own)) } catch {} drawLook() }
 function drawLook() { for (const b of $('quality').children) b.setAttribute('aria-pressed', b.value === level && !Object.keys(own).length); const now = { ...scene.options(), ...own }; for (const b of $('options').querySelectorAll('button')) b.setAttribute('aria-pressed', String(now[b.name]) === b.value); const r = $('res'); r.max = scene.topRes(); r.value = now.res; $('resNow').textContent = r.value + ' %'; r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min) * 100 + '%') }
 $('res').oninput = e => { own.res = +e.target.value; setLook() }
 function drawOptions() {
-  $('options').replaceChildren(...Object.entries(OPTIONS).map(([k, [name, all]]) => { const row = el('div', 'pref'), seg = el('div', 'seg'), able = Object.keys(all); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', name)
-    for (const v of able) { const b = el('button', '', all[v]); b.type = 'button'; b.name = k; b.value = v; b.onclick = () => { own[k] = v; setLook() }; seg.append(b) }
+  $('options').replaceChildren(...Object.entries(OPTIONS).map(([k, [name, all]]) => { const row = el('div', 'pref'), seg = el('div', 'seg'), able = Object.keys(all); seg.setAttribute('role', 'group'); row.addEventListener('pointerenter', () => showFor(k)); row.addEventListener('focusin', () => showFor(k)); seg.setAttribute('aria-label', name)
+    for (const v of able) { const b = el('button', '', all[v]); b.type = 'button'; b.name = k; b.value = v; b.onclick = () => { own[k] = v; setLook(); showFor(k) }; seg.append(b) }
     if (!SAY[k]) { row.dataset.tip = Object.values(all).join('|'); row.dataset.pic = 'options/' + k + '.webp' } else row.dataset.tip = SAY[k]
     row.append(el('span', '', name), seg); return row })); drawLook()
 }
@@ -847,4 +874,6 @@ const climbOn = { ...squadOn, status() {}, room(v) {
 layout()
 for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, ev => ev.preventDefault()) // iPhones zoom with two fingers whatever the page says
 addEventListener('popstate', () => { document.body.classList.add('leaving'); setTimeout(() => location.reload(), melts ? 190 : 0) }) // back and forward, or another link pasted in
+// when nothing is going on, every effect's shaders are compiled one at a time, so the first time any of them is used it does not stall a frame
+{ const kinds = Object.keys(EFFECTS); let at = 0; const next = () => { if (at >= kinds.length) return; (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { if (document.hidden || going) return setTimeout(next, 4000); scene.prime(kinds[at++]); setTimeout(next, 1500) }, { timeout: 8000 }) }; setTimeout(next, 5000) }
 if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }

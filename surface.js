@@ -1,479 +1,396 @@
 // The surfaces of the special boards, as text for the graphics card. Every surface (the number called skin) becomes a small program of its own.
 import * as T from './lib/three.module.min.js'
 import { RAINBOW, GLOOM, RIFT } from './colors.js'
+import photo from './skins/photo.js'
+import ember from './skins/ember.js'
+import cpu from './skins/cpu.js'
+import jungle from './skins/jungle.js'
+import quartz from './skins/quartz.js'
+import nondescript from './skins/nondescript.js'
+import jade from './skins/jade.js'
+import pool from './skins/pool.js'
+import zen from './skins/zen.js'
+import neon from './skins/neon.js'
+import glass from './skins/glass.js'
+import lawn from './skins/lawn.js'
+import disco from './skins/disco.js'
+import town from './skins/town.js'
+import sakura from './skins/sakura.js'
+import helmets from './skins/helmets.js'
+import rio from './skins/rio.js'
+import frost from './skins/frost.js'
+import satellite from './skins/satellite.js'
 export const G = 1.618, BEND = 1 / G ** 3 // outer corners of the field; the frame around it curves by this plus its own width, so the border stays equally wide
 export const DREAMY = [RAINBOW, GLOOM, RIFT], WAVE = d => `(0.5 + 0.5 * cos(6.28318 * (h + ${d})))`, SPECTRUM = { // the colours of the light that drifts inside, h goes around once
   [RAINBOW]: 'vec3 spectrum(float h) { return 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.67, 0.33))); }',
   [GLOOM]: `vec3 spectrum(float h) { return mix(vec3(0.05, 0.047, 0.06) + 0.3 * pow(${WAVE('0.0')}, 3.0), vec3(0.72, 0.012, 0.025), smoothstep(0.9, 1.0, ${WAVE('0.42')})); }`, // smoke, with an ember in it
   [RIFT]: `vec3 spectrum(float h) { vec3 c = mix(vec3(0.02, 0.0, 0.06), vec3(0.42, 0.06, 0.95), pow(${WAVE('0.0')}, 1.6)); c = mix(c, vec3(0.03, 0.12, 1.0), smoothstep(0.72, 1.0, ${WAVE('0.3')})); return mix(c, vec3(1.0, 0.2, 0.03), smoothstep(0.93, 1.0, ${WAVE('0.56')})); }` } // violet out of black, ultra blue, a crack of fire
-export const NOISE = `float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
-vec3 rainbow(float h) { vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return c * c * (3.0 - 2.0 * c); }
+// The lawn's own ground: the colour of the earth under the blades. The foot of every blade takes its colour from here too, so floor and grass are one
+export const TURF = `
+float turfnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  vec4 k = fract(sin(vec4(dot(i, vec2(12.71, 78.23)), dot(i + vec2(1.0, 0.0), vec2(12.71, 78.23)), dot(i + vec2(0.0, 1.0), vec2(12.71, 78.23)), dot(i + 1.0, vec2(12.71, 78.23)))) * 43758.5453);
+  return mix(mix(k.x, k.y, f.x), mix(k.z, k.w, f.x), f.y);
+}
+float turfhash(vec2 p) {
+  return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5453);
+}
+// the grass grows in soft round clumps: 1 in the middle of one, 0 between them
+float turfclump(vec2 q, out vec2 from1) {
+  vec2 g1 = q * 3.6;
+  from1 = vec2(0.0);
+  float d1 = 9.0;
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+    vec2 o = floor(g1) + vec2(x, y), c = o + 0.5 + 0.7 * (vec2(turfhash(o), turfhash(o + 17.0)) - 0.5);
+    float d = distance(g1, c);
+    if (d < d1) {
+      d1 = d;
+      from1 = g1 - c;
+    }
+  }
+  return 1.0 - smoothstep(0.0, 0.8, d1);
+}
+// 1 in a lime square, 0 in a deep one, blending over a fifth of a square
+float turfpale(vec2 q) {
+  vec2 w = q + 0.05 * (vec2(turfnoise(q * 9.0), turfnoise(q * 9.0 + 19.0)) - 0.5),
+       t = smoothstep(-0.31, 0.31, sin(clamp(w, -3.5, 3.5) * 3.14159265)) * 2.0 - 1.0;
+  return 0.5 + 0.5 * t.x * t.y;
+}
+// mixed as the eye sees it, so the middle is halfway
+vec3 turftint(vec3 lime, vec3 deep1, float pale) {
+  vec3 a = mix(sqrt(deep1), sqrt(lime), pale);
+  return a * a;
+}
+vec3 turfground(sampler2D tex, vec2 q, float scale, float lod, vec3 lime, vec3 deep1, float foot, float night) {
+  vec3 look = textureLod(tex, q * scale, lod).rgb / max(textureLod(tex, vec2(0.5), 12.0).rgb, vec3(0.004));
+  // soft light and dark patches
+  float blot = turfnoise(q * 1.7) * 0.65 + turfnoise(q * 4.3) * 0.35 - 0.5;
+  // darker between the clumps, and a soft shadow beside a piece
+  vec2 away1;
+  float ball = turfclump(q, away1);
+  return turftint(lime, deep1, turfpale(q)) * mix(vec3(1.0), look, 0.5) * mix(0.55, 0.57, night) * (0.68 + 0.46 * ball) * (1.0 + 0.14 * blot) * (1.0 - 0.4 * foot * smoothstep(0.52, 0.24, length(fract(q) - 0.5 - vec2(0.07, -0.06))));
+}
+`
+export const NOISE = `
+float h3(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float n3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 rainbow(float h) {
+  vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return c * c * (3.0 - 2.0 * c);
+}
 #define HUE(c) fract(0.56 + tick * 0.013 + 1.15 * (n3(vec3((c) * 0.2 + vec2(tick * 0.035, 0.0), tick * 0.06)) - 0.45) + 0.1 * (h3(vec3(floor(c), 3.0)) - 0.5))
 #define GLOW(h) (rainbow(h) * mix(1.0, 0.62 / (0.18 + dot(rainbow(h), vec3(0.25, 0.62, 0.13))), 0.5) + vec3(0.02, 0.05, 0.07))
 ` // GLOW: yellow is not allowed to outshine blue
 export const DANCE = 'for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0) { float d = distance(tile, beats[i].xy), front = d - beats[i].z * 3.6, w1 = (front > 0.0 ? exp(-front * front * 3.0) : exp(front * 0.5)) * exp(-d * 0.13); wave += rainbow(0.92 - front * 0.17) * w1; hit += w1; } hit = min(hit, 1.0);'
 
+// every skin is one block of the program, in ./skins; the order is the order they are tried in
+const SKINS = [photo, ember, cpu, jungle, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
 // mirrored: gives a material the soft reflection of the pieces. shared: values every board reads and scene.js keeps up to date
 export const surfaces = (mirrored, shared) => function dressed(m, deep) {
-  mirrored(m); const base = m.onBeforeCompile, skin = { value: 0 }, own = { scan: { value: null }, cutAt: { value: 0 }, web: { value: null }, waves: { value: null }, real: { value: new T.Vector4() }, inlay: { value: new T.Color(0) }, vary: { value: 1 }, pal: { value: [new T.Color(), new T.Color()] }, room: { value: new T.Vector4(4, BEND, 0, 0) } }; m.userData.own = own; m.customProgramCacheKey = () => 'dressed' + skin.value // every surface is its own small program: one big one took seconds to compile
+  mirrored(m)
+  const base = m.onBeforeCompile, skin = { value: 0 }
+  const own = { // what only this material knows: its scans, its look and the shape of the field it lies on
+    scan: { value: null }, web: { value: null }, waves: { value: null }, real: { value: new T.Vector4() },
+    cutAt: { value: 0 }, inlay: { value: new T.Color(0) }, vary: { value: 1 }, pal: { value: [new T.Color(), new T.Color()] },
+    room: { value: new T.Vector4(4, BEND, 0, 0) } // half the width of the field, the bend of its corners
+  }
+  m.userData.own = own
+  // every surface is its own small program: one big one took seconds to compile
+  m.customProgramCacheKey = () => 'dressed' + skin.value
   m.onBeforeCompile = p => {
     base(p); Object.assign(p.uniforms, own, shared, { deep: { value: deep } })
-    p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vWhere; varying float vTall;').replace('#include <project_vertex>', '#include <project_vertex>\n  vWhere = transformed.xz; vTall = transformed.y;')
+    p.vertexShader = p.vertexShader
+      .replace('#include <common>', `#include <common>
+varying vec2 vWhere; varying float vTall, vSpan; varying vec4 vSlab;
+attribute vec4 slab; attribute float span;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+  vWhere = transformed.xz; vTall = transformed.y; vSlab = slab; vSpan = span;`)
     // how a surface mirrors the pieces follows from how rough it is: polished = clear and strong, rough = blurred and faint. Metal mirrors most, in its own colour
     p.fragmentShader = p.fragmentShader.replace('* 0.0008;', '* (skin > 0 ? 0.0006 + 0.013 * roughnessFactor : 0.0008);')
-      .replace('  outgoingLight = outgoingLight * (1.0 - seen.a * strength)', '  if (skin > 0) { float polish = 1.0 - min(roughnessFactor, 1.0), rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0); strength = mix(polish * polish * (0.46 + 0.5 * rim), polish * (0.8 + 0.2 * rim), shiny); if (skin == 6) strength = min(strength * 1.5, 0.8); if (skin == 19) strength = min(strength * 2.1, 0.85); seen.rgb *= mix(vec3(1.0), min(diffuseColor.rgb * 1.15, vec3(1.0)), shiny); if (skin == 10 || skin > 15) outgoingLight = max(outgoingLight - haze1 * seen.a, vec3(0.0)); }\n  outgoingLight = outgoingLight * (1.0 - seen.a * strength)')
+      .replace('  outgoingLight = outgoingLight * (1.0 - seen.a * strength)', `  if (skin > 0) {
+    float polish = 1.0 - min(roughnessFactor, 1.0), rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
+    strength = mix(polish * polish * (0.46 + 0.5 * rim), polish * (0.8 + 0.2 * rim), shiny);
+    if (skin == 6) strength = min(strength * 1.5, 0.8);
+    if (skin == 19) strength = min(strength * 2.1, 0.85);
+    seen.rgb *= mix(vec3(1.0), min(diffuseColor.rgb * 1.15, vec3(1.0)), shiny);
+    if (skin == 10 || skin > 15) outgoingLight = max(outgoingLight - haze1 * seen.a, vec3(0.0));
+  }
+  outgoingLight = outgoingLight * (1.0 - seen.a * strength)`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (vWhere.y * cutAt < 0.0) discard;') // each half of the frame belongs to one player
-      .replace('#include <common>', `#include <common>
-varying vec2 vWhere; varying float vTall; uniform float fine; uniform sampler2D grain, party; uniform vec3 tape1, tape2; uniform sampler2D scan; uniform vec4 real; uniform vec3 inlay; uniform float vary, cutAt; const int skin = ${skin.value}; uniform float deep, tick; uniform vec3 pal[2], heat, teams[2], page, beats[3]; uniform vec4 room, sky; uniform sampler2D feet, waves, prints; uniform sampler2D web; // room: half the width, corner, which side of the middle is a wall, 1 = a small sample
-${NOISE}vec4 cells(vec2 c) { vec2 cell = floor(c), who = vec2(0.0); float a = 9.0, b = 9.0; for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = cell + vec2(x, y), at = o + vec2(h3(vec3(o, 1.0)), h3(vec3(o, 2.0))); float d = distance(c, at); if (d < a) { b = a; a = d; who = o; } else b = min(b, d); } return vec4(b - a, h3(vec3(who, 7.0)), h3(vec3(who, 4.0)) - 0.5, h3(vec3(who, 6.0)) - 0.5); } // distance to the crack, tone, lean
-float promenade(vec2 q, float b0) { // how far along the border a point lies, once around the board. At a corner the wave swings inwards and hugs it in one curve, so no small shape has to bend around the tight point. The pattern is centred on the diagonal and flows into both straight sides without a kink
-vec2 box = abs(q) - b0; const float A = 0.236382, L = 8.000628; float t; if (box.y <= 0.0) t = abs(q.y); else if (box.x <= 0.0) t = L - abs(q.x); else { float x = atan(box.y, box.x) / 0.785398, a = min(length(box) * 0.785398 / A, 2.9), e = max(0.0, 1.6 - 0.6 * a), y = x > 1.0 ? 2.0 - x : x, g = A * (a * y * (1.0 - y) * (1.0 - y) + y * y * (3.0 - 2.0 * y) - e * y * y * (1.0 - y)); t = x > 1.0 ? L - b0 - g : b0 + g; }
-{ const float D1 = 0.5; bool flip = box.y > box.x; vec2 c = flip ? box.yx : box; float r = c.y > 0.0 ? length(c) : c.x, far = r * (0.785398 - (c.y > 0.0 ? atan(c.y, c.x) : 0.0)) + max(-c.y, 0.0), S = r * 0.785398 + D1, T = A + D1, k = far / S, e = c.y <= -D1 ? A - c.y : T * (k + (S / T - 1.0) * (k * k * k - k * k)); t = mix(t, 0.5 * L + (flip ? e : -e), 0.4); } // only the last half square gives a little of its length to the corner, so the waves beside it stay upright
-return q.y >= 0.0 ? (q.x >= 0.0 ? t : 2.0 * L - t) : (q.x < 0.0 ? 2.0 * L + t : 4.0 * L - t); }
+      .replace('#include <common>', `
+#include <common>
+// room: half the width, corner, which side of the middle is a wall, 1 = a small sample
+varying vec2 vWhere;
+varying float vTall, vSpan;
+varying vec4 vSlab;
+uniform float fine;
+uniform sampler2D grain, party;
+uniform vec3 tape1, tape2;
+uniform sampler2D scan;
+uniform vec4 real;
+uniform vec3 inlay;
+uniform float vary, cutAt;
+const int skin = ${skin.value};
+uniform float deep, tick;
+uniform vec3 pal[2], heat, teams[2], page, beats[3];
+uniform vec4 room, sky;
+uniform sampler2D feet, waves, prints;
+uniform sampler2D web;
+// distance to the crack, tone, lean
+${NOISE}${TURF}vec4 cells(vec2 c) {
+  vec2 cell = floor(c), who = vec2(0.0);
+  float a = 9.0, b = 9.0;
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+    vec2 o = cell + vec2(x, y), at = o + vec2(h3(vec3(o, 1.0)), h3(vec3(o, 2.0)));
+    float d = distance(c, at);
+    if (d < a) {
+      b = a;
+      a = d;
+      who = o;
+    }  else b = min(b, d);
+  }
+  return vec4(b - a, h3(vec3(who, 7.0)), h3(vec3(who, 4.0)) - 0.5, h3(vec3(who, 6.0)) - 0.5);
+}
+// how far along the border a point lies, once around the board. At a corner the wave swings inwards and hugs it in one curve, so no small shape has to bend around the tight point. The pattern is centred on the diagonal and flows into both straight sides without a kink
+float promenade(vec2 q, float b0) {
+  vec2 box = abs(q) - b0;
+  const float A = 0.236382, L = 8.000628;
+  float t;
+  if (box.y <= 0.0) t = abs(q.y);
+  else if (box.x <= 0.0) t = L - abs(q.x);
+  else {
+    float x = atan(box.y, box.x) / 0.785398,
+          a = min(length(box) * 0.785398 / A, 2.9),
+          e = max(0.0, 1.6 - 0.6 * a),
+          y = x > 1.0 ? 2.0 - x : x,
+          g = A * (a * y * (1.0 - y) * (1.0 - y) + y * y * (3.0 - 2.0 * y) - e * y * y * (1.0 - y));
+    t = x > 1.0 ? L - b0 - g : b0 + g;
+  }
+  // only the last half square gives a little of its length to the corner, so the waves beside it stay upright
+  {
+    const float D1 = 0.5;
+    bool flip = box.y > box.x;
+    vec2 c = flip ? box.yx : box;
+    float r = c.y > 0.0 ? length(c) : c.x,
+          far = r * (0.785398 - (c.y > 0.0 ? atan(c.y, c.x) : 0.0)) + max(-c.y, 0.0),
+          S = r * 0.785398 + D1,
+          T = A + D1,
+          k = far / S,
+          e = c.y <= -D1 ? A - c.y : T * (k + (S / T - 1.0) * (k * k * k - k * k));
+    t = mix(t, 0.5 * L + (flip ? e : -e), 0.4);
+  }
+  return q.y >= 0.0 ? (q.x >= 0.0 ? t : 2.0 * L - t) : (q.x < 0.0 ? 2.0 * L + t : 4.0 * L - t);
+}
 ${SPECTRUM[skin.value === 22 ? GLOOM : RIFT]}
-vec3 lamp1(vec3 c) { float hi = max(c.r, max(c.g, c.b)); return c * mix(1.0, 0.85 / max(hi, 0.05), 0.7 * smoothstep(0.02, 0.2, hi)); } // the colour of the pieces as a light: the same hue, dark ones only a little brighter
-float lattice1(vec2 m) { vec2 p = m * 3.4641, sk = vec2(p.x - p.y * 0.57735, p.y * 1.1547), f = fract(sk); vec3 ba = f.x + f.y < 1.0 ? vec3(1.0 - f.x - f.y, f) : vec3(f.x + f.y - 1.0, 1.0 - f); float lo = min(ba.x, min(ba.y, ba.z)), hi = max(ba.x, max(ba.y, ba.z)); return min(lo * 0.866, (1.0 - lo * 2.0 - hi) * 0.5) / 3.4641; } // how far to the nearest bar of a hemp-leaf lattice
-vec3 plank1(vec2 p, float s1) { vec2 u = p * vec2(0.36, 0.5) + vec2(h3(vec3(s1, 2.0, 3.0)), h3(vec3(s1, 5.0, 7.0))); vec3 m = max(textureLod(waves, vec2(0.5), 10.0).rgb, vec3(0.004)); return textureGrad(waves, u, dFdx(p) * vec2(0.36, 0.5), dFdy(p) * vec2(0.36, 0.5)).rgb / m; } // real walnut
-float sheen(vec3 V, vec2 tilt) { vec3 R = reflect(-V, normalize(vec3(tilt.x, 1.0, tilt.y))); float a = dot(R.xz / max(R.y, 0.2), vec2(0.8, 0.6)); return smoothstep(-0.75, 0.05, a) * smoothstep(0.75, 0.05, a) * (0.35 + 0.65 * pow(1.0 - saturate(V.y), 1.5)); } // a big soft window mirrored in polished stone
-float high1(vec2 uv, vec2 gx, vec2 gy) { vec4 t = textureGrad(scan, uv, gx, gy); return skin == 7 ? t.g : t.a; }
-vec3 dig(vec2 uv, vec2 go, vec2 gx, vec2 gy) { // walk down the line of sight until it meets the stone: near things cover what lies behind them
-float level = 1.0, was = 1.0, h = high1(uv, gx, gy), before = h; vec2 d = go / 14.0;
-for (int i = 0; i < 14; i++) { if (h >= level) break; was = level; before = h; level -= 1.0 / 14.0; uv += d; h = high1(uv, gx, gy); }
-float t = clamp((h - level) / (h - level + was - before + 0.00001), 0.0, 1.0); return vec3(uv - d * t, h); }
-float shaded1(vec2 uv, float h, vec2 to, vec2 gx, vec2 gy) { float s1 = 1.0; for (int i = 1; i < 6; i++) { float up = h + (1.0 - h) * float(i) / 6.0; s1 = min(s1, 1.0 - 3.0 * (high1(uv + to * (up - h), gx, gy) - up)); } return clamp(s1, 0.0, 1.0); } // does something higher stand in the light
-vec2 leanof(vec2 uv, vec2 gx, vec2 gy, float e) { float h = high1(uv, gx, gy); return vec2(high1(uv + vec2(e, 0.0), gx, gy), high1(uv + vec2(0.0, e), gx, gy)) - h; }
-float mask1(int i, vec2 uv, float soft1) { float w = max(max(length(dFdx(uv)), length(dFdy(uv))), soft1); vec4 t = textureGrad(scan, uv, vec2(w, 0.0), vec2(0.0, w)); return i == 3 ? t.a : pow(i == 0 ? t.r : i == 1 ? t.g : t.b, 0.4545); }
-float ridge(vec3 p, float sharp) { return pow(1.0 - abs(2.0 * n3(p) - 1.0), sharp); }
-float cut(float at, float v) { float w = max(fwidth(v), 0.001); return smoothstep(at - w, at + w, v); } // a hard edge, as soft as one pixel
+// the colour of the pieces as a light: the same hue, dark ones only a little brighter
+vec3 lamp1(vec3 c) {
+  float hi = max(c.r, max(c.g, c.b));
+  return c * mix(1.0, 0.85 / max(hi, 0.05), 0.7 * smoothstep(0.02, 0.2, hi));
+}
+// how far to the nearest bar of a hemp-leaf lattice
+float lattice1(vec2 m) {
+  vec2 p = m * 3.4641, sk = vec2(p.x - p.y * 0.57735, p.y * 1.1547), f = fract(sk);
+  vec3 ba = f.x + f.y < 1.0 ? vec3(1.0 - f.x - f.y, f) : vec3(f.x + f.y - 1.0, 1.0 - f);
+  float lo = min(ba.x, min(ba.y, ba.z)), hi = max(ba.x, max(ba.y, ba.z));
+  return min(lo * 0.866, (1.0 - lo * 2.0 - hi) * 0.5) / 3.4641;
+}
+// real walnut
+vec3 plank1(vec2 p, float s1) {
+  vec2 u = p * vec2(0.36, 0.5) + vec2(h3(vec3(s1, 2.0, 3.0)), h3(vec3(s1, 5.0, 7.0)));
+  vec3 m = max(textureLod(waves, vec2(0.5), 10.0).rgb, vec3(0.004));
+  return textureGrad(waves, u, dFdx(p) * vec2(0.36, 0.5), dFdy(p) * vec2(0.36, 0.5)).rgb / m;
+}
+// a big soft window mirrored in polished stone
+float sheen(vec3 V, vec2 tilt) {
+  vec3 R = reflect(-V, normalize(vec3(tilt.x, 1.0, tilt.y)));
+  float a = dot(R.xz / max(R.y, 0.2), vec2(0.8, 0.6));
+  return smoothstep(-0.75, 0.05, a) * smoothstep(0.75, 0.05, a) * (0.35 + 0.65 * pow(1.0 - saturate(V.y), 1.5));
+}
+float high1(vec2 uv, vec2 gx, vec2 gy) {
+  vec4 t = textureGrad(scan, uv, gx, gy);
+  return skin == 7 ? t.g : t.a;
+}
+// walk down the line of sight until it meets the stone: near things cover what lies behind them
+vec3 dig(vec2 uv, vec2 go, vec2 gx, vec2 gy) {
+  float level = 1.0, was = 1.0, h = high1(uv, gx, gy), before = h;
+  vec2 d = go / 14.0;
+  for (int i = 0; i < 14; i++) {
+    if (h >= level) break;
+    was = level;
+    before = h;
+    level -= 1.0 / 14.0;
+    uv += d;
+    h = high1(uv, gx, gy);
+  }
+  float t = clamp((h - level) / (h - level + was - before + 0.00001), 0.0, 1.0);
+  return vec3(uv - d * t, h);
+}
+// does something higher stand in the light
+float shaded1(vec2 uv, float h, vec2 to, vec2 gx, vec2 gy) {
+  float s1 = 1.0;
+  for (int i = 1; i < 6; i++) {
+    float up = h + (1.0 - h) * float(i) / 6.0;
+    s1 = min(s1, 1.0 - 3.0 * (high1(uv + to * (up - h), gx, gy) - up));
+  }
+  return clamp(s1, 0.0, 1.0);
+}
+vec2 leanof(vec2 uv, vec2 gx, vec2 gy, float e) {
+  float h = high1(uv, gx, gy);
+  return vec2(high1(uv + vec2(e, 0.0), gx, gy), high1(uv + vec2(0.0, e), gx, gy)) - h;
+}
+float mask1(int i, vec2 uv, float soft1) {
+  float w = max(max(length(dFdx(uv)), length(dFdy(uv))), soft1);
+  vec4 t = textureGrad(scan, uv, vec2(w, 0.0), vec2(0.0, w));
+  return i == 3 ? t.a : pow(i == 0 ? t.r : i == 1 ? t.g : t.b, 0.4545);
+}
+float ridge(vec3 p, float sharp) {
+  return pow(1.0 - abs(2.0 * n3(p) - 1.0), sharp);
+}
+// how far outside the playing field
+float outward(vec2 q) {
+  vec2 b = abs(q) - (room.x - room.y);
+  return length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - room.y;
+}
+// how far along the border, once around the field, one smooth run through the corners: nothing changes at a diagonal
+float contour(vec2 q) {
+  float R = max(room.y, 0.05), s = room.x - R, qd = 1.5708 * R, L = 2.0 * s;
+  vec2 c = abs(q) - s;
+  if (c.x > 0.0 && c.y > 0.0) {
+    if (q.y > 0.0) return q.x > 0.0 ? s + R * atan(c.x, c.y) : s + 3.0 * qd + 3.0 * L + R * atan(c.y, c.x);
+    return q.x > 0.0 ? s + qd + L + R * atan(c.y, c.x) : s + 2.0 * qd + 2.0 * L + R * atan(c.x, c.y);
+  }
+  if (c.x <= 0.0 && c.y > 0.0) {
+    if (q.y > 0.0) return q.x >= 0.0 ? q.x : s + 4.0 * qd + 3.0 * L + q.x + s;
+    return s + 2.0 * qd + L + s - q.x;
+  }
+  return q.x > 0.0 ? s + qd + s - q.y : s + 3.0 * qd + 2.0 * L + q.y + s;
+}
+// a hard edge, as soft as one pixel
+float cut(float at, float v) {
+  float w = max(fwidth(v), 0.001);
+  return smoothstep(at - w, at + w, v);
+}
 #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
 uniform mat4 directionalShadowMatrix[NUM_DIR_LIGHT_SHADOWS];
 #define FLOORSHADE
 #endif
-vec3 frozen(vec2 uv, vec2 dx, vec2 dy) { return sqrt(textureGrad(scan, uv, dx, dy).rgb); } // r = veins of our crystal lab, g = a scan of real ice, b = the height of real snow
-const float DEEP = 0.2; // how high the snow lies, in squares
-vec2 inner(vec2 cell, vec2 f) { vec2 g = f * (1.0 - f) * 1.4; g = mix(g, f, step(room.x - 1.5, cell)); return mix(g, 1.0 - f, step(cell, vec2(0.5 - room.x))); } // how far it is to the next square; the outer border of the field does not count
-float heap(vec2 at, vec2 home, float mine, float blur) { vec2 near = clamp(at, 0.001 - room.x, room.x - 0.001), cell = floor(near), g = inner(cell, near - cell), c = abs(cell - home); float out1 = length(at - near), d = min(g.x * g.y / sqrt(dot(g, g) + 1e-5), mix(1.0, 0.34, smoothstep(0.0, 0.1, out1))) * (mod(c.x + c.y, 2.0) < 0.5 ? mine : -mine) - out1 * mix(1.5, 2.3, h3(vec3(cell, 6.0))), real = sqrt(textureLod(scan, at * 0.25, blur).b); return sqrt(smoothstep(-0.06, 0.22, d + (real - 0.5) * 0.13)) * (0.35 + 0.65 * real) * DEEP; } // height of the snow: big soft billows sculpted like a cloud, piled on every light square and running out over the ice
+// r = veins of our crystal lab, g = a scan of real ice, b = the height of real snow
+vec3 frozen(vec2 uv, vec2 dx, vec2 dy) {
+  return sqrt(textureGrad(scan, uv, dx, dy).rgb);
+}
+// how high the snow lies, in squares
+const float DEEP = 0.2;
+// how far it is to the next square; the outer border of the field does not count
+vec2 inner(vec2 cell, vec2 f) {
+  vec2 g = f * (1.0 - f) * 1.4;
+  g = mix(g, f, step(room.x - 1.5, cell));
+  return mix(g, 1.0 - f, step(cell, vec2(0.5 - room.x)));
+}
+// height of the snow: big soft billows sculpted like a cloud, piled on every light square and running out over the ice
+float heap(vec2 at, vec2 home, float mine, float blur) {
+  vec2 near = clamp(at, 0.001 - room.x, room.x - 0.001), cell = floor(near), g = inner(cell, near - cell), c = abs(cell - home);
+  float out1 = length(at - near),
+        d = min(g.x * g.y / sqrt(dot(g, g) + 1e-5), mix(1.0, 0.34, smoothstep(0.0, 0.1, out1))) * (mod(c.x + c.y, 2.0) < 0.5 ? mine : -mine) - out1 * mix(1.5, 2.3, h3(vec3(cell, 6.0))),
+        real = sqrt(textureLod(scan, at * 0.25, blur).b);
+  return sqrt(smoothstep(-0.06, 0.22, d + (real - 0.5) * 0.13)) * (0.35 + 0.65 * real) * DEEP;
+}
 // light on the floor of a pool: one texture laid down twice, drifting two ways; only where both are bright does it stay
 // Running water after three.js Water2 (flow map, two samples that take turns so the pull never shows) and Water (several wave sizes), MIT. The current here is worked out: it parts around every piece that stands in it
-vec2 wave(vec2 uv) { return pow(texture2D(waves, uv).rg, vec2(0.4545)) * 2.0 - 1.0; }
-vec4 current(vec2 q, float small) { // which way the water runs, how foamy, how far the nearest piece is
-vec2 run = vec2(1.0, 0.0); float foam = 0.0, near = 9.0; if (small > 0.5) return vec4(run, 0.0, 9.0);
-for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 c = floor(q) + vec2(x, y); if (max(abs(c.x + 0.5), abs(c.y + 0.5)) > 4.0) continue; float f = texelFetch(feet, ivec2(c + 4.0), 0).r; if (f < 0.01) continue;
-  vec2 d = q - c - 0.5; float r = length(d), s2 = max(r * r, 0.1); run -= f * 0.09 * vec2(d.x * d.x - d.y * d.y, 2.0 * d.x * d.y) / (s2 * s2); near = min(near, r + (1.0 - f));
-  float wide = 0.13 + 0.16 * max(d.x, 0.0); foam = max(foam, f * max(smoothstep(0.43, 0.31, r) * (0.72 - 0.28 * d.x / max(r, 0.01)), 0.62 * smoothstep(0.0, 0.3, d.x) * smoothstep(1.05, 0.3, d.x) * exp(-d.y * d.y / (wide * wide)))); }
-return vec4(clamp(run, -1.4, 1.4), foam, near); }
-vec3 caustic(vec2 uv) { return texture2D(web, uv).rgb; } // how much light arrives, 1 = as without water. Worked out live in water.js
-float froth(vec2 uv) { return texture2D(web, uv).a; }
-
+vec2 wave(vec2 uv) {
+  return pow(texture2D(waves, uv).rg, vec2(0.4545)) * 2.0 - 1.0;
+}
+// which way the water runs, how foamy, how far the nearest piece is
+vec4 current(vec2 q, float small) {
+  vec2 run = vec2(1.0, 0.0);
+  float foam = 0.0, near = 9.0;
+  if (small > 0.5) return vec4(run, 0.0, 9.0);
+  for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+    vec2 c = floor(q) + vec2(x, y);
+    if (max(abs(c.x + 0.5), abs(c.y + 0.5)) > 4.0) continue;
+    float f = texelFetch(feet, ivec2(c + 4.0), 0).r;
+    if (f < 0.01) continue;
+    vec2 d = q - c - 0.5;
+    float r = length(d), s2 = max(r * r, 0.1);
+    run -= f * 0.09 * vec2(d.x * d.x - d.y * d.y, 2.0 * d.x * d.y) / (s2 * s2);
+    near = min(near, r + (1.0 - f));
+    float wide = 0.13 + 0.16 * max(d.x, 0.0);
+    foam = max(foam, f * max(smoothstep(0.43, 0.31, r) * (0.72 - 0.28 * d.x / max(r, 0.01)), 0.62 * smoothstep(0.0, 0.3, d.x) * smoothstep(1.05, 0.3, d.x) * exp(-d.y * d.y / (wide * wide))));
+  }
+  return vec4(clamp(run, -1.4, 1.4), foam, near);
+}
+// how much light arrives, 1 = as without water. Worked out live in water.js
+vec3 caustic(vec2 uv) {
+  return texture2D(web, uv).rgb;
+}
+float froth(vec2 uv) {
+  return texture2D(web, uv).a;
+}
 // from our crystal lab (v0.8): flat cuts through the stone, three rounds, every piece leans its own way and flashes as you look around
-float h1(float x) { return fract(sin(x * 12.71 + 3.117) * 43758.5453); }
-vec3 leaning(float s) { return normalize(vec3(h1(s), h1(s + 17.3), h1(s + 41.9)) - 0.4999); }
-vec3 mirrors(vec3 q, vec3 d, float id) { for (int r = 0; r < 3; r++) { float bits = 0.0; for (int i = 0; i < 3; i++) { float s = float(i) + id * 3.0 + float(r) * 50.0; bits += exp2(float(i)) * step(0.0, dot(q, leaning(s)) + (h1(s + 7.7) - 0.5) * 1.5); } id = floor(h1(id * 8.0 + bits + float(r) * 31.0) * 400.0); }
-float turn = 6.283 * h1(id + 0.3) + 2.5 * dot(d, leaning(id + 0.5)); vec3 t = 0.5 + 0.5 * sin(turn + vec3(-0.14, 0.0, 0.14) * 1.4); return max(t * t * t - 0.1, 0.0) * 1.11; }`)
-      .replace('#include <envmap_physical_pars_fragment>', `#include <envmap_physical_pars_fragment>
+float h1(float x) {
+  return fract(sin(x * 12.71 + 3.117) * 43758.5453);
+}
+vec3 leaning(float s) {
+  return normalize(vec3(h1(s), h1(s + 17.3), h1(s + 41.9)) - 0.4999);
+}
+vec3 mirrors(vec3 q, vec3 d, float id) {
+  for (int r = 0; r < 3; r++) {
+    float bits = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float s = float(i) + id * 3.0 + float(r) * 50.0;
+      bits += exp2(float(i)) * step(0.0, dot(q, leaning(s)) + (h1(s + 7.7) - 0.5) * 1.5);
+    }
+    id = floor(h1(id * 8.0 + bits + float(r) * 31.0) * 400.0);
+  }
+  float turn = 6.283 * h1(id + 0.3) + 2.5 * dot(d, leaning(id + 0.5));
+  vec3 t = 0.5 + 0.5 * sin(turn + vec3(-0.14, 0.0, 0.14) * 1.4);
+  return max(t * t * t - 0.1, 0.0) * 1.11;
+}
+`)
+      .replace('#include <envmap_physical_pars_fragment>', `
+#include <envmap_physical_pars_fragment>
 #ifdef USE_ENVMAP
-vec3 roomlight(vec3 d, float rough) { vec3 v = normalize((viewMatrix * vec4(d, 0.0)).xyz); return getIBLRadiance(v, v, rough); }
+vec3 roomlight(vec3 d, float rough) {
+  vec3 v = normalize((viewMatrix * vec4(d, 0.0)).xyz);
+  return getIBLRadiance(v, v, rough);
+}
 #else
-vec3 roomlight(vec3 d, float rough) { return vec3(0.4 + 0.4 * max(d.y, 0.0)); }
+vec3 roomlight(vec3 d, float rough) {
+  return vec3(0.4 + 0.4 * max(d.y, 0.0));
+}
 #endif
 `)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-vec2 q = vWhere; vec3 lit = vec3(0.0), haze1 = vec3(0.0); vec2 bump = vec2(0.0); float shiny = 0.0; if (fine > 0.0 && (skin == 0 || (skin == 11 && real.w < 0.5))) { vec3 g3 = texture2D(grain, q * 0.7).rgb - 0.5; bump += g3.xy * 0.05 * fine; roughnessFactor = max(roughnessFactor + g3.z * 0.34 * fine, 0.04); }
+      .replace('#include <roughnessmap_fragment>', `
+#include <roughnessmap_fragment>
+// polished stone is flat, rough things are not
+vec2 q = vWhere;
+vec3 lit = vec3(0.0), haze1 = vec3(0.0);
+vec2 bump = vec2(0.0);
+float shiny = 0.0, uneven = 0.0, mirror9 = 1.0;
+if (fine > 0.0 && (skin == 0 || (skin == 11 && real.w < 0.5))) {
+  vec3 g3 = texture2D(grain, q * 0.7).rgb - 0.5;
+  uneven = skin == 0 ? 0.12 : real.w < -2.5 ? 1.0 : 0.6 * smoothstep(0.26, 0.45, real.z);
+  bump += g3.xy * 0.05 * fine * uneven;
+  roughnessFactor = max(roughnessFactor + g3.z * 0.34 * fine * uneven, 0.04);
+}
 if (skin > 0) {
-  vec2 square = floor(q); float one = h3(vec3(square, 3.0)), n = n3(vec3(q * 1.3, 1.0)) * 0.6 + n3(vec3(q * 3.1, 5.0)) * 0.4; vec3 V = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
-  if (skin == 11) { // a photographed surface, cut and laid like the real thing: every square is its own piece, the frame has mitred corners
-    bool edge = deep > 1.5, poured = real.w < -2.5, slabs = real.w < -0.5 && !poured, tall = edge && abs(q.x) > abs(q.y); vec2 p = edge ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, away = edge && slabs ? vec2(h3(vec3(floor(tall ? q.y : q.x), tall ? 1.0 : 2.0, sign(tall ? q.x : q.y))), 0.3) * 5.0 : edge ? vec2(tall ? 0.37 : 0.0, sign(tall ? q.x : q.y) * 0.21) : vec2(one, h3(vec3(square, 8.0))) * 7.0;
-    vec2 spot = p * real.y + (poured ? vec2(0.0) : away); // poured concrete is one piece, not cut
-    vec3 look = textureGrad(scan, spot, dFdx(p * real.y), dFdy(p * real.y)).rgb / max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); if (real.w > 0.5) look = vec3(look.g); float cloud = 1.0; if (poured && real.w > -3.5) { cloud = clamp(textureLod(scan, p * 0.13 + 0.3, 5.0).g / max(textureLod(scan, vec2(0.5), 12.0).g, 0.01), 0.7, 1.3); cloud = pow(cloud, 4.5); look *= cloud; } // big soft clouds, as a trowel leaves them
-    diffuseColor.rgb *= max(mix(vec3(1.0), look, real.x), vec3(0.03)); roughnessFactor = clamp(real.z + (1.0 - look.g) * 0.12 + (real.w > 0.5 ? 0.0 : (texture2D(grain, q * 0.7).b - 0.5) * 0.16 * fine), 0.05, 1.0); shiny = max(real.w, 0.0);
-    if (edge && real.w < -0.03 && real.w > -0.09) { // fine varnished wood. Its fibres rise and dip in waves, so bands of it light up and go dark as you look around (after Marschner and others, 2005)
-      vec3 N1 = inverseTransformDirection(normalize(vNormal), viewMatrix); float run = p.x + (tall ? 40.0 : 0.0), wander = n3(vec3(run * 0.8, p.y * 2.0, 7.0)), wave1 = n3(vec3(run * 3.1 + wander * 3.0, p.y * 1.3 + wander * 1.5, 2.0)) * 0.7 + n3(vec3(run * 11.0 + wander * 7.0, p.y * 2.6, 5.0)) * 0.3 - 0.5;
-      vec3 G1 = normalize((tall ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)) + N1 * wave1 * 0.8), v2 = -refract(-V, N1, 0.667); float shimmer = 0.0;
-      for (int i = 0; i < 2; i++) { vec3 L1 = i == 0 ? normalize(vec3(-8.0, 19.0, 7.0)) : normalize(vec3(6.0, 10.0, -9.0)); float a1 = asin(clamp(dot(G1, v2), -1.0, 1.0)) + asin(clamp(dot(G1, -refract(-L1, N1, 0.667)), -1.0, 1.0)); shimmer += exp(-a1 * a1 / 0.045) * saturate(dot(N1, L1)) * (i == 0 ? 0.75 : 0.5); }
-      diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.08)) * (0.86 + 0.34 * shimmer); lit += diffuseColor.rgb * vec3(1.0, 0.86, 0.62) * shimmer * 0.16 * smoothstep(-0.4, 0.7, page.r);
-      #ifdef USE_ENVMAP
-        float side = 1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))); lit += getIBLRadiance(normalize(vViewPosition), normalize(vNormal), 0.1) * (0.02 + 0.5 * pow(side, 4.0)); // clear varnish
-      #endif
-    }
-    if (poured) { roughnessFactor = clamp(real.z + 0.1 * (1.0 - cloud), 0.08, 0.6);
-      #ifdef USE_ENVMAP
-        float side = 1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))); lit += getIBLRadiance(normalize(vViewPosition), normalize(vNormal), 0.32) * vec3(1.0, 0.98, 0.95) * (0.09 + 0.55 * side * side) * clamp(0.3 + 0.75 * cloud, 0.3, 1.7); // a sealed floor: soft light of the room lies on it
-      #endif
-    }
-    if (slabs) { vec2 box = abs(q) - (room.x - room.y); float out1 = length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y, along = tall ? q.y : q.x, joint = min(abs(along - floor(along + 0.5)), 9.0); if (room.x - abs(along) < 0.5) joint = 9.0; joint = min(joint, abs(abs(q.x) - abs(q.y)) * 0.7);
-      diffuseColor.rgb *= (1.0 - 0.3 * smoothstep(0.013, 0.005, joint)); shiny = 0.0;
-      diffuseColor.rgb *= 0.95 + 0.1 * h3(vec3(floor(along + 0.5), tall ? 1.0 : 2.0, sign(tall ? q.x : q.y) + 5.0)); // no two stones are quite the same
-      float wet = 0.0;
-      if (real.w < -1.2) { // splashed by the pool, from a photograph of real splashes: soaked right at the water, then patches, then single drops further out. Around them the stone has drunk some of it: darker, but no longer shiny
-        vec2 u2 = q * 0.31 + 0.13; vec4 thrown = texture2D(waves, u2); float off2 = max(out1, 0.0), heavy = smoothstep(0.3, 0.7, n3(vec3(q * 0.7, 3.0))), far2 = 0.16 + 0.36 * heavy;
-        float level = thrown.r * 0.9 + 0.75 * smoothstep(far2, 0.0, off2) + 0.3 * (thrown.g - 0.4) * smoothstep(0.55, 0.0, off2) - 0.46 - 0.5 * smoothstep(far2 * 0.8, far2 * 1.9, off2) - 1.2 * (1.0 - smoothstep(0.55, 0.92, inverseTransformDirection(normalize(vNormal), viewMatrix).y)), w2 = max(fwidth(level), 0.02); // one height for drops and soaked edge together, so near drops melt into the edge like water does
-        float sunny = smoothstep(0.02, 0.7, page.r); wet = smoothstep(-w2, w2, level) * sunny; float damp1 = smoothstep(-0.34, 0.0, level) * 0.22 * sunny; // splashes show by day. After dark the edge is clean, only the glow of the water lies on it
-        diffuseColor.rgb = mix(diffuseColor.rgb, pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.2)) * vec3(0.8, 0.84, 0.86), max(wet, damp1) * mix(0.35, 1.0, smoothstep(0.02, 0.7, page.r))); roughnessFactor = mix(mix(roughnessFactor, 0.4, damp1), mix(0.16, 0.04, smoothstep(0.02, 0.7, page.r)), wet);
-        vec2 slope2 = (vec2(texture2D(waves, u2 + vec2(0.008, 0.0)).r, texture2D(waves, u2 + vec2(0.0, 0.008)).r) - thrown.r) * vec2(-1.0, 1.0); float brim = wet * smoothstep(0.3, 0.0, level); bump += slope2 * brim * mix(0.12, 0.9, smoothstep(0.02, 0.7, page.r)); // the water has a round edge that catches the light
-        lit += wet * vec3(0.75, 0.9, 1.0) * (0.05 + 0.2 * brim * smoothstep(0.05, 0.3, dot(slope2, vec2(-0.7, 0.7)))) * 0.55 * smoothstep(0.02, 0.7, page.r);
-        #ifdef USE_ENVMAP
-          vec3 N2 = normalize(normalize(vNormal) + vec3(bump, 0.0)); lit += getIBLRadiance(normalize(vViewPosition), N2, 0.08) * wet * mix(0.25, 1.0, smoothstep(0.02, 0.7, page.r)) * (0.05 + 0.6 * pow(1.0 - saturate(dot(N2, normalize(vViewPosition))), 4.0));
-        #endif
-      }
-      if (real.w < -1.2) { // round a pool: light from the water plays over the stone, and after dark the lamps in it shine on the edge
-        float day = smoothstep(0.02, 0.7, page.r), off1 = max(out1, 0.0), r1 = 1.0 - abs(2.0 * n3(vec3(q * 2.3, tick * 0.35)) - 1.0), r2 = 1.0 - abs(2.0 * n3(vec3(q * 3.7 + 9.0, tick * 0.5)) - 1.0), play1 = pow(r1 * r2, 4.0) * exp(-off1 * 3.0), grey1 = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-        lit += diffuseColor.rgb * play1 * vec3(0.7, 0.8, 0.75) * day + (1.0 - day) * grey1 * vec3(0.05, 0.42, 1.0) * 1.05 * exp(-off1 * 3.8); diffuseColor.rgb = mix(mix(vec3(grey1), diffuseColor.rgb, 0.4) * vec3(0.5, 0.52, 0.6), diffuseColor.rgb, day); } }
-    else if (edge) { float mitre = abs(q.x) - abs(q.y); diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.014, 0.004, abs(mitre));
-      if (real.w < -0.1 && !poured) { // construction plywood: a plain face, its thin layers show on the side, screwed down
-        float side = 1.0 - smoothstep(0.3, 0.65, abs(inverseTransformDirection(normalize(vNormal), viewMatrix).y)), ply = (vTall + 0.4) / 0.052, odd = mod(floor(ply), 2.0), glue = min(fract(ply), 1.0 - fract(ply));
-        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.012, 0.004, abs(q.y)); diffuseColor.rgb *= mix(1.0, mix(1.06, 0.6, odd) * (1.0 - 0.4 * smoothstep(0.14, 0.02, glue)), side);
-        float along = abs(p.x), over = (tall ? abs(q.x) : abs(q.y)) - 4.29 - (room.x - 4.0); vec2 head = vec2(abs(along - 3.236) < abs(along - 1.236) ? along - 3.236 : along - 1.236, over); float r = length(head), w = fwidth(r), a = 0.4 + 3.0 * h3(vec3(floor(p.x), sign(q))); vec2 slot = abs(mat2(cos(a), -sin(a), sin(a), cos(a)) * head); // four screws on every side
-        r *= 0.7; float disc = (1.0 - smoothstep(0.05 - w, 0.05, r)) * (1.0 - side), cross1 = (1.0 - smoothstep(0.007, 0.007 + w, min(slot.x, slot.y))) * step(max(slot.x, slot.y), 0.03); diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.068, 0.05, r) * (1.0 - side);
-        float turn1 = atan(head.y, head.x) - 0.9 + (V.x + V.z) * 0.8, streaks = pow(abs(cos(turn1)), 7.0), dome = smoothstep(0.05, 0.036, r) * smoothstep(0.0, 0.02, r); float lamp1 = dot(diffuseColor.rgb, vec3(0.55)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.205, 0.215) * lamp1 * (1.0 - 0.85 * cross1), disc); lit += disc * (1.0 - 0.9 * cross1) * lamp1 * vec3(0.95, 0.98, 1.04) * (0.42 + 1.15 * streaks * dome + 0.6 * smoothstep(0.036, 0.044, r) * smoothstep(-0.2, 0.9, dot(normalize(head + 0.0001), vec2(-0.6, -0.8)))); shiny = 0.7 * disc; roughnessFactor = mix(0.62, 0.22, disc); bump += sign(q) * vec2(1.0, -1.0) * sign(mitre) * smoothstep(0.022, 0.0, abs(mitre)) * 0.08; } }
-    else { vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); diffuseColor.rgb *= (1.0 + 0.1 * vary * (h3(vec3(square, 5.0)) - 0.5)) * (1.0 - (poured ? 0.3 * smoothstep(0.009, 0.003, gap) : 0.5 * smoothstep(0.016, 0.004, gap))); if (!poured) bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.035, 0.0, far) * 0.16;
-      if (real.w < -4.5) { diffuseColor.rgb *= (1.0 - 0.5 * smoothstep(0.02, 0.007, gap)) * (0.97 + 0.06 * h3(vec3(square, 5.0))); vec2 gx = dFdx(p * real.y), gy = dFdy(p * real.y); const float E = 0.003; float h0 = textureGrad(scan, spot, gx, gy).g; vec2 rise = (vec2(textureGrad(scan, spot + vec2(E, 0.0), gx, gy).g, textureGrad(scan, spot + vec2(0.0, E), gx, gy).g) - h0) / E * real.y;
-        bump = (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.014 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.004, far) * 0.21 - clamp(rise * 0.022, -0.1, 0.1); }
-      if (inlay.r > 0.0) { float w = fwidth(gap), strip = 1.0 - smoothstep(0.018 - w * 0.5, 0.018 + w, gap); diffuseColor.rgb = mix(diffuseColor.rgb, inlay, strip); shiny = mix(shiny, 1.0, strip); roughnessFactor = mix(roughnessFactor, 0.3, strip); } }
-    if (shiny > 0.0) { float sheen = q.x * 0.16 - q.y * 0.1; lit += diffuseColor.rgb * shiny * (0.3 + 0.3 * exp(-sheen * sheen * 5.0)); } // metal has nothing bright to mirror from above, so it gets a soft broad light across it
-  }
-  else if (skin == 7) { // cut slabs of honed basalt lying on a lava field that is just going cold. The crust is a scan with its own height: you look down into its folds, and there it still glows
-    bool rim = deep > 1.5, crust = deep > 0.5 && !rim, tall = rim && abs(q.x) > abs(q.y); float day = smoothstep(0.02, 0.7, page.r), k = mix(0.62, 1.0, day); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0; float gap = min(far.x, far.y), field = n3(vec3(q * 0.42 + 2.0, tick * 0.05)), breath = 0.8 + 0.4 * n3(vec3(q * 1.3, tick * 0.3)), hot1 = smoothstep(0.28, 0.68, field) * breath;
-    if (crust) { const float S = 0.36, DEPTH = 0.16; vec2 uv = q * S + 0.13, gx = dFdx(uv), gy = dFdy(uv), go = -V.xz / max(V.y, 0.35) * DEPTH * S; vec3 hit = dig(uv, go, gx, gy); vec3 t = textureGrad(scan, hit.xy, gx, gy).rgb; float shade1 = shaded1(hit.xy, hit.z, vec2(-0.55, -0.5) * DEPTH * S * 1.6, gx, gy); vec2 lean1 = leanof(hit.xy, gx, gy, 0.004);
-      float heat1 = clamp(t.b * (0.35 + 1.15 * hot1), 0.0, 1.0), fold = 1.0 - hit.z; vec3 magma = mix(vec3(0.32, 0.012, 0.001), vec3(1.0, 0.16, 0.008), smoothstep(0.04, 0.3, heat1)); magma = mix(magma, vec3(1.0, 0.56, 0.1), smoothstep(0.3, 0.75, heat1)); magma = mix(magma, vec3(1.0, 0.86, 0.5), smoothstep(0.75, 1.0, heat1));
-      diffuseColor.rgb = vec3(0.032, 0.03, 0.031) * (0.5 + 2.2 * t.r) * mix(0.4, 1.0, shade1) * (0.45 + 0.75 * hit.z) * k; bump = -clamp(lean1 / 0.004 * S * 0.13, -0.75, 0.75); roughnessFactor = 0.42 + 0.2 * fold; float shut = smoothstep(0.0, 0.2, gap); diffuseColor.rgb *= 0.35 + 0.65 * shut; // the slabs stand higher and shade it
-      lit = magma * smoothstep(0.02, 0.2, heat1) * (0.3 + 1.2 * heat1) + vec3(1.0, 0.16, 0.015) * 0.05 * hot1 * fold; }
-    else { const float S = 0.36; vec2 uv = p * S + (rim ? vec2(0.0) : vec2(h3(vec3(square, 3.0)), h3(vec3(square, 4.0)))), gx = dFdx(p) * S, gy = dFdy(p) * S; vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.01)); float t = textureGrad(scan, uv, gx, gy).g / mean1.g, tx = textureGrad(scan, uv + vec2(0.0016, 0.0), gx, gy).g / mean1.g, ty = textureGrad(scan, uv + vec2(0.0, 0.0016), gx, gy).g / mean1.g, pit = smoothstep(0.75, 0.3, t);
-      diffuseColor.rgb = (rim ? vec3(0.05, 0.048, 0.049) : vec3(0.27, 0.258, 0.25)) * (rim ? 1.0 : 0.94 + 0.12 * h3(vec3(square, 5.0))) * mix(1.0, t, 0.55) * k; vec2 dent = vec2(tx - t, ty - t); if (tall) dent = dent.yx; bump = -clamp(dent * 0.22, -0.35, 0.35); roughnessFactor = 0.24 + 0.4 * pit;
-      if (!rim) { bump += side1 * (1.0 - smoothstep(0.0, 0.06, far)) * 0.55; lit = vec3(1.0, 0.2, 0.02) * hot1 * (0.3 * exp(-gap * 34.0) + 0.05 * exp(-gap * 9.0)) * mix(1.6, 1.0, day); } else { float in2 = room.x - max(abs(q.x), abs(q.y)); lit = vec3(1.0, 0.2, 0.02) * hot1 * 0.16 * exp(in2 * 16.0) * mix(1.6, 1.0, day); } } }
-  else if (skin == 21) { // a temple the jungle took back. Calm worn slabs, deep soft moss between them, stacked old stones only in the border. All scans with their own height; you look down into them and they shade themselves
-    bool rim = deep > 1.5, moss = deep > 0.5 && !rim, tall = rim && abs(q.x) > abs(q.y); float day = smoothstep(0.02, 0.7, page.r); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0, uv, S; float gap = rim ? 1.0 : min(far.x, far.y), DEPTH = rim ? 0.1 : moss ? 0.12 : 0.02;
-    if (rim) { S = vec2(0.5); uv = p * S + 0.1; } else if (moss) { S = vec2(0.42); uv = q * S; }
-    else { float n = floor(h3(vec3(square, 9.0)) * 6.0); vec2 mid1 = n < 1.0 ? vec2(0.25, 0.17) : n < 2.0 ? vec2(0.86, 0.17) : n < 3.0 ? vec2(0.24, 0.51) : n < 4.0 ? vec2(0.86, 0.51) : n < 5.0 ? vec2(0.48, 0.84) : vec2(0.82, 0.84); S = vec2(0.2) * (h3(vec3(square, 10.0)) > 0.5 ? vec2(1.0, 1.0) : vec2(-1.0, 1.0)); uv = mid1 + (in1 - 0.5) * S; } // each slab is cut out of one real paving stone
-    vec2 gx = dFdx(p) * S, gy = dFdy(p) * S, dive = -V.xz / max(V.y, 0.35), toL = vec2(-0.55, -0.5); if (tall) { dive = dive.yx; toL = toL.yx; } vec3 hit = dig(uv, dive * DEPTH * S, gx, gy); vec3 c = textureGrad(scan, hit.xy, gx, gy).rgb; float shade1 = shaded1(hit.xy, hit.z, toL * DEPTH * S * 1.5, gx, gy); vec2 lean1 = leanof(hit.xy, gx, gy, 0.004) / 0.004 * S; if (tall) lean1 = lean1.yx; float g0 = dot(c, vec3(0.3, 0.55, 0.15));
-    float creep = n3(vec3(q * 2.3, 3.0)) * 0.65 + n3(vec3(q * 8.0, 6.0)) * 0.35, grown = moss || rim ? 0.0 : smoothstep(0.1, 0.0, min(length(far) * 0.7, gap + 0.05) + (creep - 0.42) * 0.3) * 0.85;
-    if (moss) { c = mix(vec3(0.018, 0.042, 0.01), vec3(0.085, 0.15, 0.022), smoothstep(0.35, 0.95, hit.z)) * (0.65 + 0.7 * smoothstep(0.03, 0.16, g0)); c *= mix(0.45, 1.0, shade1); c += vec3(0.05, 0.06, 0.005) * smoothstep(0.86, 1.0, hit.z); bump = -clamp(lean1 * 0.075, -0.6, 0.6); roughnessFactor = 0.86; c *= 0.55 + 0.45 * smoothstep(0.0, 0.14, gap); }
-    else if (rim) { float green = smoothstep(0.0, 0.07, c.g - max(c.r * 0.92, c.b * 1.5)); c = mix(mix(vec3(g0), c, 0.55) * 1.1, vec3(0.06, 0.105, 0.018) * (0.5 + 4.0 * g0), green * 0.85) * mix(0.4, 1.0, shade1) * (0.45 + 0.8 * hit.z); bump = -clamp(lean1 * 0.11, -0.75, 0.75); roughnessFactor = mix(0.5, 0.88, green); }
-    else { c = mix(vec3(g0), c, 0.45) / 0.2 * vec3(0.43, 0.415, 0.335) * (0.94 + 0.12 * h3(vec3(square, 5.0))); c = mix(c, vec3(0.045, 0.085, 0.015) * (0.6 + 0.8 * creep), grown); bump = -clamp(lean1 * 0.03, -0.3, 0.3) + side1 * (1.0 - smoothstep(0.0, 0.055, far)) * 0.5; roughnessFactor = mix(0.42, 0.85, grown); }
-    vec2 sway = vec2(sin(tick * 0.5), cos(tick * 0.37)) * 0.09; float leaf1 = n3(vec3((q + sway) * vec2(0.55, 0.42) + 4.0, 1.0)) * 0.7 + n3(vec3((q + sway * 1.8) * 1.3, 5.0)) * 0.3, sun1 = smoothstep(0.36, 0.66, leaf1); c *= mix(vec3(0.46, 0.52, 0.56), mix(vec3(0.74, 0.82, 0.78), vec3(1.14, 1.09, 0.95), sun1), day); diffuseColor.rgb = c;
-    if (!rim) { vec2 cell = floor(q * 0.5), k = vec2(h3(vec3(cell, 31.0)), h3(vec3(cell, 32.0))), fly = (cell + 0.5 + 0.34 * vec2(sin(tick * (0.3 + 0.3 * k.x) + k.y * 40.0), cos(tick * (0.25 + 0.3 * k.y) + k.x * 40.0))) * 2.0; float d2 = distance(q, fly), blink = smoothstep(0.1, 0.7, sin(tick * (0.9 + k.x) + k.y * 30.0)); lit += (1.0 - day) * blink * vec3(0.75, 1.0, 0.2) * (exp(-d2 * d2 * 900.0) * 1.6 + 0.35 * exp(-d2 * 5.0) * c * 5.0); } }
-  else if (skin == 4) { // quartz: gem() from our crystal lab (v0.3), the owner's crack and flow pictures read at three depths, each slid along the bent line of sight and dimmer. Clean and polished on top
-    bool rim = deep > 1.5; float day = smoothstep(0.02, 0.7, page.r), up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0; bool tall = rim && abs(q.x) > abs(q.y); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q;
-    vec2 in1 = fract(q), far = min(in1, 1.0 - in1), home1 = rim ? vec2(0.0) : vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))) * 3.0; float turn1 = rim ? 0.0 : 6.283 * h3(vec3(square, 13.0)); mat2 r1 = mat2(cos(turn1), -sin(turn1), sin(turn1), cos(turn1));
-    vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.645), S1 = normalize(vec3(-0.5, 0.8, -0.45)), H1 = normalize(S1 + V), L = vec3(0.0); vec2 at = r1 * p * 0.21 + home1, slide = r1 * ray.xz / max(-ray.y, 0.25) * 0.21; float left1 = 1.0, zone = mask1(1, at * 0.5 + slide * 0.35 + 0.31, 0.05);
-    vec3 pale0, mid0, dark0; if (deep < 0.5) { pale0 = vec3(0.8, 0.81, 0.85); mid0 = vec3(0.47, 0.485, 0.54); dark0 = vec3(0.2, 0.215, 0.265); } else { pale0 = vec3(0.3, 0.15, 0.56); mid0 = vec3(0.085, 0.02, 0.23); dark0 = vec3(0.018, 0.003, 0.065); }
-    vec3 c = mix(dark0, mid0, smoothstep(0.2, 0.5, zone)); c = mix(c, pale0, smoothstep(0.5, 0.88, zone)); if (rim) c *= 0.6;
-    L = c * 0.6; // clear stone. In it, deeper and deeper: big flat growth faces, a healed crack here and there, and a veil that only lights up when it faces the lamp
-    for (int i = 0; i < 3; i++) { float fi = float(i); vec2 w = (at + slide * (0.12 + fi * 0.3)) * (1.0 + 0.3 * fi) + fi * 0.37; float plane1 = mask1(2, w * 0.8 + 0.6, 0.012) - 0.5, patchy = mask1(1, w * 0.6 + 0.2, 0.03), crack1 = smoothstep(0.42, 0.85, mask1(3, w * 0.8 + 0.15, 0.0015)) * smoothstep(0.45, 0.7, patchy);
-      vec3 n = normalize(vec3(plane1 * 1.5, 1.0, (patchy - 0.5) * 1.1)); n.xz = n.xz * r1; float flash = pow(max(dot(n, H1), 0.0), 40.0) * smoothstep(0.4, 0.7, patchy); L += left1 * (c * plane1 * 1.7 + mix(c, pale0, 0.55) * (flash * 0.3 + crack1 * (0.4 + 0.6 * flash))); left1 *= 0.7; }
-    L = max(L, dark0 * 0.35); float k = mix(0.6, 1.0, day); vec2 tip = rim ? vec2(0.0) : vec2(h3(vec3(square, 21.0)), h3(vec3(square, 22.0))) - 0.5; diffuseColor.rgb = L * 0.3; lit = L * 0.52 * k * (0.55 + 0.45 * up1) + vec3(0.9, 0.93, 1.0) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day); roughnessFactor = 0.035; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.0, far) * 0.24; }
-  else if (skin > 21) { // the boards of Nondescript and of the Advanced AI: polished glass over the same drifting light as in their pieces. Light squares are full of it, dark ones are nearly empty
-    bool rim = deep > 1.5; float up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0, t1 = tick * 0.24; vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = rim ? 1.0 : min(far.x, far.y);
-    vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66), home1 = rim ? vec3(2.0) : vec3(one, h3(vec3(square, 8.0)), h3(vec3(square, 9.0))) * 5.0, at = vec3(q.x, rim ? vTall : 0.0, q.y), deep1 = vec3(0.0), soft1 = vec3(0.0);
-    for (int i = 0; i < 5; i++) { vec3 s = (at + ray * (0.04 + 0.13 * float(i))) * (rim ? 0.7 : 1.05) + home1; s += 0.42 * sin(s.yzx * 2.1 + t1 * vec3(1.0, 1.3, 0.8)); s += 0.2 * sin(s.zxy * 4.3 - t1 * vec3(1.7, 1.1, 1.4)); float f1 = dot(sin(s * 2.0), cos(s.zxy * 1.6)), veil = pow(0.5 + 0.5 * sin(f1 * 4.4 + t1), 4.0); vec3 c = spectrum(f1 * 0.3 + (s.x + s.z) * 0.17 + t1 * 0.35 + 0.05 * float(i)); deep1 += c * veil * (1.0 - 0.13 * float(i)); soft1 += c * 0.2; }
-    vec3 full = skin == 22 ? vec3(0.3, 0.295, 0.31) + soft1 * 0.5 + deep1 * 0.34 : vec3(0.17, 0.09, 0.42) + soft1 * 0.62 + deep1 * 0.4, none = (skin == 22 ? vec3(0.008) : vec3(0.007, 0.002, 0.02)) + deep1 * deep1 * 0.05 + soft1 * soft1 * 0.06;
-    diffuseColor.rgb = vec3(0.004); lit = (deep < 0.5 ? full : none * (rim ? 1.7 : 1.0)) * mix(0.62, 1.0, smoothstep(0.02, 0.7, page.r)) + vec3(0.9, 0.9, 1.0) * sheen(V, vec2(0.0)) * up1 * 0.07; lit += spectrum(at.x * 0.13 + at.z * 0.11 + t1 * 0.3) * (rim ? 0.0 : exp(-gap * 34.0) * 0.35); roughnessFactor = 0.05; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.04, 0.0, far) * 0.2; }
-  else if (skin == 13) { // jade: light sinks in and comes out again a little further on. Soft clouds at three depths, no lines; the edges are thin, so they glow
-    bool rim = deep > 1.5; float day = smoothstep(0.02, 0.7, page.r), up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0; bool tall = rim && abs(q.x) > abs(q.y); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q, in1 = fract(q), far = min(in1, 1.0 - in1), home1 = rim ? vec2(0.0) : vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))) * 3.0; float gap = rim ? 1.0 : min(far.x, far.y);
-    vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.6); vec2 at = p * 0.2 + home1, slide = ray.xz / max(-ray.y, 0.3) * 0.2; float a1 = mask1(1, at + slide * 0.06, 0.018), a2 = mask1(1, (at + slide * 0.3) * 1.5 + 0.4, 0.03), a3 = mask1(1, at * 3.1 + slide * 0.12 + 0.7, 0.012), cloud = smoothstep(0.2, 0.82, a1 * 0.5 + a2 * 0.35 + a3 * 0.15), snow1 = smoothstep(0.55, 0.9, a1 * 0.45 + a3 * 0.55);
-    vec3 c = deep < 0.5 ? mix(vec3(0.2, 0.44, 0.17), vec3(0.5, 0.68, 0.42), cloud) : mix(vec3(0.004, 0.06, 0.012), vec3(0.035, 0.22, 0.045), cloud); c = mix(c, deep < 0.5 ? vec3(0.7, 0.8, 0.62) : vec3(0.13, 0.36, 0.13), snow1 * 0.45);
-    float thin1 = rim ? 0.8 * (1.0 - up1) : exp(-gap * 9.0); vec2 tip = rim ? vec2(0.0) : vec2(h3(vec3(square, 21.0)), h3(vec3(square, 22.0))) - 0.5; vec3 glow1 = deep < 0.5 ? vec3(0.62, 0.95, 0.42) : vec3(0.16, 0.62, 0.1); diffuseColor.rgb = c * 0.34; lit = (c * (0.36 + 0.2 * cloud) + glow1 * thin1 * 0.26) * mix(0.5, 1.0, day) + vec3(0.93, 1.0, 0.95) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day); roughnessFactor = 0.035; if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.05, 0.0, far) * 0.22; }
-  else if (skin == 3) { // a shallow pool: you look down through the surface at tiles on its floor. Depth gives the colour, light draws lines on the floor, foam sits wherever the water touches something
-    vec2 flow = vec2(tick * 0.05, tick * 0.035); float e = 0.05, w0 = n3(vec3(q * 1.5 + flow, tick * 0.28)), wx = n3(vec3((q + vec2(e, 0.0)) * 1.5 + flow, tick * 0.28)), wz = n3(vec3((q + vec2(0.0, e)) * 1.5 + flow, tick * 0.28)); vec2 slope = vec2(w0 - wx, w0 - wz) / e;
-    vec3 N = normalize(vec3(slope.x * 0.09, 1.0, slope.y * 0.09)), ray = refract(-V, N, 0.752); float depth = 0.618, low = depth / max(-ray.y, 0.2), side = 9.0; vec2 wall = vec2(ray.x > 0.0 ? room.x : -room.x, ray.z > 0.0 ? room.x : -room.x); if (room.z * ray.z < 0.0) wall.y = 0.0;
-    vec2 reach = (wall - q) / (sign(ray.xz) * max(abs(ray.xz), 0.0001)); side = max(min(reach.x, reach.y), 0.0); bool onWall = side < low; float far = min(low, side), down = far * -ray.y / depth; vec2 at = q + ray.xz * far; if (onWall) at -= sign(ray.xz) * 0.003;
-    vec2 tile = floor(at); float dark = mod(tile.x + tile.y, 2.0); vec2 in1 = fract(at), rest = min(in1, 1.0 - in1); float line = min(rest.x, rest.y);
-    // glazed tiles on the floor and, in the same rows, up the walls. Each lies a hair crooked and has rounded edges, so the light from the left catches it a little differently
-    vec3 floor1 = (onWall ? mix(pal[0], pal[1], 0.16 + 0.42 * down) : pal[dark > 0.5 ? 1 : 0] * (0.96 + 0.08 * h3(vec3(tile, 5.0))) * (1.0 - 0.16 * smoothstep(0.03, 0.012, line))); float glint = 0.0;
-    { vec2 bit = onWall ? vec2((reach.x < reach.y ? at.y : at.x) * 6.0, down * 1.5) : at * 6.0, in2 = fract(bit) - 0.5, a2 = abs(in2); float w2 = max(length(fwidth(q)) * 6.0, 0.02), clear = 1.0 - smoothstep(0.25, 0.7, w2), k2 = h3(vec3(floor(bit), 8.0)); vec2 tilt = (vec2(k2, h3(vec3(floor(bit), 9.0))) - 0.5) * 0.5 + sign(in2) * smoothstep(0.33, 0.48, a2) * 0.85; tilt += (vec2(n3(vec3(bit * 1.3, 2.0)), n3(vec3(bit * 1.3, 7.0))) - 0.5) * 0.35; // hand-made glaze is never quite flat
-      float face = dot(tilt, vec2(-0.62, 0.52)), joint = smoothstep(0.45 - w2, 0.485, max(a2.x, a2.y)); floor1 *= mix(1.0, (0.93 + 0.14 * k2) * (1.0 + 0.34 * face) * (1.0 - 0.2 * joint), clear); glint = clear * (1.0 - joint) * pow(saturate(0.55 + face), 6.0); floor1 += pal[0] * glint * 0.16; }
-    vec2 on2 = at + slope * 0.05; vec3 web1 = mix(caustic(mat2(0.85, 0.527, -0.527, 0.85) * on2 / 2.05 - vec2(tick * 0.012, 0.0)), caustic(mat2(-0.31, 0.951, -0.951, -0.31) * on2 / 2.63 + vec2(0.37, tick * 0.01)), smoothstep(0.36, 0.64, n3(vec3(on2 * 0.62, 4.0 + tick * 0.05)))); // the light of the Zen river: two copies take turns, no repeat to be seen
-    floor1 = floor1 * mix(vec3(1.0), 0.72 + 0.3 * web1, onWall ? 0.5 : 1.0) + 0.035 * max(web1 - 1.0, 0.0) * dot(pal[0], vec3(0.45));
-    vec2 lamp = at - vec2(0.26, -0.23) * down, stand = fract(lamp) - 0.5; float rimShade = max(smoothstep(0.34, 0.14, at.x + room.x), smoothstep(0.3, 0.12, room.x - at.y)), under = room.w > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(lamp + 4.0), 0.0, 7.0)), 0).r * smoothstep(0.42, 0.24, length(stand)); // the lamp shines in from one side
-    floor1 *= 1.0 - (onWall ? 0.0 : 0.3 * max(rimShade, under));
-    diffuseColor.rgb = mix(floor1, pal[1] * vec3(0.5, 0.82, 1.0), 0.3 * down + 0.1 * (1.0 - V.y)); diffuseColor.rgb *= 0.95 + 0.1 * smoothstep(0.35, 0.65, w0);
-    vec2 box = abs(q) - (room.x - room.y); float edge = -(length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y); if (room.z != 0.0) edge = min(edge, abs(q.y));
-    vec2 mid = fract(q) - 0.5; float shore = edge + 0.03; if (room.w < 0.5) for (int i = 0; i < 4; i++) { vec2 c = floor(q - 0.5) + vec2(i % 2, i / 2); if (max(abs(c.x + 0.5), abs(c.y + 0.5)) > 4.0) continue; float foot = texelFetch(feet, ivec2(c + 4.0), 0).r, s2 = length(q - c - 0.5) - 0.29 + (1.0 - foot) * 0.8; shore = min(shore, s2); }
-    float rough1 = n3(vec3(q * 5.5 + flow * 3.0, tick * 0.45)) * 0.65 + n3(vec3(q * 11.0 - flow * 4.0, tick * 0.6)) * 0.35, breath = 0.5 + 0.5 * sin(tick * 1.1 + n * 5.0);
-    float px = length(fwidth(q)) * 0.8, foam = 1.0 - smoothstep(-px, px, shore + (rough1 - 0.5) * 0.13 - 0.068 - 0.038 * breath), here = smoothstep(0.34, 0.68, n3(vec3(q * 2.1, tick * 0.3))), lace = (1.0 - smoothstep(-px, px, abs(shore - 0.17 - 0.06 * breath + (rough1 - 0.5) * 0.07) - 0.031 * sqrt(here))) * smoothstep(0.0, 0.55, here) * 0.85;
-    float white = max(foam, lace); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 0.98), white); roughnessFactor = mix(0.09, 0.7, max(foam, lace)); bump = slope * 0.045;
-    for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0) { float d = distance(q, beats[i].xy), x1 = d - 0.3 - beats[i].z * 1.05, fade1 = exp(-beats[i].z * 1.9), ring1 = smoothstep(0.034 * fade1 + px, 0.034 * fade1 - px, abs(x1 + (rough1 - 0.5) * 0.07)) * smoothstep(0.08, 0.35, fade1) * smoothstep(0.25, 0.6, n3(vec3(q * 2.1, 3.0 + tick * 0.3)) + fade1 * 0.4); white = max(white, ring1); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.97, 0.98), ring1); } // a clean ring runs out from where a piece came down
-    float night = clamp(2.0 - 2.0 * pal[0].g / 0.79, 0.0, 1.0), beam = 0.17, bulb = 0.0, first = floor((at.y - 1.0) * 0.5) * 2.0 + 1.0; // after dark lamps in both side walls light the water from inside
-    if (night > 0.01) for (int i = 0; i < 4; i++) { float z = first + float(i % 2) * 2.0; if (abs(z) > room.x || (room.z != 0.0 && z * at.y < 0.0)) continue; vec2 d = at - vec2(i < 2 ? -room.x : room.x, z); float r = length(d) + 0.01, ang = atan(d.y, abs(d.x));
-      float rays = 0.3 + 1.5 * smoothstep(0.3, 0.8, n3(vec3(ang * 5.5 + float(i) * 7.0, r * 0.3, tick * 0.25)) * 0.6 + n3(vec3(ang * 13.0 + float(i) * 3.0, r * 0.2, tick * 0.4)) * 0.4); beam += 1.35 * exp(-r * 0.6) * pow(cos(ang), 1.4) * mix(1.0, rays, smoothstep(0.1, 0.9, r)) + 0.35 * exp(-r * r * 5.0);
-      if (onWall && abs(d.x) < 0.02) bulb += smoothstep(0.125, 0.095, length(vec2(d.y, (down - 0.5) * depth))); }
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.2, 0.28, 0.42), night);
-    lit += night * (pow(max(floor1, vec3(0.0)), vec3(1.1)) * vec3(0.16, 0.8, 1.25) * beam * 1.45 * (1.0 - 0.7 * white) + vec3(0.0, 0.045, 0.1) * beam * (1.0 - white) + white * vec3(0.1, 0.24, 0.32) * (0.5 + beam) + bulb * vec3(0.75, 0.95, 1.0)); }
-  else if (skin == 14) { // a clear shallow river over a bed of single wet stones, dark ones and light ones
-    vec4 run = current(q, room.w); float turn = fract(tick * 0.22), turn2 = fract(tick * 0.22 + 0.5), swap = abs(turn - 0.5) * 2.0; vec2 pull = run.xy * (turn - 0.5) * 0.9, pull2 = run.xy * (turn2 - 0.5) * 0.9;
-    vec2 big = mix(wave((q - pull) * 0.17), wave((q - pull2) * 0.17 + 0.37), swap), fine = mix(wave((q - pull) * vec2(0.36, 0.41)), wave((q - pull2) * vec2(0.36, 0.41) + 0.61), swap); vec2 slope = big * 0.62 + fine * 0.38;
-    vec3 N = normalize(vec3(slope.x * 0.5, 1.0, slope.y * 0.5)), ray = refract(-V, N, 0.752); float depth = 0.1, low = depth / max(-ray.y, 0.2); vec2 wall = vec2(ray.x > 0.0 ? room.x : -room.x, ray.z > 0.0 ? room.x : -room.x); if (room.z * ray.z < 0.0) wall.y = 0.0;
-    vec2 reach = (wall - q) / (sign(ray.xz) * max(abs(ray.xz), 0.0001)); float side = max(min(reach.x, reach.y), 0.0); bool onWall = side < low; float far = min(low, side), down = far * -ray.y / depth;
-    vec2 gx = dFdx(q * 0.25), gy = dFdy(q * 0.25), at = q + ray.xz * far, lean = ray.xz / max(-ray.y, 0.2) * 0.12; float h = 0.5; for (int i = 0; i < 4; i++) h = mix(h, textureGrad(scan, (at + lean * (0.5 - h)) * 0.25, gx, gy).a, 0.7); vec2 on1 = at + lean * (0.5 - h);
-    vec4 st = textureGrad(scan, on1 * 0.25, gx, gy); const float E = 0.0025; vec2 rise = (vec2(textureGrad(scan, on1 * 0.25 + vec2(E, 0.0), gx, gy).a, textureGrad(scan, on1 * 0.25 + vec2(0.0, E), gx, gy).a) - st.a) / E * 0.25 * 0.16;
-    float day = pal[0].g / 0.515; float pale = smoothstep(0.08, 0.45, st.g); vec3 wet = pow(st.rgb, vec3(1.12)) * mix(vec3(0.76, 1.0, 0.97), vec3(0.86, 0.76, 0.6), pale), floor1 = wet * day * clamp(1.0 + dot(-rise, vec2(-0.75, 0.66)) * 0.75, 0.5, 1.45); if (onWall) floor1 = vec3(0.11, 0.115, 0.11) * day * (1.0 - 0.4 * down);
-    vec2 on2 = on1 + slope * 0.05; vec3 light1 = mix(caustic(mat2(0.85, 0.527, -0.527, 0.85) * on2 / 2.05 - vec2(tick * 0.012, 0.0)), caustic(mat2(-0.31, 0.951, -0.951, -0.31) * on2 / 2.63 + vec2(0.37, tick * 0.01)), smoothstep(0.36, 0.64, n3(vec3(on2 * 0.62, 4.0 + tick * 0.05)))); // two copies, turned and sized differently, take turns over the board: no repeat to be seen
-    floor1 = floor1 * mix(vec3(1.0), 0.6 + 0.54 * light1 * vec3(1.08, 1.0, 0.84), onWall ? 0.5 : 1.0) + 0.016 * max(light1 - 1.0, 0.0) * vec3(1.1, 1.0, 0.75) * day;
-    vec2 lamp = at - vec2(0.26, -0.23) * 0.38 * down, stand = fract(lamp) - 0.5; float rimShade = max(smoothstep(0.2, 0.05, at.x + room.x), smoothstep(0.18, 0.04, room.x - at.y)), under = room.w > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(lamp + 4.0), 0.0, 7.0)), 0).r * smoothstep(0.4, 0.22, length(stand)); floor1 *= 1.0 - (onWall ? 0.0 : 0.45 * max(rimShade, under));
-    vec3 seen1 = floor1 * exp(-vec3(1.2, 0.3, 0.46) * far * 1.7) + vec3(0.0, 0.015, 0.013) * day; // water takes the red out of the light first, the longer the way the more
-    float theta = saturate(dot(V, N)), sky = 0.02 + 0.98 * pow(1.0 - theta, 5.0); float face = dot(slope, vec2(-0.55, -0.835)); // small sharp glints where a ripple faces the light, and a faint sheen beside them
-    diffuseColor.rgb = seen1 * (1.0 - sky); lit += vec3(0.8, 0.92, 1.0) * day * (sky * 0.6 + 0.05 * smoothstep(0.12, 0.44, face) + 0.16 * smoothstep(0.46, 0.6, face));
-    vec2 sway = 0.16 * (vec2(n3(vec3(q * 2.3, tick * 0.12)), n3(vec3(q * 2.3 + 31.0, tick * 0.12))) - 0.5) + 0.05 * (vec2(n3(vec3(q * 7.0, tick * 0.2)), n3(vec3(q * 7.0 + 17.0, tick * 0.2))) - 0.5), fa = mat2(0.8, 0.6, -0.6, 0.8) * (q + sway - pull) / 1.2, fb = mat2(0.8, 0.6, -0.6, 0.8) * (q + sway - pull2) / 1.2 + 0.43; float lace = mix(froth(fa), froth(fb), swap);
-    float edge = room.x - max(abs(q.x), abs(q.y)) + 0.012 * big.x, ebb = 0.5 + 0.5 * sin(tick * 0.5 + 6.0 * n3(vec3(q * 0.7, 9.0))), patch1 = smoothstep(0.3, 0.75, n3(vec3(q * 1.1 - vec2(tick * 0.05, 0.0), 2.0))), wide = room.w > 0.5 ? 1.0 : 0.0; // foam comes and goes in patches, never all around
-    float m = max(run.z * (0.56 + 0.3 * patch1), (1.0 - wide) * (0.45 + 0.5 * patch1) * exp(-max(edge, 0.0) / (0.07 + 0.1 * ebb * patch1))), foam = 0.62 * lace * smoothstep(0.0, 0.9, 1.35 * m + 0.75 * lace - 0.85) * smoothstep(0.03, 0.4, m) + 0.1 * m;
-    float rest1 = abs(run.w - 0.325 - 0.012 * fine.x), wpx = length(fwidth(q)); float line = (1.0 - wide) * max(smoothstep(0.012 + wpx, 0.0, abs(edge - 0.018)), 0.8 * smoothstep(0.01 + wpx, 0.0, rest1)); lit += vec3(0.86, 0.95, 1.0) * day * line * 0.2; // the water climbs a hair up whatever stands in it, and that edge catches the light
-    diffuseColor.rgb *= 1.0 - 0.3 * (1.0 - wide) * smoothstep(0.09, 0.0, edge); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.86, 0.86) * day, foam); roughnessFactor = mix(0.04, 0.6, foam); bump = slope * 0.16 * (1.0 - foam); }
-  else if (skin == 12) { // neon: frosted glass over a light in each player's own colour, the two meet in a narrow band. A solid shape too
-    vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66); float grain = n3(vec3(q * 46.0, vTall * 46.0)) * 0.6 + n3(vec3(q * 95.0, vTall * 95.0)) * 0.4, big = room.x; vec2 low = q + ray.xz * 1.1; // low: where you look at the light, well below the glass
-    float half1 = smoothstep(-0.8, 0.8, low.y / big * 1.15 + 0.35 * (n3(vec3(low / big * 1.6, 2.0)) - 0.5)); vec3 glow = mix(lamp1(teams[0]), lamp1(teams[1]), half1);
-    float pool = exp(-1.1 * dot(low - vec2(0.42, -0.5) * big, low - vec2(0.42, -0.5) * big) / (big * big * 0.42)) + exp(-1.1 * dot(low - vec2(-0.42, 0.5) * big, low - vec2(-0.42, 0.5) * big) / (big * big * 0.42)); vec3 through = mix(page, mix(vec3(1.0), glow, 0.8) * max(page, vec3(0.25)), clamp(0.52 + 0.5 * pool, 0.0, 1.0));
-    if (deep > 1.5) { // the rim: the same glass, a little brighter to the side
-      float side = 1.0 - smoothstep(0.0, 0.9, inverseTransformDirection(normalize(vNormal), viewMatrix).y); diffuseColor.rgb *= through * mix(vec3(1.0), glow, 0.35 + 0.4 * side); lit = glow * (0.1 + 0.25 * side); roughnessFactor = 0.2; }
-    else {
-      float clear = step(0.5, deep);
-      vec3 milk = mix(mix(vec3(0.3), glow, 0.3) * 0.85, vec3(0.95, 0.98, 1.0), smoothstep(0.02, 0.7, page.r)); diffuseColor.rgb = mix(milk, through * mix(vec3(1.0), glow, 0.25) * 0.8, mix(0.32, 0.95, clear)) * (0.96 + 0.08 * grain);
-      lit = glow * (0.03 + 0.07 * pool) * (0.55 + 0.45 * clear); roughnessFactor = 0.5 - 0.3 * clear; bump = 0.04 * (vec2(grain, n3(vec3(q * 46.0 + 20.0, 1.0))) - 0.5);
-      vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); diffuseColor.rgb *= (0.97 + 0.06 * h3(vec3(square, 5.0))) * (1.0 - 0.55 * smoothstep(0.017, 0.006, gap)); lit += glow * (0.13 * exp(-gap * 21.0) - 0.05 * smoothstep(0.017, 0.006, gap));
-      bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.055, 0.004, far) * 0.24; } }
-  else if (skin == 10) { // (night look picked by the owner, 29 December: leave it) clear glass, not paint: you see the floor below through it, with the real shadows of the pieces lying down there and not on the glass. Half of the tiles are lightly etched
-    vec3 tint = diffuseColor.rgb, ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.66); float etched = deep < 0.5 ? 1.0 : 0.0, shade = 0.0, day = smoothstep(0.02, 0.7, page.r); vec3 back = page;
-    // what the glass mirrors: no picture, just one big soft light high up behind the board. Each point looks up at it from its own angle, so it falls off across the glass and moves a little with the camera
-    vec2 aside = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), above = q - V.xz / max(V.y, 0.3) * 9.0; above = vec2(dot(above, aside), dot(above, vec2(-aside.y, aside.x)));
-    float glow = room.w > 0.5 ? 0.55 : exp(-dot((above - vec2(-6.0, -15.0)) * vec2(0.062, 0.088), (above - vec2(-6.0, -15.0)) * vec2(0.062, 0.088))); { vec2 mid = (q - V.xz / max(V.y, 0.3) * 0.7) * 0.19; glow = mix(room.w > 0.5 ? 0.55 : 0.34 + 0.5 * exp(-dot(mid, mid)), glow, day); } vec3 gleam = mix(mix(vec3(0.2, 0.58, 0.6), vec3(0.42, 0.94, 0.88), glow), vec3(1.0), day); float tight = room.w > 0.5 ? 0.3 : mix(0.2 + 0.4 * glow, smoothstep(0.5, 0.92, glow), day); float sheen = mix(mix(0.02 + 0.045 * glow, 0.03 + 0.11 * glow, etched), glow * glow * 0.46 * mix(1.0, 0.78, etched), day);
-#ifdef FLOORSHADE
-    { float low = 0.4, wide = mix(0.075, 0.12, etched), spin = 6.2832 * fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))); vec2 at = q - V.xz / max(V.y, 0.35) * low + vec2(-0.42, 0.37) * low; // from the spot on the floor back up along the light, to where that light came through the glass
-      for (int i = 0; i < 24; i++) { float a = float(i) * 2.4 + spin, r = sqrt((float(i) + 0.5) / 24.0) * wide * 1.06; vec4 c2 = directionalShadowMatrix[0] * vec4(at.x + cos(a) * r, 0.004, at.y + sin(a) * r, 1.0); c2.xyz /= c2.w; shade += 1.0 - texture2DCompare(directionalShadowMap[0], c2.xy, c2.z + directionalLightShadows[0].shadowBias); } shade /= 24.0; }
-#endif
-    vec3 through = back * mix(mix(vec3(0.86), vec3(0.84, 0.98, 0.94), day), vec3(1.0), glow) * (1.0 - 0.28 * shade) * mix(vec3(1.0), tint * vec3(0.98, 1.05, 1.03), 0.72) + tint * 0.02; through *= mix(mix(vec3(0.34, 0.56, 0.56), vec3(0.72, 0.9, 0.9), etched), vec3(1.0), day);
-    if (deep > 1.5) { float up = smoothstep(0.0, 0.9, inverseTransformDirection(normalize(vNormal), viewMatrix).y); diffuseColor.rgb = vec3(0.0); lit = mix(mix(vec3(0.02, 0.17, 0.13), vec3(0.09, 0.42, 0.33), day), mix(through, gleam, sheen * 0.8), up); roughnessFactor = 0.06; lit += (1.0 - day) * vec3(0.0, 0.012, 0.011); } // looking into the sheet from the side you see the green of the glass
-    else { vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float grain = n3(vec3(q * 90.0, 1.0)) - 0.5, gap = min(far.x, far.y);
-      vec2 low = fract(q + ray.xz / -ray.y * 0.13), l2 = min(low, 1.0 - low); float below = min(l2.x, l2.y); // the lower edge of the tile, seen through its thickness
-      through *= mix(vec3(0.62, 0.85, 0.79), vec3(1.0), smoothstep(0.0, mix(0.03, 0.05, etched), below)); through *= 1.0 - 0.5 * smoothstep(0.016, 0.004, gap);
-      diffuseColor.rgb = mix(vec3(0.5, 0.95, 0.84), vec3(0.9, 1.0, 0.98), day) * etched * mix(0.05, 0.12, day) * (1.0 + 0.15 * grain); roughnessFactor = mix(0.03, 0.2, etched);
-      haze1 = gleam * sheen; lit = mix(through * (1.0 - 0.06 * etched), gleam, sheen) + (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) - 0.5) / 180.0 * day;  bump = etched * 0.012 * (vec2(grain, n3(vec3(q * 90.0 + 20.0, 1.0)) - 0.5)) + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.035, 0.0, far) * 0.16; } }
-  else if (skin == 15) { // a lawn: a scan of real grass with its own height. Walking down the line of sight makes near blades cover what is behind them. Light squares are mown away from you, dark ones towards you
-    const float TALL = 0.085; vec2 slide = V.xz / max(V.y, 0.35), px = vec2(length(dFdx(q)), length(dFdy(q))); float blur = max(log2(max(px.x, px.y) * real.y * 1024.0), 0.0), gust = n3(vec3(q * 0.55 - vec2(tick * 0.42, tick * 0.17), tick * 0.1)) + 0.4 * n3(vec3(q * 1.9 - tick * 0.7, 3.0)) - 0.7, level = 1.0, h = 0.0; vec2 at = q, uv = q; float pale = 1.0;
-    for (int i = 0; i < 12; i++) { level = 1.0 - float(i) / 12.0; at = q + slide * level * TALL; vec2 cell = floor(q + 0.0001); pale = 1.0 - mod(cell.x + cell.y, 2.0); vec2 lean = vec2(0.5 * gust, (pale > 0.5 ? -1.0 : 1.0) * 0.75 + 0.35 * gust); uv = (at - lean * level * TALL) * real.y + (pale > 0.5 ? vec2(0.0) : vec2(0.37, 0.61)); h = textureLod(scan, uv, blur).a; if (h >= level) break; }
-    vec3 look = textureLod(scan, uv, blur).rgb / max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); vec2 in1 = fract(q), far = min(in1, 1.0 - in1); float foot = room.w > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(q + 4.0), 0.0, 7.0)), 0).r, trod = foot * smoothstep(0.47, 0.27, length(in1 - 0.5));
-    diffuseColor.rgb = pal[pale > 0.5 ? 0 : 1] * mix(vec3(1.0), look, 0.4) * (0.34 + 0.42 * level) * (0.94 + 0.12 * h3(vec3(square, 5.0))) * (1.0 - 0.5 * trod) * (1.0 + 0.16 * gust);
-    if (room.w < 0.5) { diffuseColor.rgb = pal[pale > 0.5 ? 0 : 1] * 0.3 * (1.0 - 0.3 * trod); level = 0.0; } diffuseColor.rgb *= mix(vec3(0.34, 0.6, 1.05), vec3(1.0), smoothstep(0.02, 0.7, page.r)); lit += diffuseColor.rgb * vec3(1.0, 1.05, 0.5) * 0.14 * level * smoothstep(0.02, 0.7, page.r); bump = (vec2(dFdx(level), -dFdy(level)) * 0.5 + vec2(gust * 0.05, pale > 0.5 ? -0.05 : 0.05)); roughnessFactor = 0.92; } // thin blades let some sun through
-  else if (skin == 16) { // an infinity mirror dance floor. Light squares: milky plastic lit from below, colours drift and breathe. Black squares: a mirrored shaft with small lights along its walls, repeated down until they are lost. Where a piece lands a rainbow runs out, square by square
-    float day = smoothstep(0.02, 0.7, page.r); vec3 up1 = inverseTransformDirection(normalize(vNormal), viewMatrix); bool rim = deep > 1.5, tall = abs(q.x) > abs(q.y);
-    if (rim) { // the frame: black plastic, rubbed grey along its edges where feet and hands touch it. The marks are scans
-      vec2 p = tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall); vec3 mark1 = texture2D(scan, p * 0.31 + (tall ? 0.4 : 0.0)).rgb, fine = texture2D(scan, p * 0.83 + 0.2).rgb; float curve = smoothstep(0.985, 0.8, up1.y) * smoothstep(0.02, 0.35, up1.y), rubbed = smoothstep(0.62, 0.95, curve * 0.72 + mark1.b * 1.5 + 0.35 * fine.r - 0.12), scratch = clamp(mark1.r * 1.5 + fine.g * 0.7, 0.0, 1.0);
-      diffuseColor.rgb = vec3(0.012, 0.0125, 0.015) + rubbed * vec3(0.12, 0.122, 0.13) + scratch * 0.075 * (0.35 + curve); roughnessFactor = clamp(0.24 + 0.5 * mark1.b + 0.3 * rubbed + 0.2 * scratch, 0.1, 0.8);
-      if (room.w < 0.5) { float off9 = max(max(abs(q.x), abs(q.y)) - room.x, 0.0); lit += texture2D(party, clamp(q, -3.5, 3.5) / 8.0 + 0.5).rgb * exp(-off9 * 4.5) * (0.03 + 0.14 * rubbed + 0.1 * scratch) * mix(1.0, 0.7, day); } } // the squares shine onto the frame
-    else {
-    vec2 in1 = fract(q), far = min(in1, 1.0 - in1), mid = in1 - 0.5; float gap = min(far.x, far.y), on1 = deep < 0.5 ? 1.0 : 0.0, turn1 = one > 0.5 ? 1.0 : -1.0; if (room.w > 0.5) on1 = 1.0; vec2 uv = (one > 0.75 || one < 0.25 ? q.yx : q) * 0.31 * turn1 + vec2(one, h3(vec3(square, 8.0))) * 5.0; vec3 mark1 = texture2D(scan, uv).rgb, fine = texture2D(scan, uv * 2.3).rgb;
-    float near = exp(-gap * 13.0), rubbed = smoothstep(0.5, 0.9, near * 0.62 + mark1.b * 1.45 + 0.3 * fine.r - 0.1) * near, scratch = clamp(mark1.r * (2.0 + 2.0 * near) + fine.g * 0.8, 0.0, 1.0), seam = smoothstep(0.012, 0.022, gap + 0.006 * (fine.b - 0.3));
-    vec2 tile = square + 0.5; vec3 wave = vec3(0.0); float hit = 0.0;
-    ${DANCE}
-    if (on1 > 0.5) { // milky plastic over a light: soft and even, brighter where the strips sit along its edges, a clear bright rim
-      vec3 own = GLOW(HUE(tile)); if (room.w > 0.5) own = q.x < 0.0 ? (q.y < 0.0 ? vec3(1.0, 0.1, 0.5) : vec3(1.0, 0.62, 0.04)) : (q.y < 0.0 ? vec3(0.06, 0.6, 1.0) : vec3(0.42, 0.16, 1.0)); float breath = 0.84 + 0.16 * sin(tick * 1.25 + one * 6.283 + dot(tile, vec2(0.7, 0.4))); vec3 c = mix(own * breath, wave * 1.3, hit * 0.85); float strips = exp(-far.x * 6.0) + exp(-far.y * 6.0), even = 0.27 + 0.6 * strips + 0.1 * (0.5 - mid.y) + 0.035 * (n3(vec3(q * 60.0, 2.0)) - 0.5); c = mix(pow(c, vec3(1.35)), c, smoothstep(0.2, 1.0, strips));
-      lit = c * even * mix(1.0, 1.12, day) + dot(c, vec3(0.33)) * 0.09 * strips; lit += (c * 0.55 + 0.1) * smoothstep(0.05, 0.036, gap) * smoothstep(0.018, 0.03, gap); // the rim
-      lit = lit * (1.0 - 0.45 * rubbed) + scratch * (0.05 + 0.16 * c); lit *= seam; }
-    else { // a shaft that goes straight down into the board, a mirror at the bottom doubles it again and again. Your look is followed down to the wall it meets, so it lies in the board and only perspective changes it
-      vec2 slope = -V.xz / max(V.y, 0.25); slope = mix(vec2(-0.0004), slope, step(0.0004, abs(slope))); vec2 wall1 = (sign(slope) * 0.478 - mid) / slope; bool sideways = wall1.x < wall1.y; float sink = max(min(wall1.x, wall1.y), 0.0); vec2 low = mid + slope * sink;
-      const float R9 = 0.105; float steep = max(sideways ? abs(slope.x) : abs(slope.y), 0.05), px = fwidth(q.x), px2 = fwidth(q.y), row = sink / R9 - 0.45, along = (sideways ? low.y : low.x) / 0.956 * 15.0 + 0.5, thin = (sideways ? px : px2) / steep / R9, wide = (sideways ? px2 : px) * 15.0;
-      vec3 own = mix(GLOW(HUE(tile)), wave * 1.5, hit * 0.85), pale9 = mix(own, vec3(0.75, 0.8, 0.9) * (0.4 + 0.6 * dot(own, vec3(0.33))), 0.3); vec2 dot1 = vec2(fract(along) - 0.5, fract(row) - 0.5); float level = max(floor(row), 0.0), lose = 0.3 - 0.07 * sin(tick * 0.55 + one * 6.283); // how fast the rows are lost in the dark; it swells and sinks slowly
-      vec2 fat = vec2(0.2 + 0.5 * wide, 0.2 + 0.5 * thin); float bead = exp(-dot(dot1 / fat, dot1 / fat)) * (0.04 / (fat.x * fat.y)), sharp = 1.0 - smoothstep(0.4, 1.0, max(thin, wide)); bead = mix(0.126, bead, sharp) * step(0.0, row);
-      lit = pale9 * bead * exp(-level * lose) * 0.95 + own * (0.1 * exp(-sink * 2.4) + 0.12 * exp(-sink * 16.0)); // the lamps, and a breath of their light on the wall
-      lit *= mix(1.0, 0.85, day);
-      lit = lit * seam + (rubbed * 0.05 + scratch * 0.045) * mix(vec3(0.5, 0.55, 0.7), vec3(1.0), day); }
-    haze1 = mix(vec3(0.12, 0.13, 0.2), vec3(0.6), day) * (0.02 + 0.5 * pow(1.0 - saturate(V.y), 5.0)) * seam;
-    diffuseColor.rgb = vec3(0.006) + (scratch * 0.05 + rubbed * 0.09) * seam; lit += haze1; roughnessFactor = clamp(0.06 + 0.4 * scratch + 0.45 * rubbed + 0.16 * mark1.b, 0.05, 0.8); bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.034, 0.014, far) * 0.25; } }
-  else if (skin == 17) { // an old street in the rain at dusk: paving slabs and setts, both scans with their own height. Everything is wet, water stands where the ground is low, and the street lamps break up over the stones
-    bool kerb = deep > 1.5, tall = abs(q.x) > abs(q.y); vec2 box = abs(q) - (room.x - room.y); float out1 = kerb ? length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y : 0.0, run1 = tall ? q.y : q.x, stone1 = clamp(floor(run1), -room.x, room.x - 1.0), day = smoothstep(0.02, 0.7, page.r);
-    vec3 up1 = inverseTransformDirection(normalize(vNormal), viewMatrix); vec2 uv, gx = dFdx(q * real.y), gy = dFdy(q * real.y), in1 = fract(q), far = min(in1, 1.0 - in1), turn1 = vec2(1.0, 0.0); float gap = min(far.x, far.y), water = 0.0, high = 1.0, dim1 = 1.0;
-    const float DEEP = 0.065; // light and dark squares are both street stones, laid across each other
-    #define STONE(p) smoothstep(0.1, 0.86, textureGrad(scan, p, gx, gy).a)
-    if (kerb) { square = vec2(stone1, tall ? 20.0 + sign(q.x) : 30.0 + sign(q.y)); one = h3(vec3(square, 3.0)); float pick1 = h3(vec3(square, 8.0)); vec2 slab1 = pick1 < 0.25 ? vec2(0.255, 0.165) : pick1 < 0.5 ? vec2(0.245, 0.505) : pick1 < 0.75 ? vec2(0.56, 0.505) : vec2(0.81, 0.84), on1 = vec2(run1 - stone1 - 0.5, out1 - vTall - 0.38);
-      if (stone1 < -room.x + 0.5) on1.x += 0.27; if (stone1 > room.x - 1.5) on1.x -= 0.27; bool corner = stone1 < -room.x + 0.5 || stone1 > room.x - 1.5; uv = slab1 + on1 * (corner ? 0.2 : real.y); float s2 = length(fwidth(q)) * 0.2 + 0.0001; gx = vec2(s2, 0.0); gy = vec2(0.0, s2); }
-    else { bool pale = deep < 0.5; if (pale) turn1 = vec2(0.0, 1.0); mat2 lay1 = mat2(turn1.x, turn1.y, -turn1.y, turn1.x); uv = lay1 * q * real.y + (pale ? vec2(0.37, 0.21) : vec2(0.0)); gx = lay1 * gx; gy = lay1 * gy;
-      water = mix(0.06, 0.5, smoothstep(0.42, 0.66, n3(vec3(q * 0.75, 11.0)) * 0.68 + n3(vec3(q * 1.9, 4.0)) * 0.32)); // rain stands between the stones, deeper in some places. The stones stick out of it
-      vec2 slide = lay1 * (-V.xz / max(V.y, 0.35)) * DEEP * real.y; float before = 0.0, k = 0.0, last1 = 1.0; // walk down the line of sight until it meets a stone or the water
-      float steps = ceil(mix(24.0, 9.0, smoothstep(0.35, 0.95, V.y))); for (int i = 1; i <= 24; i++) { if (float(i) > steps) break; k = float(i) / steps; float under1 = k - 1.0 + max(STONE(uv + slide * k), water); if (under1 >= 0.0) { last1 = k - under1 / max(under1 - before, 0.001) / steps; break; } before = under1; }
-      uv += slide * last1; high = 1.0 - last1; }
-    const float E = 0.004; vec4 look = textureGrad(scan, uv, gx, gy); vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); vec2 rise = vec2(STONE(uv + vec2(E, 0.0)) - STONE(uv - vec2(E, 0.0)), STONE(uv + vec2(0.0, E)) - STONE(uv - vec2(0.0, E))) / (2.0 * E); float h0 = STONE(uv), pool = kerb ? smoothstep(0.62, 0.2, n3(vec3(q * 0.9, 11.0)) * 0.6 + n3(vec3(q * 3.1, 4.0)) * 0.4) * 0.7 * smoothstep(0.9, 0.99, up1.y) : smoothstep(water + 0.03, water - 0.02, h0);
-    rise = kerb ? (tall ? rise.yx * sign(q.x) : vec2(rise.x, rise.y * sign(q.y))) * 0.014 * up1.y : vec2(dot(rise, turn1), dot(rise, vec2(-turn1.y, turn1.x))) * DEEP * real.y * 0.85;
-    vec2 ring = vec2(0.0); for (int i = 0; i < 2; i++) { vec2 p1 = q * (2.3 + 1.1 * float(i)) + float(i) * 5.7, c1 = floor(p1); float t1 = tick * 0.8 + h3(vec3(c1, 3.0 + float(i))) * 9.0, k1 = fract(t1); vec2 d1 = fract(p1) - 0.3 - 0.4 * vec2(h3(vec3(c1, floor(t1))), h3(vec3(c1 + 7.0, floor(t1)))); float r1 = length(d1) + 0.001, x1 = (r1 - k1 * 0.3) * 42.0; ring += d1 / r1 * sin(x1) * exp(-x1 * x1 * 0.08) * (1.0 - k1) * step(0.45, h3(vec3(c1, floor(t1) + 5.0))); } // drops
-    vec2 lean = -rise * (1.0 - pool) + ring * mix(0.03, 0.15, pool); vec3 N = normalize((kerb ? up1 : vec3(0.0, 1.0, 0.0)) + vec3(lean.x, 0.0, lean.y)), spot3 = vec3(q.x, kerb ? vTall : (high - 1.0) * DEEP, q.y), own = diffuseColor.rgb;
-    float shut = kerb ? 1.0 : mix(1.0, smoothstep(-0.1, 0.75, h0), 1.0 - pool); vec3 grey1 = look.rgb / mean1; own *= mix(vec3(1.0), mix(vec3(dot(grey1, vec3(0.33))), grey1, 0.6), 0.95);
-    diffuseColor.rgb = own * mix(vec3(0.2, 0.3, 0.52), vec3(0.5, 0.54, 0.6), day) * mix(0.16, 1.0, shut) * (1.0 - 0.35 * pool); roughnessFactor = mix(0.34, 0.06, pool);
-    vec3 R = reflect(-V, N); float f1 = 0.035 + 0.965 * pow(1.0 - saturate(dot(N, V)), 5.0); float gloss = (f1 * 1.5 + mix(kerb ? 0.07 : 0.3, 0.16, max(deep < 0.5 ? 0.0 : 1.0, pool * 0.6))) * mix(0.25, 1.0, shut) * (0.7 + 0.6 * n3(vec3(q * 2.6, 2.0))), calm1 = kerb ? 1.0 : smoothstep(0.6, 0.9, N.y); gloss *= calm1; // steep sides of a stone do not sparkle
-    vec2 aside = normalize(vec2(viewMatrix[0][0], viewMatrix[2][0])), back1 = vec2(-aside.y, aside.x); vec3 R1 = vec3(dot(R.xz, aside), R.y, dot(R.xz, back1)); float run2 = (dot(q, back1) + room.x * 1.5) / max(-R1.z, 0.12), street = (dot(q, aside) + R1.x * run2) / room.x * 4.0, up2 = max(R1.y, 0.0) * run2 / room.x * 4.0, shop = floor(street / 1.7), in3 = abs(fract(street / 1.7) - 0.5) * 2.0, pick2 = h3(vec3(shop, 4.0, 9.0));
-    vec3 front = pick2 < 0.6 ? vec3(1.0, 0.62, 0.24) : pick2 < 0.74 ? vec3(1.0, 0.16, 0.1) : pick2 < 0.86 ? vec3(0.12, 0.42, 1.0) : pick2 < 0.94 ? vec3(1.0, 0.42, 0.08) : vec3(1.0, 0.82, 0.55); float lit1 = pow(1.0 - in3, 1.3) * 1.5 * exp(-up2 * 0.2) * step(0.0, R1.y) * step(R1.z, -0.05);
-    haze1 = (mix(vec3(0.07, 0.2, 0.52), vec3(0.62, 0.72, 0.86), day) * mix(1.0, 0.55, saturate(R.y)) * smoothstep(-0.3, 0.15, R.y) + front * lit1 * mix(3.0, 0.9, day)) * gloss; // the sky after sunset, and the shops below it
-    float size1 = room.x / 4.0; for (int i = 0; i < 8; i++) { vec2 side1 = vec2(i % 2 == 0 ? -1.0 : 1.0, (i < 4 ? -1.0 : 1.0) * (i % 4 < 2 ? 1.55 : 3.98)); if (abs(room.z) > 0.5 && side1.y * room.z < 0.0) continue; // the lanterns that hang over both sides
-      vec3 to = vec3(side1.x * 4.12, 0.98 + 0.055 * sin(tick * 1.1 + side1.x * 1.3 + side1.y * 2.1), side1.y) * size1 - spot3; float d2 = dot(to, to) / (size1 * size1), reach1 = smoothstep(26.0, 8.0, d2); if (reach1 <= 0.0) continue; to = normalize(to); float s1 = saturate(dot(N, normalize(to + V))), dark1 = 1.0;
-      if (!kerb && d2 < 14.0) { vec2 go = mat2(turn1.x, turn1.y, -turn1.y, turn1.x) * to.xz / max(to.y, 0.3) * DEEP * real.y; for (int j = 1; j <= 3; j++) { float up2 = (1.0 - high) * float(j) / 3.5; dark1 = min(dark1, 1.0 - 2.6 * max(STONE(uv + go * up2) - high - up2, 0.0)); } dark1 = max(dark1, 0.0); } // stones throw shadows away from the lamp
-      haze1 += vec3(1.0, 0.52, 0.15) * (0.5 * pow(s1, 60.0) + 3.2 * pow(s1, 500.0)) / (0.55 + 0.07 * d2) * reach1 * dark1 * calm1 * mix(0.3, 1.0, shut) * mix(1.0, 0.4, day); lit += own * vec3(1.0, 0.55, 0.2) * saturate(dot(N, to)) * dark1 * mix(0.2, 1.0, shut) * 11.0 * reach1 / (1.3 + d2 * (1.0 + 0.1 * d2)) * mix(1.0, 0.25, day); }
-    if (kerb) { gap = abs(run1 - floor(run1 + 0.5)); if (room.x - abs(run1) < 0.5) gap = 9.0; gap = min(gap, abs(abs(q.x) - abs(q.y)) * 0.7); float seam = 1.0 - 0.6 * smoothstep(0.022, 0.006, gap); diffuseColor.rgb *= seam; lit *= seam; haze1 *= seam; }
-    lit += haze1; }
-  else if (skin == 19) { // the court of a temple: large pale slabs and charcoal ones laid in fours, a scan of granite, polished like a mirror, with a few cherry petals lying on them
-    float day = smoothstep(0.02, 0.7, page.r), little = step(0.5, room.w), low = room.x; bool rim = deep > 1.5;
-    if (rim) { bool tall = abs(q.x) > abs(q.y); float run = tall ? q.y : q.x, x1 = abs(fract(run / 0.17) - 0.5) * 2.0; if (little > 0.5) { diffuseColor.rgb = vec3(0.095, 0.103, 0.122) * mix(0.6, 1.0, day) * mix(0.55, 1.3, 1.0 - x1 * x1); bump = (tall ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) * (fract(run / 0.17) - 0.5) * 0.9; roughnessFactor = 0.3; } else { if (max(abs(q.x), abs(q.y)) > room.x + 0.03) discard; diffuseColor.rgb = vec3(0.03, 0.028, 0.027); roughnessFactor = 0.9; } }
-    else {
-      float pale = 1.0 - step(0.5, deep); vec2 cell = floor(q), in1 = q - cell, who = vec2(0.0), side1 = in1 - 0.5; if (pale < 0.5) { who = floor(in1 * 2.0); side1 = (fract(in1 * 2.0) - 0.5) * 0.5; } vec2 far1 = (pale > 0.5 ? 0.5 : 0.25) - abs(side1), lean = far1.x < far1.y ? vec2(sign(side1.x), 0.0) : vec2(0.0, sign(side1.y)); float gap = min(far1.x, far1.y);
-      float k1 = h3(vec3(who + cell * 7.0, 5.0)), k2 = h3(vec3(who + cell * 7.0, 6.0)), w = fwidth(q.x) + fwidth(q.y); vec3 kind = pale > 0.5 ? vec3(0.6, 0.582, 0.555) : vec3(0.082, 0.087, 0.099); // one pale granite, one charcoal
-      float a1 = k2 * 6.283; mat2 r1 = mat2(cos(a1), -sin(a1), sin(a1), cos(a1)); vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)), look = textureGrad(scan, r1 * q * real.y + k1 * 7.0, r1 * dFdx(q) * real.y, r1 * dFdy(q) * real.y).rgb / mean1; look = mix(vec3(dot(look, vec3(0.333))), look, 0.35);
-      vec3 own = kind * mix(vec3(1.0), look, pale > 0.5 ? 1.0 : 1.15) * (0.95 + 0.1 * k2); own *= mix(vec3(0.36, 0.37, 0.56), vec3(1.0), day); float flat1 = smoothstep(0.006 - w * 0.3, 0.012 + w * 0.5, gap); own = mix(own * 0.24, own, flat1);
-      float foot = little > 0.5 ? 0.0 : texelFetch(feet, ivec2(clamp(floor(q + 4.0), 0.0, 7.0)), 0).r; diffuseColor.rgb = own; roughnessFactor = mix(0.5, 0.05 + 0.05 * k2, flat1); bump = lean * smoothstep(0.034, 0.006, gap) * 0.34 + (vec2(k1, k2) - 0.5) * 0.01;
-      float idea = floor(real.z + 0.5), calm1 = 1.0, leaf1 = 0.0; vec3 glow2 = vec3(0.0);
-      if (idea > 0.5) { vec2 m = in1 - 0.5; float g0 = min(0.5 - abs(m.x), 0.5 - abs(m.y)), id1 = h3(vec3(cell, 31.0)), rim1 = smoothstep(0.004 - w * 0.3, 0.012 + w * 0.5, g0), ww = w * 0.5; vec3 base1 = vec3(0.0), GOLD = vec3(0.83, 0.52, 0.17); flat1 = rim1; bump = (abs(m.x) > abs(m.y) ? vec2(sign(m.x), 0.0) : vec2(0.0, sign(m.y))) * smoothstep(0.034, 0.006, g0) * 0.34;
-        bool lacquer1 = pale < 0.5 && (idea < 1.5 || (idea > 4.5 && idea < 5.5));
-        if (lacquer1) { base1 = vec3(0.011, 0.0075, 0.0085); roughnessFactor = 0.06; // black lacquer, on some squares blossoms sprinkled in gold
-          if (id1 < 0.62) for (int i = 0; i < 4; i++) { float fi = float(i), size2 = mix(0.2, 0.085, fi / 3.0) * (0.85 + 0.3 * h3(vec3(cell, 40.0 + fi))); vec2 c2 = (vec2(h3(vec3(cell, 50.0 + fi)), h3(vec3(cell, 60.0 + fi))) - 0.5) * 0.62; vec2 d2 = m - c2; float r2 = length(d2) / size2, a2 = atan(d2.y, d2.x) + id1 * 6.0, pet = 0.56 + 0.44 * pow(abs(cos(a2 * 2.5)), 0.55) - 0.1 * smoothstep(0.9, 1.0, abs(cos(a2 * 2.5))), aw = ww / size2 * 1.2;
-            float in2 = smoothstep(aw, -aw, r2 - pet), line2 = smoothstep(0.05 + aw, 0.02, abs(r2 - pet + 0.04)), vein2 = smoothstep(0.1, 0.0, abs(sin(a2 * 2.5)) * r2) * step(0.18, r2) * step(r2, 0.55), heart2 = smoothstep(0.14 + aw, 0.14 - aw, r2); leaf1 = max(leaf1, max(max(line2, in2 * (i % 2 == 0 ? 0.32 + 0.5 * r2 * r2 : 0.1)), max(vein2 * 0.8, heart2)) ); } }
-        else if (idea < 1.5) { // tatami: woven rush, laid crosswise from square to square, with a cloth border
-          bool turn2 = mod(cell.x, 2.0) > 0.5; vec2 p2 = turn2 ? m.yx : m; float N2 = 30.0, k2a = 1.0 - smoothstep(0.3, 0.8, w * N2), rib = abs(fract(p2.y * N2) - 0.5) * 2.0, t2 = h3(vec3(floor(p2.y * N2), cell + 7.0)), over2 = step(0.5, fract(p2.x * 11.0 + 0.5 * mod(floor(p2.y * N2), 2.0)));
-          base1 = mix(vec3(0.43, 0.415, 0.2), vec3(0.6, 0.545, 0.3), 0.25 + 0.5 * t2 + 0.25 * n3(vec3(p2 * vec2(3.0, 60.0), id1 * 9.0))); base1 *= 1.0 - k2a * (0.42 * rib * rib + 0.1 * over2); roughnessFactor = 0.72; calm1 = 0.25; bump += (turn2 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (fract(p2.y * N2) - 0.5) * 0.5 * k2a;
-          float hem = smoothstep(0.405 - ww, 0.405 + ww, abs(p2.y)), di = abs(fract(p2.x * 9.0) - 0.5) + abs(abs(p2.y) - 0.4525) * 9.0; base1 = mix(base1, vec3(0.014, 0.017, 0.03), hem); leaf1 = hem * smoothstep(0.27 + w * 4.0, 0.27 - w * 4.0, di) * 0.9; }
-        else if (idea < 2.5) { // shoji: a hemp-leaf lattice of wood over paper with a lamp behind it; and dark polished wood
-          bool turn3 = mod(cell.x + cell.y * 0.0, 2.0) > 0.5; vec3 grain3 = plank1(turn3 ? m.yx : m, id1 * 31.0);
-          if (pale > 0.5) { const float B2 = 0.0092, F2 = 0.052; float d2 = lattice1(m), shut2 = g0 - F2, bar = max(smoothstep(B2 + ww, B2 - ww, d2), smoothstep(ww, -ww, shut2)), shade2 = smoothstep(B2 + 0.012, B2 - 0.004, lattice1(m + vec2(0.011, 0.013))) + smoothstep(0.02, -0.004, min(shut2, 0.5 - F2 - max(-m.x, -m.y) - 0.012)), fib = n3(vec3(q * vec2(17.0, 44.0), 3.0)) * 0.6 + n3(vec3(q * vec2(60.0, 21.0), 8.0)) * 0.4;
-            float round2 = shut2 < 0.0 ? 1.0 : 1.18 - 0.5 * smoothstep(0.0, B2, d2); vec3 wood1 = vec3(0.17, 0.066, 0.026) * mix(vec3(1.0), grain3, 0.8) * round2; // every bar is round on top and throws a small shadow on the paper
-            base1 = mix(vec3(0.8, 0.765, 0.68) * (0.95 + 0.07 * fib) * (1.0 - 0.3 * min(shade2, 1.0)), wood1, bar); roughnessFactor = mix(0.75, 0.24, bar); calm1 = mix(0.08, 0.5, bar); float lip2 = smoothstep(0.012, 0.0, abs(shut2)); bump += (abs(m.x) > abs(m.y) ? vec2(sign(m.x), 0.0) : vec2(0.0, sign(m.y))) * -lip2 * 0.3 * step(shut2, 0.002);
-            float lamp2 = 1.0 - 0.5 * dot(m, m) * 2.4; glow2 = mix(vec3(1.0, 0.5, 0.17) * (0.98 - 0.25 * min(shade2, 1.0)) * (0.92 + 0.1 * fib) * lamp2 * mix(0.9, 0.04, day), wood1 * 0.25 * (1.0 - day), bar) * rim1; }
-          else { base1 = vec3(0.046, 0.0165, 0.0085) * mix(vec3(1.0), grain3, 1.1) * (0.88 + 0.24 * id1); roughnessFactor = 0.1; calm1 = 0.62; } }
-        else if (idea < 3.5) { // kintsugi: porcelain, broken and mended with gold
-          base1 = pale > 0.5 ? vec3(0.7, 0.69, 0.665) : vec3(0.011, 0.013, 0.019); roughnessFactor = 0.07; vec2 c2 = m * 1.55 + id1 * 37.0; c2 += 0.1 * (vec2(n3(vec3(c2 * 5.0, 2.0)), n3(vec3(c2 * 5.0, 9.0))) - 0.5); vec4 bit = cells(c2); float wide2 = 0.02 + 0.022 * n3(vec3(q * 6.0, 4.0)); if (id1 > 0.18) { leaf1 = smoothstep(wide2 + w * 1.6, wide2 - w * 0.8, bit.x); base1 *= 1.0 - 0.3 * smoothstep(0.1, 0.02, bit.x); }
-          bump += vec2(bit.z, bit.w) * 0.02; }
-        else if (idea < 4.5) { // seigaiha: the sea as overlapping circles, glazed
-          vec2 p2 = in1 * 4.0; float row2 = floor((p2.y + 0.5) * 4.0), d2 = 9.0; vec2 to2 = vec2(0.0); for (int i = 0; i < 5; i++) { float r2 = row2 - float(i), sh = 0.5 * mod(r2, 2.0); vec2 c2 = vec2(floor(p2.x - sh + 0.5) + sh, r2 * 0.25); to2 = p2 - c2; d2 = length(to2) * 2.0; if (d2 < 1.0) break; }
-          float aw = w * 4.0, ring2 = abs(fract(d2 * 3.6 + 0.15) - 0.5) * 2.0, line2 = smoothstep(0.42 - aw * 3.6, 0.42 + aw * 3.6, ring2), edge2a = smoothstep(0.94 - aw, 0.98 + aw, d2); line2 = max(line2, edge2a); base1 = pale > 0.5 ? mix(vec3(0.7, 0.71, 0.7), vec3(0.07, 0.17, 0.42), (1.0 - line2) * 0.75) : mix(vec3(0.012, 0.032, 0.115), vec3(0.42, 0.53, 0.68), (1.0 - line2) * 0.7); base1 *= 0.86 + 0.14 * smoothstep(1.0, 0.2, d2);
-          roughnessFactor = 0.09; bump += normalize(to2 + 0.001) * (line2 - 0.5) * 0.16 * (1.0 - smoothstep(0.1, 0.35, aw)); }
-        else { // gold leaf: thin sheets laid three by three, each a little different, bright where they overlap
-          vec2 g2 = in1 * 3.0, c2 = floor(g2), f2 = fract(g2); float h2 = h3(vec3(c2 + cell * 3.0, 71.0)), seam2 = min(min(f2.x, 1.0 - f2.x), min(f2.y, 1.0 - f2.y)) + 0.05 * (n3(vec3(q * 14.0, 2.0)) - 0.5), wr = n3(vec3(q * 9.0 + h2 * 30.0, h2 * 9.0)); leaf1 = 0.62 + 0.16 * h2 + 0.12 * wr + 0.3 * smoothstep(0.045, 0.0, seam2); base1 = vec3(0.02, 0.012, 0.005); roughnessFactor = 0.32; bump += (vec2(h2, h3(vec3(c2 + cell * 3.0, 72.0))) - 0.5) * 0.07 + (vec2(wr, n3(vec3(q * 9.0 + 40.0, h2 * 9.0))) - 0.5) * 0.1; calm1 = 0.4; }
-        vec3 tone1 = mix(vec3(0.36, 0.37, 0.56), vec3(1.0), day); own = base1 * tone1 * mix(0.2, 1.0, rim1); leaf1 *= rim1; float str2 = 0.5 + 0.5 * n3(vec3(q * 0.8 + V.xz * 2.4, 8.0));
-        own = mix(own, GOLD * tone1 * 0.8, min(leaf1, 1.0)); diffuseColor.rgb = own; shiny = 0.75 * min(leaf1, 1.0); roughnessFactor = mix(roughnessFactor, 0.3, min(leaf1, 1.0)); lit += GOLD * tone1 * leaf1 * (0.14 + 0.5 * str2 * str2) + glow2; }
-      vec3 N = normalize(vec3(bump.x, 1.0, bump.y)), R = reflect(-V, N); float f1 = 0.035 + 0.965 * pow(1.0 - saturate(dot(N, V)), 5.0), side2 = smoothstep(0.35, 1.05, abs(q.x + R.x * 0.9) / low), crown = side2 * smoothstep(0.3, 0.62, n3(vec3(q * vec2(1.1, 1.5) + k1 * 0.3, 6.0)));
-      haze1 = flat1 * mix(mix(vec3(0.16, 0.14, 0.38), vec3(0.86, 0.92, 1.0), day) * (mix(0.05, 0.1, day) + 2.6 * f1), mix(vec3(0.5, 0.16, 0.4), vec3(1.0, 0.56, 0.74), day), crown * mix(0.08, 0.03, day)) * mix(0.8, 0.36, day) * calm1; lit += haze1;
-      for (int i = 0; i < 4; i++) { vec2 at1 = vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0); if (abs(room.z) > 0.5 && at1.y * room.z < 0.0) continue; vec3 to = vec3(at1.x * 4.24, 0.84, at1.y * 4.24) * low / 4.0 - vec3(q.x, 0.0, q.y); float d2 = dot(to, to); to = normalize(to); float s1 = saturate(dot(N, normalize(to + V))); lit += (1.0 - day) * (1.0 - 0.85 * little) * vec3(1.0, 0.07, 0.03) * (own * 15.0 / (0.5 + d2 * (0.6 + 0.08 * d2)) + 1.8 * flat1 * pow(s1, 160.0) / (0.6 + 0.2 * d2)); } // the red lanterns on the corners
-      for (int i = 0; i < 2; i++) { float size1 = 1.7 + 0.7 * float(i); vec2 p1 = q * size1 + float(i) * 13.7, c1 = floor(p1); float k3 = h3(vec3(c1, 1.0 + float(i))), want1 = mix(0.05, 0.4, smoothstep(0.55, 1.0, max(abs(q.x), abs(q.y)) / low)); if (k3 > want1) continue;
-        vec2 d1 = fract(p1) - 0.25 - 0.5 * vec2(h3(vec3(c1, 21.0)), h3(vec3(c1, 22.0))); float a2 = h3(vec3(c1, 23.0)) * 6.283, co = cos(a2), si = sin(a2); vec2 l1 = mat2(co, -si, si, co) * d1 / size1 / 0.082, l2 = mat2(co, -si, si, co) * (d1 / size1 - vec2(0.013, 0.016)) / 0.082;
-        #define PETAL(v) (length(vec2((v).x * (1.5 - 0.4 * (v).y), (v).y)) - 1.0 + 0.45 * smoothstep(0.32, 0.0, abs((v).x)) * smoothstep(0.5, 1.0, (v).y))
-        float f2 = PETAL(l1), w2 = max(fwidth(q.x) / 0.082 * 1.3, 0.03), on1 = smoothstep(w2, -w2, f2), shade1 = smoothstep(0.35, -0.35, PETAL(l2)) * (1.0 - on1); diffuseColor.rgb *= 1.0 - 0.4 * shade1; lit *= 1.0 - 0.4 * shade1;
-        vec3 pink1 = mix(vec3(0.9, 0.3, 0.52), vec3(1.0, 0.72, 0.83), saturate(0.5 + 0.55 * l1.y)); diffuseColor.rgb = mix(diffuseColor.rgb, pink1 * mix(vec3(0.5, 0.4, 0.62), vec3(0.95), day), on1); lit *= 1.0 - on1; haze1 *= 1.0 - on1; roughnessFactor = mix(roughnessFactor, 0.6, on1); bump = mix(bump, l1 * 0.12, on1); } } }
-  else if (skin == 20) { // two robots: every player has silver on one hand and gold on the other, both brushed, with squares of black glossy plastic between, and around it all a ticker of real lamps that moves by whole lamps
-    float day = smoothstep(0.02, 0.7, page.r), low = room.x, little = step(0.5, room.w), gold = step(0.0, q.x); bool rim = deep > 1.5; vec3 up1 = inverseTransformDirection(normalize(vNormal), viewMatrix), metal1 = mix(vec3(0.73, 0.755, 0.79), vec3(0.86, 0.57, 0.2), gold); bool mirror1 = false; float edge2 = 0.0; vec2 bend2 = vec2(0.0);
-    if (rim) {
-      vec2 box = abs(q) - (room.x - room.y); float out1 = length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y, face = cameraPosition.z < 0.0 ? -1.0 : 1.0, P1 = mix(0.0335, 0.05, little), v1 = (out1 - mix(0.04, 0.03, little)) / P1, rows = mix(9.0, 5.0, little), aa = (fwidth(q.x) + fwidth(q.y)) * 0.5 / P1; vec2 p = q * face; bool sides1 = abs(p.x) > abs(p.y);
-      float inside = min(v1, rows - v1), row = v1, C1 = room.x - room.y, R1 = room.y + 0.19, s1 = p.x, turn1 = 1.5708 * R1; bool over1 = abs(p.x) < C1 && p.y < 0.0; // it runs down one side, past you and up the other, and round the corners as a bent strip does: measured along its middle line. The far side stands upright for you too
-      if (over1) row = rows - v1; else if (abs(p.x) >= C1) s1 = sign(p.x) * (p.y > C1 ? C1 + R1 * atan(abs(p.x) - C1, p.y - C1) : p.y > -C1 ? C1 + turn1 + C1 - p.y : 3.0 * C1 + turn1 + R1 * atan(-C1 - p.y, abs(p.x) - C1));
-      if (inside > 0.0 && up1.y > 0.9) {
-        float col = floor(s1 / P1), r1 = floor(row), on1; float away1 = abs(col + 0.5) + (over1 ? 420.0 : 0.0), moved = floor(tick * 13.0); bool line9 = away1 < tape2.x && away1 >= tape2.y; float at1 = line9 ? mod(col + tape2.z - tape1.z, tape1.y) : mod(col - moved + (over1 ? 77.0 : 0.0), tape1.x);
-        on1 = little > 0.5 ? 1.0 : r1 > 0.5 && r1 < 7.5 ? texelFetch(waves, ivec2(int(at1), int(r1) - 1 + (line9 ? 7 : 0)), 0).r : 0.0; if (little < 0.5) { float edge9 = min(abs(away1 - tape2.x + 2.0), tape2.y > 0.0 ? abs(away1 - tape2.y + 2.0) : 9.0); if (edge9 < 2.0 && tape2.x > 0.0) on1 = 1.0; } // a bar of light opens the line and closes it
-        if (!sides1) gold = step(0.0, (col + 0.5) * face); // no letter is cut through the middle of a lamp
-        float d1 = length(vec2(fract(s1 / P1), fract(row)) - 0.5), dot1 = mix(smoothstep(0.44 + aa * 0.6, 0.38 - aa * 0.6, d1), 0.56, smoothstep(0.4, 0.9, aa)), hot1 = smoothstep(0.32, 0.0, d1); vec3 hue1 = gold > 0.5 ? rainbow(fract(col * 0.011 - floor(tick * 13.0) * 0.0035)) + 0.04 : vec3(1.0, 0.055, 0.03);
-        diffuseColor.rgb = vec3(0.006); roughnessFactor = 0.2; lit = (hue1 * (0.95 + 0.25 * hot1) + 0.22 * hot1) * on1 * dot1 * smoothstep(0.0, 0.6, inside + 0.4) + vec3(0.02, 0.02, 0.023) * dot1; lit *= mix(1.15, 1.0, day); }
-      else { mirror1 = true; edge2 = max(up1.y > 0.9 ? smoothstep(-0.4, 0.0, inside) : 0.0, sides1 ? 0.0 : smoothstep(0.012, 0.005, abs(q.x))); } }
-    else {
-      vec2 in1 = fract(q), mid = in1 - 0.5, far = min(in1, 1.0 - in1); float gap = min(far.x, far.y); vec2 toward = far.x < far.y ? vec2(sign(mid.x), 0.0) : vec2(0.0, sign(mid.y));
-      if (deep < 0.5) { mirror1 = true; bend2 = toward * smoothstep(0.03, 0.008, gap) * 0.3; edge2 = smoothstep(0.012, 0.004, gap); }
-      else { // black glossy plastic. The lamps behind it only show in the rings that run out where a piece lands
-        const float N1 = 13.0; vec2 g1 = in1 * N1, c1 = floor(g1), tile = floor(q) + (c1 + 0.5) / N1; float aa = fwidth(q.x) * N1, dot1 = mix(smoothstep(0.4 + aa * 0.5, 0.34 - aa * 0.5, length(fract(g1) - 0.5)), 0.4, smoothstep(0.4, 1.0, aa)), hit = 0.0, inset = step(0.5, min(c1.x, c1.y)) * step(max(c1.x, c1.y), N1 - 1.5);
-        for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0) { float front = distance(tile, beats[i].xy) - beats[i].z * 4.2; hit += exp(-front * front * (front > 0.0 ? 30.0 : 5.0)) * exp(-beats[i].z * 1.5); }
-        vec3 hue1 = gold > 0.5 ? rainbow(fract((tile.x + 4.0) * 0.125 + 0.02)) + 0.04 : vec3(1.0, 0.055, 0.03);
-        diffuseColor.rgb = vec3(0.0075, 0.0075, 0.009); roughnessFactor = 0.09; bump = toward * smoothstep(0.04, 0.008, gap) * 0.35; lit = hue1 * min(hit * 1.2, 1.2) * dot1 * inset + vec3(0.62, 0.7, 0.86) * mix(0.55, 1.0, day) * 0.026 * sheen(V, (vec2(one, h3(vec3(square, 8.0))) - 0.5) * 0.12 + vec2(0.1 * sin(tick * 0.31), 0.0)) * (1.0 - 0.5 * length(mid));
-        #ifdef USE_ENVMAP
-          float side = 1.0 - saturate(dot(normalize(vNormal), normalize(vViewPosition))); haze1 = getIBLRadiance(normalize(vViewPosition), normalize((viewMatrix * vec4(bump.x + mid.x * 0.05, 1.0, bump.y + mid.y * 0.05, 0.0)).xyz), 0.12) * (0.045 + 0.7 * pow(side, 4.0)) * mix(0.6, 1.0, day); lit += haze1; // the room lies on it as on a black phone
-        #endif
-      } }
-    if (mirror1) { // brushed metal, the scan of the Silver board. Its fine lines smear the light into a streak across them, which moves as you look around; every sheet lies a hair differently
-      bool tall = rim && abs(q.x) > abs(q.y); vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q; vec2 away = rim ? vec2(tall ? 0.37 : 0.0, sign(tall ? q.x : q.y) * 0.21) : vec2(one, h3(vec3(square, 8.0))) * 7.0, g1 = p * 0.5 + away, g2 = p * vec2(0.22, 1.5) + away.yx; float mean1 = max(textureLod(scan, vec2(0.5), 12.0).g, 0.004), look = texture2D(scan, g1).g / mean1, line1 = texture2D(scan, g2).g / mean1;
-      float t1 = rim ? 0.0 : (h3(vec3(square, 11.0)) - 0.5) * 0.3, x1 = (tall ? V.z - 0.45 : V.x) + t1 + (line1 - 1.0) * 0.22, streak = exp(-x1 * x1 * 16.0) + 0.45 * exp(-(x1 - 0.42) * (x1 - 0.42) * 26.0) + 0.3 * exp(-(x1 + 0.46) * (x1 + 0.46) * 26.0);
-      metal1 = mix(metal1, pow(metal1, vec3(1.25)), day); diffuseColor.rgb = metal1 * mix(0.5, 0.66, day) * clamp(mix(1.0, look, 1.25) * mix(1.0, line1, 0.7), 0.3, 1.5) * (rim ? 1.0 : 0.94 + 0.12 * h3(vec3(square, 5.0))) * (1.0 - 0.8 * edge2); roughnessFactor = clamp(0.36 + (1.0 - look) * 0.2, 0.2, 0.6); shiny = 1.0; bump = bend2 + vec2(0.0, (line1 - 1.0) * 0.12);
-      lit = diffuseColor.rgb * (mix(0.13, 0.05, day) + 0.62 * streak) + mix(vec3(1.0), metal1, 0.6) * streak * streak * 0.06 * (1.0 - edge2); } }
-  else if (skin == 18) { // Copacabana: squares of dry and of wet sand, and around them the wave pavement of the promenade in small hand-cut stones
-    float day = smoothstep(0.02, 0.7, page.r);
-    if (deep > 1.5) {
-      // the stones lie in rows that follow the wave, as the masons lay them: each point looks for the nearest line, then counts rows away from it and stones along it
-      const float WIDE = 0.25, HIGH = 0.208, ROW = 0.043, LEN = 0.048, K = 8.638701; float b0 = room.x - room.y; vec2 box = abs(q) - b0; float out1 = length(max(box, 0.0)) + min(max(box.x, box.y), 0.0) - room.y, run = promenade(q, b0), wideness = 0.5 * length(vec2(promenade(q + vec2(0.004, 0.0), b0) - promenade(q - vec2(0.004, 0.0), b0), promenade(q + vec2(0.0, 0.004), b0) - promenade(q - vec2(0.0, 0.004), b0))) / 0.004, fan = wideness > 1.6 ? 1.0 : clamp(wideness, 0.22, 1.6); // fan: how much the pattern is spread out here, so that distances and stones keep their true size
-      float mid1 = (out1 - 0.33) / 0.33, swell = 0.04 + 0.12 * max(0.0, 1.0 - mid1 * mid1); // the outer bend is pushed towards the corner until it is round
-      #define FROM(r) (mod(r, 8.000628) - 4.000314)
-      #define PUSH(r) (swell * exp(-FROM(r) * FROM(r) / 0.0256))
-      #define BOW(r) (0.07 * cos(3.0 * (r) * K) - cos((r) * K) + PUSH(r) / HIGH)
-      float hand = 0.007 * (n3(vec3(q * 9.0, 3.0)) - 0.5), v = out1 + hand - 0.256 + 0.5 * WIDE, u = (v + HIGH * BOW(run)) / WIDE, band = floor(u), best = 9.0, other = 9.0, foot = run, mine = band; for (int i = 0; i < 2; i++) { float id = band + float(i), r = run; for (int j = 0; j < 4; j++) { float s1 = HIGH * K * (0.21 * sin(3.0 * r * K) - sin(r * K)) * fan + PUSH(r) * 2.0 * FROM(r) / 0.0256 * fan, e = v - (id * WIDE - HIGH * BOW(r)); r += fan * clamp(((run - r) / fan + e * s1) / (1.0 + s1 * s1), -0.12, 0.12); } float d = length(vec2((run - r) / fan, v - (id * WIDE - HIGH * BOW(r)))); if (d < best) { other = best; best = d; foot = r; mine = id; } else other = d; }
-      // studied on the picture: one neat row hugs every line, and the inside is filled freely with uneven four-sided stones, wide sandy joints between them
-      float thick = best + other, wide1 = thick < 3.0 * ROW ? thick * 0.5 : ROW, w = max(length(dFdx(q)), length(dFdy(q))), upright = 1.0 - smoothstep(0.5, 0.8, inverseTransformDirection(normalize(vNormal), viewMatrix).y), gap = 0.0; vec3 id3;
-      if (best < wide1) { float key = band * 17.0 + mine * 5.0, along1 = (1.5663 * foot + -0.7142 / (2.0 * K) * sin(2.0 * foot * K) + 0.1413 / (4.0 * K) * sin(4.0 * foot * K)) / LEN * (fan < 0.38 ? 3.0 : fan < 0.7 ? 2.0 : 1.0), c = floor(along1), slant = (best / wide1 - 0.5) * 0.3;
-        #define JOIN(c) ((c) + 0.6 * (h3(vec3(c, key, 4.0)) - 0.5) + slant * (h3(vec3(c, key, 6.0)) - 0.5))
-        float jl = JOIN(c), jr = JOIN(c + 1.0); if (along1 < jl) { c -= 1.0; jr = jl; jl = JOIN(c); } else if (along1 > jr) { c += 1.0; jl = jr; jr = JOIN(c + 1.0); } id3 = vec3(c, key, 1.0); gap = min(min(along1 - jl, jr - along1) * LEN, min(best, wide1 - best + 0.006 * (h3(vec3(c, key, 8.0)) - 0.4))); }
-      else { vec2 g = q / 0.048 + 1.5 * (vec2(n3(vec3(q * 5.0, 21.0)), n3(vec3(q * 5.0, 33.0))) - 0.5), c0 = floor(g); gap = -9.0;
-        #define CORNER(o) ((o) + 0.62 * (vec2(h3(vec3(o, 3.0)), h3(vec3(o, 12.0))) - 0.5))
-        for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = c0 + vec2(x, y), A1 = CORNER(o), B1 = CORNER(o + vec2(1.0, 0.0)), C1 = CORNER(o + vec2(1.0, 1.0)), D1 = CORNER(o + vec2(0.0, 1.0)), e; float d = 9.0; e = normalize(B1 - A1); d = min(d, dot(g - A1, vec2(-e.y, e.x))); e = normalize(C1 - B1); d = min(d, dot(g - B1, vec2(-e.y, e.x))); e = normalize(D1 - C1); d = min(d, dot(g - C1, vec2(-e.y, e.x))); e = normalize(A1 - D1); d = min(d, dot(g - D1, vec2(-e.y, e.x))); if (d > gap) { gap = d; id3 = vec3(o, 2.0); } } gap = min(gap * 0.048, best - wide1); }
-      // both edges start with a row of whole stones, a whole number of them in every quarter, each in one colour: no edge ever cuts through a stone
-      #define BULGE(d) (3.0 / (d.x + d.y + sqrt((d.x + d.y) * (d.x + d.y) + 3.0 * (d.x - d.y) * (d.x - d.y)))) // the corner of the board is not a true circle, it bulges a little
-      bool outer1 = out1 > 0.25; float near1 = outer1 ? 0.541 : -0.026; if (box.x > 0.0 && box.y > 0.0) near1 = (room.y + near1) * BULGE(normalize(box)) - room.y; float deep1 = outer1 ? near1 - out1 : out1 - near1, wide2 = 0.043;
-      if (deep1 > wide2) gap = min(gap, deep1 - wide2);
-      else { vec2 way1 = vec2(q.x < 0.0 ? -1.0 : 1.0, q.y < 0.0 ? -1.0 : 1.0); float mid2 = (outer1 ? 0.541 : -0.026) + (outer1 ? -0.5 : 0.5) * wide2, rad = room.y + mid2, whole = 2.0 * b0 + 1.570796 * rad, many = outer1 ? 181.0 : 164.0, pace = whole / many, s2 = box.y <= 0.0 ? abs(q.y) : box.x <= 0.0 ? whole - abs(q.x) : b0 + rad * atan(box.y, box.x), at2 = s2 / pace, c = min(floor(at2), many - 1.0), key = way1.x * 3.0 + way1.y * 7.0 + (outer1 ? 50.0 : 80.0);
-        #define SEAM(c) ((c) + ((c) < 0.5 || (c) > many - 0.5 ? 0.0 : 0.5 * (h3(vec3(c, key, 4.0)) - 0.5)))
-        float jl = SEAM(c), jr = SEAM(c + 1.0); if (at2 < jl) { c -= 1.0; jr = jl; jl = SEAM(c); } else if (at2 > jr) { c += 1.0; jl = jr; jr = SEAM(c + 1.0); }
-        id3 = vec3(c, key, 3.0); gap = min(min(at2 - jl, jr - at2) * pace, min(deep1, wide2 - deep1));
-        float s3 = 0.5 * (jl + jr) * pace, turn2 = (s3 - b0) / rad; vec2 heart = way1 * (s3 < b0 ? vec2(b0 + rad, s3) : s3 > whole - b0 ? vec2(whole - s3, b0 + rad) : b0 + rad * vec2(cos(turn2), sin(turn2)) * BULGE(vec2(cos(turn2), sin(turn2))));
-        float run2 = promenade(heart, b0), mid3 = (mid2 - 0.33) / 0.33; swell = 0.04 + 0.12 * max(0.0, 1.0 - mid3 * mid3); band = floor((mid2 - 0.256 + 0.5 * WIDE + HIGH * BOW(run2)) / WIDE); best = 9.0; } // the colour is the one under the middle of the stone
-      float k1 = h3(id3 + vec3(0.0, 0.0, 20.0)), k2 = h3(id3 + vec3(0.0, 0.0, 40.0)), k3 = h3(id3 + vec3(0.0, 0.0, 60.0)), black = mix(0.5, mod(band, 2.0), clamp(best / max(w, 1e-4), 0.0, 1.0)), rough1 = 0.0026 * (n3(vec3(q * 70.0, 4.0)) - 0.5), cut1 = 0.0021 + 0.0018 * k3 * k3, stone1 = smoothstep(cut1 - w * 0.35, cut1 + 0.0012 + w * 0.35, gap + rough1), shoulder = smoothstep(cut1, cut1 + 0.007, gap + rough1);
-      vec2 wall1 = vec2(run, vTall); float speck = texture2D(scan, mix(q * 0.9 + k2, wall1 * 0.8, upright)).a - 0.5, chip = texture2D(scan, mix(q * 2.6 + k1, wall1 * 2.1, upright)).a - 0.5; vec3 white1 = mix(vec3(0.9, 0.885, 0.85), vec3(0.66, 0.645, 0.61), k1 * k1 * k1) * (0.92 + 0.1 * k2), black1 = mix(vec3(0.042, 0.043, 0.047), vec3(0.1, 0.1, 0.103), k1 * k1); vec3 one1 = mix(white1, black1, black) * (1.0 + 0.2 * speck + 0.25 * chip) * mix(0.74, 1.0, shoulder), sandy = mix(vec3(0.34, 0.32, 0.28), vec3(0.22, 0.208, 0.185), black) * (1.0 + 0.6 * chip);
-      diffuseColor.rgb = mix(mix(sandy, one1, stone1), vec3(0.46, 0.45, 0.425) * (1.0 + 0.2 * speck + 0.12 * chip), upright) * mix(vec3(0.15, 0.19, 0.3), vec3(1.0), day); roughnessFactor = mix(0.95, 0.5 + 0.25 * k2, stone1 * (1.0 - upright));
-      bump = (vec2(k1, k3) - 0.5) * 0.2 * stone1 * (1.0 - upright); }
-    else {
-      #define SAND1(p) texture2D(prints, ((p) + 4.0) / 8.0).r
-      #define SAND(p) (0.25 * (SAND1((p) + vec2(0.042, 0.016)) + SAND1((p) + vec2(-0.016, 0.042)) + SAND1((p) + vec2(-0.042, -0.016)) + SAND1((p) + vec2(0.016, -0.042))))
-      float real1 = 1.0 - step(0.5, room.w); vec2 low = V.xz / max(V.y, 0.35), p = q; float deep1 = real1 * SAND(q) / 32.0; p = q + low * -deep1 * 0.8; deep1 = real1 * SAND(p) / 32.0; // you look down into the prints. Their shape comes from sand.js
-      vec2 at8 = p * 0.21 + 0.13, gx = dFdx(q) * 0.21, gy = dFdy(q) * 0.21; vec4 look = textureGrad(scan, at8, gx, gy); vec3 mean1 = max(textureLod(scan, vec2(0.5), 12.0).rgb, vec3(0.004)); const float E = 0.0032; vec2 rise = vec2(textureGrad(scan, at8 + vec2(E, 0.0), gx, gy).a - textureGrad(scan, at8 - vec2(E, 0.0), gx, gy).a, textureGrad(scan, at8 + vec2(0.0, E), gx, gy).a - textureGrad(scan, at8 - vec2(0.0, E), gx, gy).a) / (2.0 * E) * 0.21 * 0.034;
-      const float C = 0.034; vec2 dent = real1 * vec2(SAND(p + vec2(C, 0.0)) - SAND(p - vec2(C, 0.0)), SAND(p + vec2(0.0, C)) - SAND(p - vec2(0.0, C))) / (64.0 * C); vec2 slope3 = rise + dent;
-      float g3s = h3(vec3(floor(q * 170.0), 15.0)), g1 = h3(vec3(floor(q * 170.0), 3.0)), g2 = h3(vec3(floor(q * 170.0), 8.0)); vec2 drift = (vec2(n3(vec3(q * 2.3, 1.0)), n3(vec3(q * 2.3, 7.0))) - 0.5) * 0.15 + (vec2(n3(vec3(q * 7.0, 2.0)), n3(vec3(q * 7.0, 5.0))) - 0.5) * 0.07 + (vec2(n3(vec3(q * 21.0, 2.0)), n3(vec3(q * 21.0, 5.0))) - 0.5) * 0.026, at9 = q + drift, near9 = clamp(floor(at9 + 0.5), vec2(1.0 - room.x), vec2(room.x - 1.0)), far9 = smoothstep(0.0, 0.05 + 0.05 * n3(vec3(q * 3.1, 9.0)), abs(at9 - near9)), tile = clamp(floor(at9), vec2(-room.x), vec2(room.x - 1.0)); float damp1 = 0.5 + 0.5 * (mod(tile.x + tile.y, 2.0) * 2.0 - 1.0) * far9.x * far9.y; damp1 = clamp(damp1 + (look.a - 0.5) * 0.9 * (1.0 - abs(2.0 * damp1 - 1.0)), 0.0, 1.0); if (room.w > 0.5) damp1 = step(0.5, deep); // it slides down unevenly and settles first in the hollows, so the border is soft
-      float sun1 = dot(slope3, vec2(0.62, 0.58)), hollow = clamp(1.0 + min(deep1, 0.0) * 5.5, 0.45, 1.0); vec3 own = mix(pal[0], pal[1], damp1) * mix(vec3(1.0), look.rgb / mean1, 0.9) * (0.93 + 0.14 * g2) * (0.93 + 0.14 * look.a) * hollow * clamp(1.0 + sun1 * 1.5, 0.5, 1.45); // low sun: every ripple has a bright and a dark side
-      diffuseColor.rgb = own * mix(mix(vec3(0.3, 0.46, 0.95), vec3(0.15, 0.24, 0.52), damp1), vec3(1.0), day); float glint = step(0.985, h3(vec3(floor(q * 95.0), 12.0))) * pow(0.5 + 0.5 * sin(tick * (0.5 + g1) + g2 * 90.0 + dot(V.xz, vec2(37.0, 53.0))), 12.0); lit += glint * mix(vec3(0.1, 0.14, 0.24), vec3(0.4, 0.36, 0.28), day); // single grains catch the light
-      lit += (1.0 - day) * vec3(0.05, 0.085, 0.19) * pow(clamp(0.5 + sun1 * 1.6, 0.0, 1.0), 2.0) * (1.0 - 0.5 * damp1); bump = -clamp(slope3, -0.8, 0.8); roughnessFactor = mix(0.95, 0.68, damp1); } }
-  else if (skin == 6) { // a frozen lake: squares of clear ice between squares of fresh snow
-    vec3 own = diffuseColor.rgb, ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.76); vec2 dive = ray.xz / max(-ray.y, 0.3); bool rim = deep > 1.5; float day = mix(0.4, 1.0, smoothstep(0.02, 0.7, page.r));
-    vec2 in1 = fract(q), far = min(in1, 1.0 - in1); vec2 open1 = inner(square, in1); float gap = rim ? 1.0 : min(open1.x, open1.y), flat1 = rim ? inverseTransformDirection(normalize(vNormal), viewMatrix).y : 1.0;
-    vec2 slide = V.xz / max(V.y, 0.35), at = q; vec2 home = rim ? vec2(0.0) : square; float mine = deep < 0.5 || rim ? 1.0 : -1.0, blur = max(log2(max(length(dFdx(q)), length(dFdy(q))) * 256.0) + 0.5, 1.0), high = 0.0, shut = 0.0; const vec2 SUN = vec2(-0.42, 0.37);
-    if (flat1 > 0.97) { // walk down along the line of sight until it meets the snow, so near lumps really cover what is behind them
-      float before = DEEP, gone = 0.0, h = 0.0, level = DEEP; for (int i = 1; i <= 12; i++) { level = DEEP * (1.0 - float(i) / 12.0); h = heap(q + slide * level, home, mine, blur); if (h > level) { float k = (before - gone) / max(before - gone + h - level, 1e-4); high = mix(before, level, k); break; } before = level; gone = h; }
-      if (high < 0.012) high = 0.0; at = q + slide * high;
-      for (int i = 1; i <= 5; i++) { float up = DEEP * float(i) / 5.0; shut = max(shut, (heap(at + SUN * 1.5 * up, home, mine, blur) - high - up * 0.8) / 0.035); } shut = clamp(shut, 0.0, 1.0); } // does a lump stand between here and the sun
-    if (deep < 0.5) own = vec3(0.028, 0.212, 0.423); // ice also lies under the rims of the snow squares
-    if (high > 0.0) { // snow: white in the sun, sky blue away from it. Its whole form is the scan, nothing is drawn on
-      float e = 0.018, h0 = heap(at, home, mine, blur); vec2 rise = vec2(heap(at + vec2(e, 0.0), home, mine, blur) - h0, heap(at + vec2(0.0, e), home, mine, blur) - h0) / e; vec2 broad = vec2(heap(at + vec2(0.05, 0.0), home, mine, blur + 2.5) - heap(at - vec2(0.05, 0.0), home, mine, blur + 2.5), heap(at + vec2(0.0, 0.05), home, mine, blur + 2.5) - heap(at - vec2(0.0, 0.05), home, mine, blur + 2.5)) / 0.1; rise = mix(rise, broad, 0.45); float facing = (1.0 - 1.7 * dot(rise, SUN)) / sqrt(1.0 + dot(rise, rise)), low = smoothstep(0.55, 0.15, high / DEEP), sky = clamp(clamp((1.18 - facing) * 0.85, 0.0, 0.8) + shut * 0.22 + smoothstep(0.75, 0.3, high / DEEP) * 0.3, 0.0, 1.0);
-      diffuseColor.rgb = sky < 0.4 ? mix(vec3(0.62, 0.63, 0.635), vec3(0.5, 0.6, 0.73), sky / 0.4) : mix(vec3(0.5, 0.6, 0.73), vec3(0.3, 0.46, 0.7), (sky - 0.4) / 0.6); lit = vec3(0.16, 0.42, 0.62) * (0.16 * low + 0.05 * sky) * day + vec3(0.02, 0.05, 0.11) * (1.0 - day); // what went in comes out bluer, most of all where the snow is thin
-      vec2 w = at * 7.0, g = floor(w); float star = step(0.945, h3(vec3(g, 2.0))) * smoothstep(0.14, 0.08, distance(fract(w), 0.2 + 0.6 * vec2(h3(vec3(g, 3.0)), h3(vec3(g, 4.0))))) * (0.6 + 0.4 * pow(0.5 + 0.5 * sin(23.0 * dot(V, leaning(h3(vec3(g, 5.0)) * 70.0))), 3.0)); lit += star * vec3(1.3, 1.45, 1.6) * day; // two or three stray crystals on a square
-      roughnessFactor = 0.9; bump = -rise * 0.22; } // light goes through the thin rim and comes out blue
-    else { // ice: the same cracks read again and again further down the line of sight, so every crack is a wall that goes down into it
-      bool tall = rim && abs(q.x) > abs(q.y); vec2 p = (rim ? (tall ? vec2(q.x - vTall, q.y) : vec2(q.x, q.y - vTall)) : q) + 9.3, dx = dFdx(p), dy = dFdy(p); float K = rim ? 0.095 : 0.17; vec3 skin1 = frozen(p * K, dx * K, dy * K); vec2 soft = vec2(0.022, 0.0);
-      float top = frozen(p * K, dx * K * 0.6, dy * K * 0.6).g, blurred = frozen(p * K, soft, soft.yx).g, under = frozen((p + dive * 0.2) * K * 1.3 + 0.4, dx * 0.35, dy * 0.35).g, open = 1.0;
-      vec3 black = own * vec3(0.05, 0.1, 0.17), deepBlue = own * vec3(0.3, 0.62, 0.8), cyan = own * vec3(1.9, 2.3, 1.9) + vec3(0.01, 0.06, 0.08), pale = vec3(0.8, 0.94, 1.0), walls = vec3(0.0);
-      float plate = smoothstep(0.3, 0.62, blurred) * 0.65 + smoothstep(0.3, 0.75, under) * 0.35, shine = smoothstep(0.62, 0.95, top * 0.75 + under * 0.25);
-      for (int i = 0; i < 10; i++) { float t = float(i) / 9.0, c = smoothstep(0.32, 0.52, sqrt(textureLod(scan, (p + dive * 0.17 * t) * K * 1.25, 1.8).r)) * mix(0.5, 0.16, t); walls += open * c * (t < 0.5 ? mix(pale, cyan, t * 2.0) : mix(cyan, deepBlue, t * 2.0 - 1.0)); open *= 1.0 - c; } // a crack is white at the surface, then cyan, then blue, then gone in the black
-      diffuseColor.rgb = mix(black, deepBlue, smoothstep(0.12, 0.7, plate)); diffuseColor.rgb = mix(diffuseColor.rgb, cyan, smoothstep(0.62, 1.0, plate) * 0.6 + shine * 0.35); diffuseColor.rgb = mix(diffuseColor.rgb, pale, smoothstep(0.1, 0.2, top - blurred) * 0.7); // few clean steps of colour
-      diffuseColor.rgb = diffuseColor.rgb * open + walls; lit = vec3(0.01, 0.14, 0.2) * (smoothstep(0.45, 0.85, blurred) + 0.5 * smoothstep(0.5, 0.9, under)) * mix(0.8, 1.0, day); // light that went into the ice and comes back out at the cracks
-      float edge1 = gap; if (rim) { vec2 box = abs(q) - (room.x - room.y); edge1 = 0.3 - 0.27 * smoothstep(0.99, 0.8, flat1) * smoothstep(0.1, 0.5, flat1); diffuseColor.rgb *= 0.62; lit *= 0.6; }
-      float frost = smoothstep(0.42, 0.95, exp(-edge1 * 11.0) * (rim ? 0.95 : 0.45) + (skin1.g - 0.42) * 0.6); // frost creeps in from the snow around it
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 0.99) * mix(0.35, 1.0, day), frost * 0.72); lit *= 1.0 - 0.7 * frost; roughnessFactor = mix(0.05, 0.75, frost);
-      vec2 r1 = p * 0.42, r2 = mat2(0.54, 0.84, -0.84, 0.54) * p * 0.71 + 0.3; const float E = 0.0016; float a0 = textureGrad(scan, r1, dx * 0.34, dy * 0.34).a, b0 = textureGrad(scan, r2, dx * 0.57, dy * 0.57).a, worn = smoothstep(0.44, 0.74, sqrt(textureLod(scan, p * 0.115 + 0.55, 4.0).g)), near = rim ? 0.0 : exp(-gap * 11.0), wear = clamp(0.1 + 0.25 * worn + 0.6 * near, 0.0, 1.0);
-      float dense = textureLod(scan, r1 * 1.7, 3.5).a, rasp = clamp((a0 + 0.7 * b0) * wear, 0.0, 1.0), haze = clamp((worn * 0.12 + near * 0.6) * (0.3 + 1.4 * dense), 0.0, 0.42);
-      vec2 groove = vec2(textureGrad(scan, r1 + vec2(E, 0.0), dx * 0.34, dy * 0.34).a, textureGrad(scan, r1 + vec2(0.0, E), dx * 0.34, dy * 0.34).a) - a0; bump = -groove * 0.9 * wear;
-      float white = clamp(haze + rasp * 0.5, 0.0, 0.7); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.1, 0.5, 0.85), vec3(0.72, 0.88, 0.97), smoothstep(0.0, 0.45, white)) * mix(0.65, 1.0, day), white); // thin wear stays blue, so nothing turns grey
-      lit *= 1.0 - 0.6 * haze; roughnessFactor = clamp(max(roughnessFactor, 0.06 + haze * 0.75 + rasp * 0.25), 0.0, 1.0);
-      #ifdef USE_ENVMAP
-        vec3 upward = rim ? normalize(vNormal) : normalize((viewMatrix * vec4(bump.x * 0.6, 1.0, bump.y * 0.6, 0.0)).xyz); float side = 1.0 - saturate(dot(upward, normalize(vViewPosition))); lit += getIBLRadiance(normalize(vViewPosition), upward, roughnessFactor) * vec3(0.25, 0.7, 1.0) * (0.03 + 0.5 * side * side) * (1.0 - 0.7 * haze); // the light of the room in the ice
-      #endif
-      { vec2 box = abs(q); float line = abs(max(box.x, box.y) - room.x); diffuseColor.rgb *= 1.0 - 0.4 * smoothstep(0.02, 0.006, line); } diffuseColor.rgb *= 1.0 - 0.5 * shut; lit *= 1.0 - 0.5 * shut; } } // the snow shades the ice next to it
-  else if (skin == 9) { // a satellite: gold foil blankets, solar cells under glass, brushed titanium. No painted lines: every edge is only a bend in the surface
-    float day = smoothstep(0.02, 0.7, page.r); vec2 in1 = fract(q), far = min(in1, 1.0 - in1), side1 = step(0.5, in1) * 2.0 - 1.0; float gap = min(far.x, far.y), w = 0.7 * (fwidth(q.x) + fwidth(q.y));
-    if (deep > 1.5) { bool tall = abs(q.x) > abs(q.y); vec2 p = tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall); float mean1 = max(textureLod(scan, vec2(0.5), 12.0).g, 0.01), brush = textureGrad(scan, p * 0.34, dFdx(p) * 0.34, dFdy(p) * 0.34).g / mean1, fine1 = textureGrad(scan, p * 0.9 + 0.3, dFdx(p) * 0.9, dFdy(p) * 0.9).g / mean1, up1 = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
-      float corner = length(max(abs(q) - 2.6, 0.0)) / 2.5, heat1 = clamp(corner * corner * 0.95 + 0.4 * (1.0 - up1) * smoothstep(0.1, 0.8, corner + 0.35 * n3(vec3(p * 0.7, 2.0))) + 0.12 * (n3(vec3(p * vec2(1.1, 3.0), 5.0)) - 0.5), 0.0, 1.0); vec3 film = mix(vec3(1.0, 0.86, 0.6), vec3(0.78, 0.56, 0.72), smoothstep(0.35, 0.65, heat1)); film = mix(film, vec3(0.5, 0.64, 0.95), smoothstep(0.65, 0.95, heat1)); // the colours hot titanium takes on: straw, violet, blue
-      vec3 metal1 = vec3(0.5, 0.485, 0.465) * mix(1.0, brush * 0.7 + fine1 * 0.3, 0.5); metal1 *= mix(vec3(1.0), film, 0.42 * smoothstep(0.08, 0.55, heat1)); diffuseColor.rgb = metal1; shiny = 1.0; roughnessFactor = 0.27 + 0.1 * (fine1 - 1.0); bump = (tall ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * (fine1 + brush - 2.0) * 0.16;
-      float along = tall ? q.y : q.x, band = tall ? V.z : V.x; lit = metal1 * (0.13 + 0.42 * exp(-pow(along * 0.32 - band * 2.0 + 0.5, 2.0) * 1.6)) * mix(0.5, 1.0, day); }
-    else if (deep < 0.5) { float turn1 = floor(4.0 * h3(vec3(square, 13.0))) * 1.5708; mat2 r1 = mat2(cos(turn1), -sin(turn1), sin(turn1), cos(turn1)); vec2 base1 = r1 * q, home1 = vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))), gx = r1 * dFdx(q), gy = r1 * dFdy(q);
-      vec2 big1 = pow(textureGrad(scan, base1 * 0.07 + home1, max(abs(gx), 0.09) * 0.07, max(abs(gy), 0.09) * 0.07).rg, vec2(0.4545)) * 2.0 - 1.0, mid1 = pow(textureGrad(scan, base1 * 0.27 + home1.yx, gx * 0.27, gy * 0.27).rg, vec2(0.4545)) * 2.0 - 1.0; vec2 n = big1 * 1.9 + mid1 * 0.16; n = vec2(n.x, -n.y) * r1; // few, large folds with only a little fine crinkle in them
-      vec2 pull = side1 * (1.0 - smoothstep(0.0, 0.3, far)); bump = n * 0.62 + pull * 0.42; vec3 N = normalize(vec3(bump.x, 1.0, bump.y)), R = reflect(-V, N); float key = pow(saturate(dot(R, normalize(vec3(-0.42, 0.8, -0.42)))), 34.0), soft1 = smoothstep(-0.35, 0.75, dot(R, normalize(vec3(-0.45, 0.45, -0.75))));
-      vec3 GOLD = vec3(1.0, 0.6, 0.17), body = mix(vec3(0.3, 0.115, 0.012), GOLD, soft1); diffuseColor.rgb = body; shiny = 1.0; roughnessFactor = 0.13; lit = (body * (0.1 + 0.34 * soft1) + vec3(1.0, 0.86, 0.56) * key * 0.7) * mix(0.5, 1.0, day); }
-    else { const float RAIL = 0.045; vec2 g2 = (in1 - RAIL) / (1.0 - 2.0 * RAIL) * 2.0, f = fract(g2), a = abs(f - 0.5); float w2 = w * 2.2, inside = smoothstep(0.478 + w2 * 0.5, 0.478 - w2 * 0.5, max(a.x, a.y)) * smoothstep(0.85 + w2, 0.85 - w2, a.x + a.y), rail = smoothstep(RAIL + w * 0.5, RAIL - w * 0.5, gap); // two by two cells with cut corners
-      float bus = max(smoothstep(0.011 + w2 * 0.5, 0.011 - w2 * 0.5, abs(f.x - 0.27)), smoothstep(0.011 + w2 * 0.5, 0.011 - w2 * 0.5, abs(f.x - 0.73))), fade1 = 1.0 - smoothstep(0.35, 0.9, w2 * 26.0), thread = smoothstep(0.36, 0.5, abs(fract(f.y * 26.0) - 0.5)) * fade1; vec2 which = floor(g2) + square * 2.0; float own1 = h3(vec3(which, 4.0)) - 0.5, grain1 = textureGrad(scan, q * 0.37, dFdx(q) * 0.37, dFdy(q) * 0.37).g;
-      float edge1 = pow(1.0 - saturate(V.y), 1.4), sweep = exp(-pow(dot(q - V.xz * 5.0, vec2(0.5, 0.36)) + 1.4, 2.0) * 0.35); vec3 cell = mix(vec3(0.006, 0.016, 0.075), vec3(0.012, 0.055, 0.25), 0.35 + 0.5 * sweep + 0.12 * own1); cell = mix(cell, vec3(0.05, 0.03, 0.2), 0.55 * edge1); cell *= 0.92 + 0.16 * grain1; vec3 silver = vec3(0.6, 0.62, 0.65);
-      vec3 c = mix(vec3(0.33, 0.35, 0.39), cell, inside); c = mix(c, silver, inside * (bus * 0.85 + thread * 0.13)); diffuseColor.rgb = c; roughnessFactor = 0.06; lit = cell * inside * (0.5 + 0.9 * sweep) * mix(0.6, 1.0, day); shiny = 0.0; bump = vec2(own1, h3(vec3(which, 6.0)) - 0.5) * 0.016;
-      vec3 metal1 = vec3(0.5, 0.485, 0.465); diffuseColor.rgb = mix(diffuseColor.rgb, metal1, rail); shiny = rail; roughnessFactor = mix(roughnessFactor, 0.3, rail); lit = mix(lit, metal1 * 0.18 * mix(0.5, 1.0, day), rail); vec2 lip = smoothstep(0.0, RAIL * 0.35, far) * (1.0 - smoothstep(RAIL * 0.6, RAIL, far)); bump += side1 * ((1.0 - smoothstep(0.0, RAIL * 0.4, far)) - (1.0 - smoothstep(RAIL * 0.6, RAIL * 1.15, far)) * smoothstep(RAIL * 0.4, RAIL * 0.6, far)) * 0.4; } }
-}`)
+  vec2 square = floor(q);
+  float one = h3(vec3(square, 3.0)), n = n3(vec3(q * 1.3, 1.0)) * 0.6 + n3(vec3(q * 3.1, 5.0)) * 0.4;
+  vec3 V = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
+  ${SKINS}
+}
+`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = max(metalnessFactor, shiny);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz);')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  reflectedLight.indirectSpecular *= mirror9 * (1.0 + 1.1 * pow(1.0 - min(roughnessFactor, 1.0), 2.0));') // the room in the water: the same room the pieces reflect, a little stronger on the glossy boards so their reflection is not dead
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += lit;')
   }
   return [m, skin]

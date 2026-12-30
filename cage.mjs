@@ -1,6 +1,6 @@
 // Rook, queen, king and knight as a modeller would build them: a cage of quads that follows the form, split once, every point pulled exactly onto the exact shape from bake.mjs
 const { hypot, min, max, abs, PI, sqrt, cos, sin, acos, round } = Math
-const PHI = (1 + sqrt(5)) / 2, g = n => PHI ** -n, tall = n => PHI ** (n / 5), RIM = g(2) - g(7)
+const LITE = !!process.env.LITE, PHI = (1 + sqrt(5)) / 2, g = n => PHI ** -n, tall = n => PHI ** (n / 5), RIM = g(2) - g(7)
 const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), sub = (a, b) => a.map((v, i) => v - b[i]), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), unit = a => { const l = hypot(...a) || 1; return a.map(v => v / l) }
 const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + (b - a) * i / n), polar = (r, a, y) => [r * cos(a), y, r * sin(a)]
 const slopeOf = (f, p, e = 0.004) => unit([0, 1, 2].map(a => { const u = [...p], v = [...p]; u[a] += e; v[a] -= e; return f(...u) - f(...v) }))
@@ -27,10 +27,10 @@ function relax(m, f, turns, k = 0.5) { // evens out the spacing where parts were
 }
 function close(m, f) { for (const l of open(m)) { const c = onto(f, [0, 1, 2].map(a => l.reduce((s, i) => s + m.v[i][a], 0) / l.length)), i = m.v.push(c) - 1; m.free.push(false); l.forEach((a, n) => m.q.push([l[(n + 1) % l.length], a, i])) } }
 // the outline at one angle, from under the foot upwards. Rows sit close together where it bends
-function outline(f, angle, until, turn = 15, step = 0.12) {
+function outline(f, angle, until, turn = 15, step = 0.12, cols = 0) { // cols: when given, a row is never taller than a cell is wide (the rook)
   const c = cos(angle), s = sin(angle), F = (r, y) => f(r * c, y, r * s), way = (r, y, e = 0.003) => { const a = F(r + e, y) - F(r - e, y), b = F(r, y + e) - F(r, y - e), l = hypot(a, b) || 1; return [a / l, b / l] }, line = []
   let r = 0.27, y = 0; for (let i = 0; i < 12000; i++) { for (let k = 0; k < 4; k++) { const w = way(r, y), d = F(r, y); r -= w[0] * d; y -= w[1] * d } const w = way(r, y); line.push({ r, y, w }); if (i > 50 && until(r, y)) break; r -= w[1] * 0.0008; y += w[0] * 0.0008 }
-  const rows = [line[0]]; let sum = 0; for (let i = 15; i < line.length; i += 15) { const a = line[i - 15], b = line[i]; sum += acos(max(-1, min(1, a.w[0] * b.w[0] + a.w[1] * b.w[1]))) / (turn * PI / 180) + hypot(a.r - b.r, a.y - b.y) / step; if (sum >= 1) { rows.push(b); sum = 0 } }
+  const rows = [line[0]]; let sum = 0; for (let i = 15; i < line.length; i += 15) { const a = line[i - 15], b = line[i]; sum += acos(max(-1, min(1, a.w[0] * b.w[0] + a.w[1] * b.w[1]))) / (turn * PI / 180) + hypot(a.r - b.r, a.y - b.y) / (cols ? Math.min(step, Math.max(0.02, 2 * PI * (a.r + b.r) / 2 / cols * 1.1)) : step); if (sum >= 1) { rows.push(b); sum = 0 } }
   if (sum < 0.4 && rows.length > 2) rows.pop(); rows.push(line.at(-1)); rows.line = line; return rows
 }
 const lathe = (m, rows, A, skip = () => false, at = (i, j) => polar(rows[i].r, A[j], rows[i].y)) => { for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j < A.length; j++) { const k = (j + 1) % A.length; if (!skip(i, j)) m.quad(at(i, j), at(i + 1, j), at(i + 1, k), at(i, k)) } }
@@ -44,7 +44,7 @@ function blocks(m, has, size, at, under = false) { // little building blocks: on
 const BUILD = {
   r(f) {
     const m = new Mesh(), H = tall(0), floor = H - g(4) - g(8), inner = RIM - g(4) + g(8), h = (g(4) + g(7)) / 2 / RIM, quarter = [-h, -h * 0.6, 0, h * 0.6, h, h + 0.1, h + 0.37, PI / 2 - h - 0.37, PI / 2 - h - 0.1], A = [0, 1, 2, 3].flatMap(k => quarter.map(a => a + k * PI / 2)), n = A.length, gap = j => j % 9 < 4
-    const rows = outline(f, PI / 4, (r, y) => y >= floor), R = [inner, inner + 0.034, RIM - 0.034, rows.at(-1).r], Y = [rows.at(-1).y, floor + 0.034, floor + 0.09, H - 0.034, H]
+    const rows = outline(f, PI / 4, (r, y) => y >= floor, 15, 0.12, n), R = [inner, inner + 0.034, RIM - 0.034, rows.at(-1).r], Y = [rows.at(-1).y, floor + 0.034, floor + 0.09, H - 0.034, H]
     lathe(m, rows, A)
     const P = (j, y, r) => polar(R[r], A[(j + n) % n], Y[y])
     for (let j = 0; j < n; j++) if (gap(j)) for (let r = 0; r < 3; r++) m.quad(m.point(P(j, 0, r), true), m.point(P(j + 1, 0, r), true), m.point(P(j + 1, 0, r + 1), true), m.point(P(j, 0, r + 1), true)) // the way through
@@ -65,10 +65,16 @@ const BUILD = {
   q(f) {
     const m = new Mesh(), H = tall(4), y1 = H - g(3) - g(7), top = y1 + g(5), r = g(4) / 2 + g(8) / 2, R = RIM - g(6), C = [R, top + g(7)], wide = 0.232, turn = [-wide, -wide / 3, wide / 3, wide, PI / 8], A = range(0, 7, 7).flatMap(k => turn.map(a => a + k * PI / 4)), n = A.length
     const rows = outline(f, PI / 8, (r0, y) => y > 1 && r0 <= 0.035), inside = p => hypot(p.r - C[0], p.y - C[1]) < r * 0.98, l = rows.line, a = l.findIndex(inside), b = l.findLastIndex(inside), four = [0, 1, 2, 3].map(k => l[round(a + (b - a) * k / 3)])
-    const all = [...rows.filter(p => l.indexOf(p) < a - 25), ...four, ...rows.filter(p => l.indexOf(p) > b + 25)], i0 = all.indexOf(four[0]), pearl = (k, i, j, z) => { // i: over the band, j: around, z: up. A cube blown up to a ball
+    const all0 = [...rows.filter(p => l.indexOf(p) < a - 25), ...four, ...rows.filter(p => l.indexOf(p) > b + 25)], i0 = all0.indexOf(four[0])
+    // the centre ball: the spun rows stop part way up it (52 degrees from the top), and a square grid finishes it, as on the king, so the cells stay even all the way to the pole
+    const mB = g(3) / 2, cyB = H - mB, ringB = { r: mB * sin(52 * PI / 180), y: cyB + mB * cos(52 * PI / 180) }, cutB = all0.findIndex((p, i) => i > i0 + 3 && p.y > ringB.y - 0.012), all = [...all0.slice(0, cutB), ringB]
+    const pearl = (k, i, j, z) => { // i: over the band, j: around, z: up. A cube blown up to a ball
       const u = 1 - i * 2 / 3, v = j * 2 / 3 - 1, d = unit([Math.tan(u * PI / 4), Math.tan(z * PI / 4), Math.tan(v * PI / 4)]), a0 = k * PI / 4, out = R + d[0] * r, side = d[2] * r; return [out * cos(a0) - side * sin(a0), C[1] + d[1] * r, out * sin(a0) + side * cos(a0)] }
     const foot = (k, i, j) => { const p = pearl(k, i, j, -0.42); return onto(f, p) }, hole = (i, j) => { const c = j % 5; return i >= i0 && i <= i0 + 3 && c <= 3 && (i === i0 || i === i0 + 3 || c === 0 || c === 3) ? foot(Math.floor(j / 5), i - i0, c) : polar(all[i].r, A[j], all[i].y) }
     lathe(m, all, A, (i, j) => i >= i0 && i < i0 + 3 && j % 5 < 3, (i, j) => { const p = hole(i, j); return p })
+    { const S = n / 4 / 2, edgeAt = (i, j) => { const k = j === S ? S - i : i === -S ? 2 * S + S - j : j === -S ? 4 * S + i + S : 6 * S + j + S; return polar(ringB.r, A[k % n], ringB.y) }, pole = [0, H, 0]
+      const grid = (i, j) => { const a = Math.max(abs(i), abs(j)); if (a === S) return edgeAt(i, j); if (!a) return pole; return mix(pole, edgeAt(...[i, j].map(v => max(-S, min(S, round(v * S / a))))), a / S) }
+      for (let i = -S; i < S; i++) for (let j = -S; j < S; j++) m.quad(...[[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]].map(([x, z]) => m.point(grid(x, z), true))) }
     for (let k = 0; k < 8; k++) { const Z = [0, 0.16, 1], P = (i, y, j) => m.point(y ? pearl(k, i, j, Z[y]) : foot(k, i, j), true), t = new Mesh(); blocks(t, (x, y, z) => x >= 0 && x < 3 && y >= 0 && y < 2 && z >= 0 && z < 3, [3, 2, 3], (x, y, z) => [x, y, z]); for (const q of t.q) m.quad(...[...q].reverse().map(i => P(...t.v[i]))) }
     return m
   },

@@ -19,3 +19,7 @@ granite.webp: Granite005A, ambientCG.com, CC0.
 quartz.webp: Ice004 and Ice003 (ambientCG.com, CC0), alpha: height of "Marble Cliff 01" (polyhaven.com, CC0). jungle.webp: Rock064, sand.webp: Ground080, lava.webp: Lava001, moss.webp: Moss002 (ambientCG.com, CC0).
 
 foil.webp: Foil002, solar.webp: SolarPanel001, ambientCG.com, CC0.
+cpumetal.webp, cpusilicon.webp, cpupcb.webp: our own chip and circuit board plans, made by chipmake.mjs.
+stonemap.webp: where the middle of each stone of setts.webp lies, made by stonemake.mjs.
+heat.webp: colour of titanium by the thickness of its oxide layer (0 to 127.5 nm, left to right), from our own thin film table film_ti.npy (measured data: refractiveindex.info, CC0), made by heatmake.mjs.
+torch.webp: thickness of the oxide on the Satellite's titanium ring where the torch dwells at the corners (our own heat flow and oxide growth simulation, torchmake.mjs). heatflow.webp: an earlier try, not loaded.
