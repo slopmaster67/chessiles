@@ -76,10 +76,10 @@ export function read(g, text) { // 'Nbd7' -> our move, or undefined if it is not
   return fit.length === 1 ? wish && fit[0].promo ? { ...fit[0], promo: wish } : fit[0] : undefined
 }
 const key = g => g.turn % 2 + g.at.map(p => p ? (p.s ? p.k : p.k.toUpperCase()) : '.').join('')
-let known = null
-function learn() { // position -> [{ from, to, name }]
-  known = new Map()
-  for (const l of LINES) { let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known.has(key(g))) known.set(key(g), []); known.get(key(g)).push({ from: m.from, to: m.to, name: l.name, who: l.who }); g = play(g, m) }) }
+let known = null, after = null
+function learn() { // position -> [{ from, to, name }]; and the position after each move -> the names of the lines that pass through it
+  known = new Map(); after = new Map()
+  for (const l of LINES) { let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known.has(key(g))) known.set(key(g), []); known.get(key(g)).push({ from: m.from, to: m.to, name: l.name, who: l.who }); g = play(g, m); if (!after.has(key(g))) after.set(key(g), new Set()); after.get(key(g)).add(l.name) }) }
 }
 export function opening(g, style, rnd = Math.random) { // a known move for this position, mostly one this style of player likes, or null
   if (g.twist || !MODES[g.mode].plain || g.n > 18) return null
@@ -91,4 +91,11 @@ export function fromBook(g, m) { // is this a known opening move here?
   if (g.twist || !MODES[g.mode].plain || g.n > 18) return false
   if (!known) learn()
   return !!known.get(key(g))?.some(k => k.from === m.from && k.to === m.to)
+}
+export function named(g) { // the opening this position belongs to, or null while it could still become several. The family ('Caro-Kann'), and the variation as well only where just one is known
+  if (g.twist || !MODES[g.mode].plain || g.n > 18) return null
+  if (!known) learn()
+  const all = [...after.get(key(g)) || []]; if (!all.length) return null
+  const families = new Set(all.map(n => n.split(',')[0])); if (families.size > 1) return null // 1.e4 e5 could still become many openings: no name yet
+  return all.length === 1 ? all[0] : [...families][0]
 }

@@ -11,6 +11,9 @@ import { daily, today, tried, note as noteDay, dateOf } from './daily.js'
 import { remember } from './past.js'
 import { streakPawn } from './streak.js'
 import { hello, praise, remark } from './ticker.js'
+import { openingSeen } from './lessons.js'
+import { createShelf } from './shelf.js'
+import { visit, moved, finished } from './record.js'
 import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, winLook, streak, playedToday, rankOf } from './stuff.js'
 import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash, near, isColor, RAINBOW, GLOOM, RIFT, LOOKS } from './colors.js'
 
@@ -224,9 +227,12 @@ function render() {
   if (g?.over && shown && !shown.over && R.you >= 0 && at !== 'stage' && g.n > 10 && !g.twist && ['duel', 'solo'].includes(R.mode)) { const back1 = g.events.some(e => e.why === 'resign' || e.why === 'time') ? 1 : 3; remember(g, trail.find(x => x.n === g.n - back1), [0, 1].map(i => i === R.you ? R.seats[i].name || 'You' : nameOf(i)), armyColors(R), R.seats.map(s => s.board || 'slate'), R.you) } // hangs in the museum from now on
   if (g && shown && R.climb?.day && g.n > shown.n) { if (!g.over) { if (!tried()) noteDay(R.climb.day.day, { ok: false }) } else if (!shown.over && !(tried()?.secs)) noteDay(R.climb.day.day, { ok: g.over.team === R.you, secs: Math.max(1, Math.round((performance.now() - dayAt) / 1000)) }) }
   if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage') playedToday()
+  if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage' && ['duel', 'solo'].includes(R.mode)) finished(g.over.team < 0 ? 0 : g.over.team === MODES[R.mode].teams[R.you] ? 1 : -1)
   if (g?.over && shown && !shown.over && R.you >= 0 && g.over.team === MODES[R.mode].teams[R.you]) prize()
   if (g && shown && g.n === shown.n + 1 && g.mode === shown.mode && !g.events.some(e => e.why === 'resign' || e.why === 'time')) {
     judge(shown, g)
+    { const o = openingSeen(g, seatOf(shown) === R.you, R.you < 0); if (o) lesson(o.title, o.note) }
+    if (R.you >= 0 && ['duel', 'solo'].includes(R.mode)) moved(shown, g, seatOf(shown), R.you)
     { const own = seatOf(shown) === R.you, count = g => g.at.filter(Boolean).length; if (own) fast = performance.now() - myTurnAt < 1000 ? fast + 1 : 0; takes = count(g) < count(shown) ? takes + 1 : 0; const r = remark(shown, g, R.you < 0 ? -1 : army(), { fast, takes }); if (own && fast >= 4) fast = 0; if (takes > 2) takes = 0; if (r) setTimeout(() => scene.speak(...r), 380) }
     if (isTeams(R.mode)) tag(g.at[g.last.to]?.id, [seatOf(shown)], 2200) // who made that move
   }
@@ -705,6 +711,19 @@ function leaveMuseum() { // the menu is back at once, the room behind it after a
   going = true; document.body.classList.add('dim'); setTimeout(() => { going = false; back(); try { render() } finally { setTimeout(() => document.body.classList.remove('dim'), 90) } }, 380)
 }
 function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum(); else if (why === 'away' && !museum.on && (only || !matchMedia('(prefers-reduced-motion: reduce)').matches)) museum.start(only); bare = why; document.body.classList.toggle('bare', !!why); if (why) { hideTip(); document.activeElement?.blur() } else rest(); if (why !== 'away' && R) layout(true) }
+// ?wallpaper: the museum on its own, for a live desktop background. Nothing you do with the mouse or keys leaves it
+const WALLPAPER = location.search.includes('wallpaper')
+if (WALLPAPER) { document.body.classList.add('wallpaper'); setTimeout(() => soon(() => !going && R?.phase === 'lobby', () => strip('away'), 600), 900) }
+// a line of teaching text that fades in at the bottom left like the museum's, and out again
+let lessonT = 0
+function lesson(title, note) { const p = $('lesson'); p.replaceChildren(el('b', '', title), el('span', '', note)); requestAnimationFrame(() => p.classList.add('on')); clearTimeout(lessonT); lessonT = setTimeout(() => p.classList.remove('on'), 5200) }
+// the collection: your games, your openings, the real ones
+visit()
+const shelf = createShelf($('shelfPage'), only => { shelfOpen(false); strip('away', only) })
+function shelfOpen(on) { $('shelfPage').hidden = !on; if (on) shelf.draw() }
+$('shelf').onclick = () => shelfOpen(true)
+$('shelfPage').addEventListener('click', e => { if (e.target === $('shelfPage') || e.target.closest('.close')) shelfOpen(false) })
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('shelfPage').hidden) shelfOpen(false) })
 let restT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
 function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
@@ -728,13 +747,14 @@ function bubbleAt() { // the museum's Play panel in the top right corner, and Ho
 }
 let mousedT = 0
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
+  if (WALLPAPER) return
   if (bare === 'away' && museum.on && (ev.target.closest?.('#debug') || ev.code === 'Backquote' || museum.browsing && ['ArrowLeft', 'ArrowRight', 'Space'].includes(ev.code))) return
   if (bare === 'away' && ev.type === 'pointermove') { document.body.classList.add('moused'); clearTimeout(mousedT); mousedT = setTimeout(() => document.body.classList.remove('moused'), 2000) } // the cursor shows while you move it, then hides again
   if (bare === 'away' && museum.on) { if (ev.target.closest?.('#bub')) return; frenzy(ev) } else if (bare === 'away' && (ev.type !== 'pointermove' || Math.abs(ev.movementX) + Math.abs(ev.movementY) > 1)) strip('')
   else if (bare === 'shot' && ev.type === 'pointerdown' && !(suite && ev.target === $('board')) && !ev.target.closest?.('#debug')) { ev.stopPropagation(); strip('') } // the first tap only brings everything back
   if (!bare) rest()
 }, { capture: true, passive: true })
-addEventListener('keydown', e => { if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing()) return; if (e.key.toLowerCase() === 'h') strip(bare ? '' : 'shot'); else if (e.key === 'Escape' && bare) strip('') })
+addEventListener('keydown', e => { if (WALLPAPER || e.repeat || e.ctrlKey || e.metaKey || e.altKey || writing()) return; if (e.key.toLowerCase() === 'h') strip(bare ? '' : 'shot'); else if (e.key === 'Escape' && bare) strip('') })
 $('hide').onclick = () => { prefs(false); strip('shot') }; rest()
 $('wild').onclick = () => room.send({ t: 'wild' })
 let night = document.documentElement.classList.contains('dark'), wasDark = null

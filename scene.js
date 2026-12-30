@@ -8,6 +8,7 @@ import { BOARDS } from './stuff.js'
 import { boardFor, MODES, HEXAGON } from './rules.js'
 import { RAINBOW, GLOOM, RIFT } from './colors.js'
 import { createSMAA } from './smaa.js'
+import { createUpscaler } from './upscale.js'
 import { surfaces, SPECTRUM, DREAMY, NOISE, DANCE, BEND, G } from './surface.js'
 import { createScenery, pause } from './scenery.js'
 import { TAPE, columns, idle, write } from './ticker.js'
@@ -90,6 +91,7 @@ async function loadRelief(set) {
 }
 const skinned = m => { m.normalMap = relief; m.normalMapType = T.ObjectSpaceNormalMap; return m }
 export const phone = matchMedia('(pointer: coarse)').matches
+const WALL = location.search.includes('wallpaper') // the museum as a live background: no supersampling, SMAA instead of TAA (a third of the cost: measured 4 ms against 13 ms a frame at 1440p), and it keeps adjusting when its window is not the one you are in
 const SET = phone || location.search.includes('lite') ? '-lite' : '' // phones get the light pieces, about a quarter of the triangles, made by LITE=1 node bake.mjs. ?lite on any page shows them on a desktop too
 let SHAPES; [SHAPES, relief] = await Promise.all([loadShapes(`./pieces${SET}.bin`), loadRelief(SET)])
 const few = (g, down = 4, round = 6) => { const W = 73, n = g.attributes.position.count, H = n / W; if (H % 1) return g; const rows = []; for (let i = 0; i < H - 1; i += down) rows.push(i); rows.push(H - 1); const idx = []; for (let r = 0; r < rows.length - 1; r++) for (let j = 0; j < W - 1; j += round) { const a = rows[r] * W + j, c = rows[r + 1] * W + j; idx.push(a, a + round, c + round, a, c + round, c) } const out = new T.BufferGeometry(); for (const k in g.attributes) out.setAttribute(k, g.attributes[k]); out.setIndex(idx); return out } // a pawn with only some of its rings and steps (bake.mjs spins it in 72)
@@ -1217,13 +1219,17 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     g.putImageData(a, 0, 0); const url = flat.toDataURL('image/png'); if (pawnShots.size > 24) pawnShots.clear(); pawnShots.set(color, url); return url
   }
   let quality = 'high' // the choice for everything at once. opt: what the player set one by one on top of it
-  const PRESET = { high: { water: 'live', shadows: 'fine', mirror: 'on', moving: 'on', saver: 'off', grass: phone ? 'normal' : 'thick', glow: 'on', motion: 'on', lens: 'on', edges: phone ? 'simple' : 'best', pieces: phone ? 'off' : 'on', res: 0 }, low: { water: 'simple', shadows: 'off', mirror: 'off', moving: 'off', saver: 'off', grass: 'thin', glow: 'off', motion: 'off', lens: 'off', edges: phone ? 'simple' : 'fine', pieces: 'off', res: 0 } } // res: percent of the real dots of the screen, 0 is as much as suits the window
+  const PRESET = { high: { water: 'live', shadows: 'fine', mirror: 'on', moving: 'on', saver: 'off', grass: phone ? 'normal' : 'thick', glow: 'on', motion: 'on', lens: 'on', edges: phone || WALL ? 'simple' : 'best', pieces: phone ? 'off' : 'on', res: 0 }, low: { water: 'simple', shadows: 'off', mirror: 'off', moving: 'off', saver: 'off', grass: 'thin', glow: 'off', motion: 'off', lens: 'off', edges: phone ? 'simple' : 'fine', pieces: 'off', res: 0 } } // res: percent of the real dots of the screen, 0 is as much as suits the window
   const finished = () => opt.glow === 'on' || opt.motion === 'on' || opt.edges !== 'off' // does the picture get its finish
   const opt = { ...PRESET.high }, GRASS = { thick: 1, normal: 0.65, thin: 0.45 }
   function use(S) { Object.assign(shapes, S); for (const p of pieces.values()) p.mesh.geometry = shapes[p.k]; dirty = true }
   let asked = 0
-  function setQuality(q, own = {}) { // the first time everything on show is made ready for it out of sight, then it changes at once
-    const next = { ...PRESET[q], ...own }, turn1 = ++asked, casts = next.shadows !== 'off', settle1 = () => { if (asked === turn1) settleQuality(q, next) }; if (!prepared || casts === sun.castShadow) return settle1()
+  // when even the smallest picture is too slow, the dearest extras go one by one, and come back one by one when there is time to spare. One that came back and slowed it again stays off
+  const LADDER = WALL ? [['pieces', 'off'], ['glow', 'off'], ['shadows', 'simple']] : [['pieces', 'off'], ['lens', 'off'], ['glow', 'off'], ['shadows', 'simple']] // the wallpaper keeps its depth of field to the end
+  let shed = 0, blocked = LADDER.length, lastOwn = {}, lastBack = -1
+  function setQuality(q, own = {}) { shed = 0; blocked = LADDER.length; lastBack = -1; applyQuality(q, own) }
+  function applyQuality(q, own) { // the first time everything on show is made ready for it out of sight, then it changes at once
+    lastOwn = own; const next = { ...PRESET[q], ...own, ...Object.fromEntries(LADDER.slice(0, shed)) }, turn1 = ++asked, casts = next.shadows !== 'off', settle1 = () => { if (asked === turn1) settleQuality(q, next) }; if (!prepared || casts === sun.castShadow) return settle1()
     const was = sun.castShadow; sun.castShadow = casts; let job; try { job = gl.compileAsync(scene, cam) } finally { sun.castShadow = was }
     dirty = true; job.then(settle1, settle1)
   }
@@ -1360,19 +1366,34 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     gl.render(scene, cam); gl.copyFramebufferToTexture(shot); wash(shot, 1 / n, sumUp); finished() ? polish(sumUp.texture) : wash(sumUp.texture, 1, null)
     cam.setViewOffset(rect.width, rect.height, view.x, view.y, rect.width, rect.height)
   }
-  let ease = 1, slow = 0, count = 0, bad = 0, first = 0 // a computer that cannot keep up gets a picture with fewer dots, step by step. If the least dots are no faster, the dots were not the reason and all of them come back
-  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < (phone ? 30 : 45)) return; const mean = slow / count; slow = count = 0; if (mean <= Math.max(phone ? 21 : 19.5, 1200 / paceOf(reel ? 'museum' : 'game', phone ? 60 : Infinity)) || !document.hasFocus() || first < 0) { bad = 0; return }
+  // a computer that cannot keep up gets a smaller picture, made big again by the upscaler (upscale.js): the further over the time it has, the bigger the step. When frames get cheap again the picture grows back. If the smallest picture is no faster, the dots were not the reason and all of them come back
+  const FORCE = (+new URLSearchParams(location.search).get('scale') || 0) / 100 // ?scale=50: always draw at half size and make it big again
+  let upscaler, ease = FORCE || 1, lowest = 0.3, slow = 0, count = 0, bad = 0, good = 0, spare = 0, first = 0
+  function keepUp(gap) { if (gap > 90 || trip) { slow = count = 0; return } slow += gap; if (++count < (phone ? 30 : 45)) return; const mean = slow / count; slow = count = 0
+    const budget = Math.max(phone ? 21 : 19.5, 1200 / paceOf(reel ? 'museum' : 'game', phone ? 60 : Infinity))
+    if (FORCE || !(document.hasFocus() || WALL) || first < 0) { bad = good = spare = 0; return }
+    if (mean <= budget) { bad = 0; if (ease < 1 && mean < budget * 0.62) { if (++good >= 3) { good = 0; ease = Math.min(1, ease * 1.1); resize(); dirty = true } } else good = 0
+      if (ease === 1 && shed > 0 && shed <= blocked && mean < budget * 0.5) { if (++spare >= 6) { spare = 0; lastBack = --shed; applyQuality(quality, lastOwn) } } else spare = 0; return }
+    good = spare = 0
     if (ease === 1) { if (++bad < (phone ? 2 : 3)) return; first = mean } // one slow second is only loading
-    if (ease > 0.3) ease *= 0.75; else if (mean > first * 0.9) { ease = 1; first = -1 } else return
+    if (ease > lowest) ease = Math.max(lowest, ease * Math.max(0.6, Math.min(0.92, Math.sqrt(budget * 0.9 / mean))))
+    else { const next = { ...PRESET[quality], ...lastOwn }; while (shed < LADDER.length && next[LADDER[shed][0]] === LADDER[shed][1]) shed++
+      if (shed < LADDER.length) { if (shed === lastBack) blocked = shed - 1; shed++; applyQuality(quality, lastOwn); return } else if (mean > first * 0.9) { ease = 1; first = -1 } else return }
     resize(); dirty = true
   }
   const topRes = () => Math.max(100, Math.min(200, Math.floor(Math.sqrt((phone ? 3.2e6 : 16e6) / (rect.width * rect.height)) / devicePixelRatio * 10) * 10)) // the most this window can take
   function resize() {
     rect = canvas.parentElement.getBoundingClientRect()
     // drawn at double size and shrunk by the browser, on top of 4x smoothing: clean edges on any screen
-    const area = rect.width * rect.height, most = (phone ? quality === 'high' ? 1.9e6 : 1.35e6 : 8.4e6) * ease // on a big window a little less than double: 8 million dots is a 4K picture
-    const want = phone ? Math.min(devicePixelRatio, 2) : Math.max(2, Math.min(devicePixelRatio, 3))
-    gl.setPixelRatio(opt.res ? devicePixelRatio * Math.min(opt.res, topRes()) / 100 * Math.sqrt(ease) : Math.min(want, Math.sqrt(most / area)))
+    const area = rect.width * rect.height, most = phone ? quality === 'high' ? 1.9e6 : 1.35e6 : 8.4e6 // on a big window a little less than double: 8 million dots is a 4K picture
+    const want = phone ? Math.min(devicePixelRatio, 2) : WALL ? Math.min(devicePixelRatio * 1.1, 2.2) : Math.max(2, Math.min(devicePixelRatio, 3))
+    const full = opt.res ? devicePixelRatio * Math.min(opt.res, topRes()) / 100 : Math.min(want, Math.sqrt(most / area)), screen = Math.min(full, devicePixelRatio)
+    lowest = Math.min(1, 0.5 * screen / full) // never drawn at less than half of what the screen has, each way
+    ease = FORCE || Math.max(ease, lowest)
+    const drawn = full * ease
+    if (drawn < screen * 0.98 && upscaler === undefined) upscaler = location.search.includes('nofsr') ? null : createUpscaler(canvas) // null when this browser cannot (or ?nofsr, to compare): then the page stretches the small picture
+    gl.setPixelRatio(drawn)
+    if (upscaler) { const small = drawn < screen * 0.98; upscaler.set(small); if (small) upscaler.size(rect.width * screen, rect.height * screen) }
     gl.setSize(rect.width, rect.height, false)
     gl.getDrawingBufferSize(mirror.area.value); glass.setSize(Math.ceil(mirror.area.value.x / 2), Math.ceil(mirror.area.value.y / 2)); fit()
   }
@@ -1447,7 +1468,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   if (!calm) { addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !rect) return; const to = v => Math.max(-1, Math.min(1, v * 2 - 1)); sway.tx = to((e.clientX - rect.left) / rect.width); sway.ty = to((e.clientY - rect.top) / rect.height) }, { capture: true, passive: true }); document.documentElement.addEventListener('pointerleave', () => { sway.tx = sway.ty = 0 }) }
 
   // the pace: how many pictures a second the player wants, one number for the game and one for the museum. Only whole steps of the screen's own speed run evenly, so it picks the fastest of those that is not above it
-  const wish = { game: phone ? 95 : 80, museum: phone ? 32 : 80 }, gaps = []; let hz = 60, lastRaf = 0, frozen = false, drawnAll = 0
+  const wish = { game: phone ? 95 : 80, museum: phone ? 32 : WALL ? 75 : 80 }, gaps = []; let hz = 60, lastRaf = 0, frozen = false, drawnAll = 0
   const paces = () => { const l = []; for (let n = 1; hz / n >= 28; n++) if (!l.length || l.at(-1) / (hz / n) > 1.29) l.push(hz / n); return l }
   let sliding = false // a piece is on its way: only then may a phone draw faster than 60
   const paceOf = (what, most = phone && !sliding && (!alive || Math.abs(view.to - view.turn) > 0.0005) ? 60 : Infinity) => paces().find(v => v <= Math.min(wish[what], opt.saver === 'on' ? 30 : most) * 1.04) || paces().at(-1) // a board that moves by itself already draws only about 30: capping its ticks would halve that
@@ -1459,6 +1480,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   let lastFrame = 0, drew = false // drew: the frame before this one made a new picture
   function frame(now) {
     requestAnimationFrame(frame)
+    const was = gl.info.render.frame; step(now)
+    if (upscaler?.on && gl.info.render.frame !== was) upscaler.run() // a new picture: make it big now, before the browser takes it
+  }
+  function step(now) {
     if (!board) return
     clockScreen(now); const each = 1000 / paceOf(reel && !close ? 'museum' : 'game'); if (now - lastFrame < each - 500 / hz) return
     { const n = Math.min(50, now - lastFrame) * 0.18; per = k => 1 - (1 - k) ** n } // things that close in on their goal bit by bit take the same time at every pace
