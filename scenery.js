@@ -17,25 +17,25 @@ function coarse(g, size) {
 
 export function createScenery({ phone, clockwork, feetMap, opening, soft, grain }) {
   // The lawn's blades: one small tuft, drawn thousands of times in one go. The graphics card places, bends and colours them; nothing is computed here while playing
-  const turfUse = { pal: { value: [new T.Color(), new T.Color()] }, paint1: { value: null }, night1: { value: 0 }, thick: { value: 1 }, ground: { value: null }, grain1: { value: 0.3 } }, painted = new Uint8Array(256), paintMap = new T.DataTexture(painted, 8, 8); turfUse.paint1.value = paintMap; paintMap.needsUpdate = true
+  const turfUse = { pal: { value: [new T.Color(), new T.Color()] }, paint1: { value: null }, night1: { value: 0 }, even1: { value: 0 }, thick: { value: 1 }, ground: { value: null }, grain1: { value: 0.3 } }, painted = new Uint8Array(256), paintMap = new T.DataTexture(painted, 8, 8); turfUse.paint1.value = paintMap; paintMap.needsUpdate = true
   const turf = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.92 })
   turf.onBeforeCompile = p => {
     Object.assign(p.uniforms, turfUse, { opening, tick: clockwork, feet: { value: feetMap } })
     p.vertexShader = p.vertexShader.replace('#include <common>', `#include <common>
-attribute vec4 plot, blade, leaf; attribute vec2 turn; uniform float night1, thick; uniform sampler2D feet, paint1; uniform vec3 pal[2]; uniform vec4 opening; uniform float tick, grain1; uniform sampler2D ground; varying vec3 vBlade, vFace, vSide, vEye, vLeaf; varying vec2 vAt; varying vec3 vAt3, vFrom;
+attribute vec4 plot, blade, leaf; attribute vec2 turn; uniform float night1, even1, thick; uniform sampler2D feet, paint1; uniform vec3 pal[2]; uniform vec4 opening; uniform float tick, grain1; uniform sampler2D ground; varying vec3 vBlade, vFace, vSide, vEye, vLeaf; varying vec2 vAt; varying vec3 vAt3, vFrom;
 ${TURF}float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5453); }`)
       .replace('#include <beginnormal_vertex>', `vec2 cell = clamp(floor(plot.xy), -4.0, 3.0), off = plot.xy - cell - 0.5; float pale = 1.0 - mod(cell.x + cell.y, 2.0), c1 = cos(plot.z), s1 = sin(plot.z); mat2 turn1 = mat2(c1, s1, -s1, c1);
   ivec2 at1 = ivec2(clamp(cell + 4.0, 0.0, 7.0)); float foot = texelFetch(feet, at1, 0).r, away = length(off), trod = foot * smoothstep(0.43, 0.3, away), grown = opening.z > 40.0 ? 1.0 : clamp((opening.z - distance(cell + 0.5, opening.xy)) * 0.8 - 0.6, 0.0, 1.0);
   vec2 from1; float ball = turfclump(plot.xy, from1);
   float gust = sin(tick * 1.1 + plot.x * 1.3 + plot.y * 0.7) * 0.5 + sin(tick * 2.3 + plot.x * 2.9 - plot.y * 2.1) * 0.22, r2 = r1(plot.xy);
   // one blade: a flat leaf along a curve. It leaves the root upwards, leans out, and the long ones bend over. u runs from the root to the point
-  float u = leaf.x, droop = leaf.w, tall = plot.w * (0.56 + 0.84 * ball) * (r2 > 0.86 ? 1.28 : 0.88 + 0.24 * fract(r2 * 13.0)) * (1.0 - 0.72 * trod) * grown, high = leaf.z * tall * (0.9 + 0.2 * fract(r2 * 7.0 + turn.y));
-  vec2 dir = turn1 * vec2(cos(blade.z), sin(blade.z)), perp = vec2(-dir.y, dir.x), root = clamp(plot.xy - from1 * 0.06 + turn1 * blade.xy * thick * grown, -3.965, 3.965);
+  float u = leaf.x, droop = leaf.w, tall = plot.w * (0.56 + 0.84 * mix(ball, 0.5, even1)) * mix(r2 > 0.86 ? 1.28 : 0.88 + 0.24 * fract(r2 * 13.0), 1.0, even1) * (1.0 - 0.72 * trod) * grown, high = leaf.z * tall * mix(0.9 + 0.2 * fract(r2 * 7.0 + turn.y), 1.0, even1);
+  vec2 dir = turn1 * vec2(cos(blade.z), sin(blade.z)), perp = vec2(-dir.y, dir.x), root = clamp(plot.xy - from1 * 0.06 * (1.0 - even1) + turn1 * blade.xy * thick * grown, -3.965, 3.965);
   // blades lean over into the next square as they like; only the frame holds them back
   vec2 push = -sign(root) * (1.0 - smoothstep(0.0, 0.11, 4.0 - abs(root))), bent = max(abs(root) - ${(4 - BEND).toFixed(5)}, 0.0); float edge1 = ${BEND.toFixed(5)} - length(bent);
   if (edge1 < 0.12 && min(bent.x, bent.y) > 0.0) push -= sign(root) * normalize(bent) * (1.0 - smoothstep(0.0, 0.12, edge1)); // the round corners of the field
-  high *= mix(0.5, 1.0, smoothstep(0.0, 0.22, edge1));
-  vec2 lie = (from1 * 0.5 + vec2(0.2 + 0.14 * gust, mix(0.17, -0.12, turfpale(root)))) * tall + off / max(away, 0.05) * trod * 0.22, reach = dir * leaf.y * grown;
+  high *= mix(0.5, 1.0, smoothstep(0.0, 0.22, edge1)); high *= mix(1.0, 1.0 - 0.65 * smoothstep(0.5, 0.72, max(abs(plot.x - 0.5), abs(plot.y + 0.5))), even1); // the single square: no clumps, and the blades shorten over its rim
+  vec2 lie = (from1 * 0.5 + vec2(0.2 + 0.14 * gust, mix(0.17, -0.12, turfpale(root)))) * tall * mix(1.0, 0.4, even1) + off / max(away, 0.05) * trod * 0.22, reach = dir * leaf.y * grown * mix(1.0, 0.35, even1);
   vec2 flat1 = reach * u * sqrt(u) + lie * u * u + push * 0.055 * u * u; vec2 run = reach * 1.5 * sqrt(u) + lie * 2.0 * u; float up1 = high * (u * (1.0 + droop) - 1.6 * droop * u * u * u), climb = high * (1.0 + droop - 4.8 * droop * u * u);
   run += push * 0.14 * u; float twist = turn.x * u; vec3 side = normalize(vec3(perp.x * cos(twist) + dir.x * sin(twist), 0.55 * sin(twist), perp.y * cos(twist) + dir.y * sin(twist))), face = normalize(cross(side, vec3(run.x, climb, run.y) + vec3(0.0, 0.0001, 0.0))); if (face.y < 0.0) face = -face;
   vec3 cushion = normalize(vec3(from1.x * 0.56, 1.0, from1.y * 0.56));
@@ -61,14 +61,15 @@ ${TURF}float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5
   function shape(k) { return (making[k] ||= k === 'wall' ? buildWall() : buildTree()).next().done } // one more step of it. True: finished
   function stash() { for (const list of sets.values()) for (const o of list) o.removeFromParent() }
   const TUFTS = 12 // per side of a square
-  function grass(half) {
+  function grass(half, only) { // only: [x, z] makes a single square of it, the same grass as the board has there
+    const per = only ? 36 : TUFTS, span = only ? 1.06 : 1, off = only ? -0.03 : 0 // a single square is packed thicker, and grows a little past its edges so no ground shows there
     const at1 = [], leaf = [], turn = [], place = [], idx = [], N = 7; let seed = 7 + half; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     for (let b = 0; b < N; b++) { // a tuft is a fan of seven leaves: one stands taller, one lies over, the rest lean out each their own way
       const t = (b + rnd() * 0.6) / N * 6.283, r = 0.008 + 0.018 * rnd(), x = Math.cos(t) * r, y = Math.sin(t) * r, tall = b === 0, lies = b === 3, w = (tall ? 0.02 : 0.023) + 0.006 * rnd()
       const high = tall ? 1.5 : lies ? 1.05 : 0.82 + 0.36 * rnd(), reach = tall ? 0.028 : lies ? 0.13 : 0.036 + 0.038 * rnd(), droop = tall ? 0.24 : lies ? 1 : 0.25 + 0.4 * rnd(), twist = (rnd() - 0.5) * 2.2, tone = rnd(), n = turn.length / 2
       for (const [u, k] of [[0, 0.8], [0.34, 1], [0.68, 0.7], [1, 0]]) for (const side of k ? [-1, 1] : [0]) { at1.push(x, y, t, side * w * k); leaf.push(u, reach, high, droop); turn.push(twist, tone) }
       idx.push(n, n + 1, n + 2, n + 1, n + 3, n + 2, n + 2, n + 3, n + 4, n + 3, n + 5, n + 4, n + 4, n + 5, n + 6) }
-    for (let x = -4; x < 4; x++) for (let z = half ? 0 : -4; z < (half ? 4 : 0); z++) for (let i = 0; i < TUFTS; i++) for (let j = 0; j < TUFTS; j++) { const px = Math.max(-3.965, Math.min(3.965, x + (i + rnd()) / TUFTS)), pz = Math.max(-3.965, Math.min(3.965, z + (j + rnd()) / TUFTS)), // the roots stay inside; the shader keeps the leaves in too
+    for (let x = -4; x < 4; x++) for (let z = half ? 0 : -4; z < (half ? 4 : 0); z++) for (let i = 0; !only || (x === only[0] && z === only[1]) ? i < per : false; i++) for (let j = 0; j < per; j++) { const px = Math.max(-3.965, Math.min(3.965, x + (i + rnd()) / per * span + off)), pz = Math.max(-3.965, Math.min(3.965, z + (j + rnd()) / per * span + off)), // the roots stay inside; the shader keeps the leaves in too
       cx = Math.abs(px) - 4 + BEND, cz = Math.abs(pz) - 4 + BEND; if (cx > 0 && cz > 0 && Math.hypot(cx, cz) > BEND - 0.035) continue; place.push([px, pz, rnd() * 6.283, 0.185 + 0.06 * rnd()]) }
     for (let i = place.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [place[i], place[j]] = [place[j], place[i]] } // shuffled: drawing only the first half of them thins the lawn evenly
     const g = new T.InstancedBufferGeometry(); g.setIndex(idx); g.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 21), 3)); g.setAttribute('blade', new T.BufferAttribute(new Float32Array(at1), 4)); g.setAttribute('leaf', new T.BufferAttribute(new Float32Array(leaf), 4)); g.setAttribute('turn', new T.BufferAttribute(new Float32Array(turn), 2)); g.setAttribute('plot', new T.InstancedBufferAttribute(new Float32Array(place.flat()), 4)); g.userData.all = g.instanceCount = place.length
@@ -221,5 +222,7 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
   const pouring = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { tick: clockwork }, vertexShader: `attribute vec4 plot; uniform float tick; varying float vUp, vWarm; void main() { float fall = fract(tick * (1.5 + 0.5 * plot.w) + plot.z); vec3 at = vec3(plot.x + position.x * 0.0075 + 0.12 * (1.0 - fall), 3.4 * (1.0 - fall) + position.y * 0.34, plot.y); vUp = position.y * smoothstep(0.0, 0.08, 1.0 - fall) * smoothstep(0.0, 0.25, fall); vec3 lamp = vec3(sign(at.x) * 4.12, 1.0, sign(at.z) * (abs(at.z) < 2.76 ? 1.55 : 3.98)); vWarm = exp(-distance(lamp, at) * 0.9); gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0); }`, fragmentShader: 'varying float vUp, vWarm; void main() { gl_FragColor = vec4(mix(vec3(0.62, 0.72, 0.86), vec3(1.0, 0.72, 0.4), min(vWarm * 2.0, 1.0)), vUp * (0.2 + 0.7 * vWarm)); }' })
   function rainfall(half) { const N = 210, g = new T.InstancedBufferGeometry(), plot = new Float32Array(N * 4); for (let i = 0; i < N; i++) plot.set([Math.random() * 8.6 - 4.3, (Math.random() * 4.3) * (half ? 1 : -1), Math.random(), Math.random()], i * 4)
     g.setIndex([0, 1, 2, 1, 3, 2]); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0]), 3)); g.setAttribute('plot', new T.InstancedBufferAttribute(plot, 4)); g.instanceCount = N; const o = new T.Mesh(g, pouring); o.frustumCulled = false; o.renderOrder = 5; o.raycast = () => {}; o.userData = { extra: 'rain', half }; o.visible = false; return o }
-  return { turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover }
+  let single = null // one square of the lawn, for the title screen
+  const lawnTile = () => single ||= Object.assign(grass(0, [0, -1]), { visible: true })
+  return { lawnTile, turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover }
 }

@@ -15,8 +15,8 @@ export function settle(rating, foe, score, played) { // the rating after a game:
 }
 export const jerome = () => ({ name: 'Jerome Winston', color: RAINBOW, elo: 9999, style: 'Chessiles Master', boss: true, legend: true, tag: '???', setup: { board: 'checker', effect: 'hole' } })
 export const nondescript = () => ({ name: 'Nondescript', color: GLOOM, elo: 0, style: '', boss: true, worst: true, unrated: true, tag: '???', setup: { board: 'gloom', effect: '' } }) // the best pieces there are, and the worst moves
-export const machine = () => ({ name: 'Chessiles Advanced AI', color: RIFT, elo: 400, style: 'Wildcard', boss: true, bends: 0.3, unrated: true, tag: '', setup: { board: 'rift', effect: 'hole' } }) // plays like a beginner and bends the rules. bends: how often
-const trick1 = g => { let b = bend(g); if (b && Math.random() < 0.5) for (let i = 0; b && i < 8 && attackersOf(commit(g, b), b.to, g.turn).length; i++) b = bend(g); return b } // half of the time it looks where it lands
+export const machine = () => ({ name: 'Chessiles Advanced AI', color: RIFT, elo: 400, style: 'Wildcard', boss: true, bends: 0.12, unrated: true, tag: '', setup: { board: 'rift', effect: 'hole' } }) // plays like a beginner and bends the rules. bends: how often
+const trick1 = g => { for (let i = 0; i < 8; i++) { const b = bend(g); if (!b || !g.at[b.to]) return b } return null } // a rule it bends never takes a piece: it is a surprise, not a free kill
 export const deal = (foe, seat) => newGame('solo', null, Math.random, foe?.worst ? seat ? [, 'qqqqkqqq'] : ['qqqqkqqq'] : []) // seat: where the opponent sits
 const GUESTS = { met2: nondescript, met3: machine }, VISIT = [1 / 20, 1 / 200] // how often each comes by, counted the same way
 const LEGEND = [1 / 10, 1 / 1000] // how often Jerome Winston comes by: until you have played him once, and ever after

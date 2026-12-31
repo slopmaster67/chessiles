@@ -22,7 +22,7 @@
 <script src="main.js" type="module"></script>
 </head>
 <body>
-<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"><div id="you" hidden><div id="streak" role="img"><canvas></canvas><b></b></div></div></div><div id="plaque" aria-live="off"></div><div id="lesson" aria-live="polite"></div><div id="linger"><button id="here" type="button">Play from here</button><div id="leave">Click to go back</div></div><div id="reveal" role="status" hidden></div><div id="bubbles" aria-live="polite"></div></div>
+<div id="stage"><canvas id="board" aria-label="Chess board"></canvas><div id="names"><div id="you" hidden><div id="streak" role="img"><canvas></canvas><b></b></div></div></div><div id="plaque" aria-live="off"></div><div id="lesson" aria-live="polite"></div><div id="gchat" aria-live="polite"></div><div id="swipeHint" aria-hidden="true">Swipe the names</div><div id="linger"><button id="here" type="button">Play from here</button><div id="leave">Click to go back</div></div><div id="reveal" role="status" hidden></div><div id="bubbles" aria-live="polite"></div></div>
 
 <header id="top">
   <h1 id="title" hidden>Chessiles</h1>
@@ -35,6 +35,8 @@
   <div id="settings">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></svg>
     <input id="volume" class="slide" type="range" min="0" max="100" aria-label="Volume">
+    <button id="visit" type="button" aria-label="Museum" data-tip="Museum"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.6C10.3 5.2 7.8 4.6 3.8 4.8v12.6c4-.2 6.5.4 8.2 1.8 1.7-1.4 4.2-2 8.2-1.8V4.8c-4-.2-6.5.4-8.2 1.8z"/><path d="M12 6.6v12.6"/></svg></button>
+    <button id="shelf" type="button" aria-label="Collection" data-tip="Collection"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6.5h-2a2 2 0 0 0 2 4M16.5 6.5h2a2 2 0 0 1-2 4M12 14v3.5M8.5 20.5h7M10 17.5h4"/></svg></button>
     <button id="dark" type="button" aria-label="Dark mode"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button>
     <button id="gear" type="button" aria-label="Settings" aria-haspopup="dialog"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.300 3.200h3.400l.5 2.500 1.900 1.100 2.400-.8 1.700 2.900-1.900 1.700v2.200l1.900 1.700-1.700 2.900-2.400-.8-1.900 1.100-.5 2.500h-3.400l-.5-2.500-1.900-1.100-2.400.8-1.700-2.900 1.900-1.700v-2.200L3.800 8.900 5.500 6l2.400.8 1.900-1.100z"/><circle cx="12" cy="11.700" r="2.900"/></svg></button>
   </div>
@@ -54,7 +56,7 @@
   <button id="done" type="button" class="main">Done</button>
   <div id="help"><button id="feedback" type="button">Feedback</button><button id="support" type="button">Support</button></div>
 </div></div>
-<div id="shelfPage" role="dialog" aria-modal="true" aria-labelledby="shelfName" hidden><div><h2 id="shelfName">Collection</h2><div class="tabs" role="tablist"></div><p class="count"></p><div class="list"></div><button type="button" class="close main">Done</button></div></div>
+<div id="shelfPage" role="dialog" aria-labelledby="shelfName" inert><div><h2 id="shelfName">Collection</h2><p class="count"></p><div class="list"></div></div></div>
 <div id="tip" class="bubble" role="tooltip" hidden></div>
 <div id="log" role="log" aria-label="Chat"></div>
 
@@ -70,8 +72,6 @@
       <button id="swap" type="button" hidden>Switch team</button>
     </div>
     <div class="row" id="go">
-      <button id="visit" type="button" aria-label="Museum" data-tip="Museum"><svg width="44" height="39" viewBox="0 0 38 34" aria-hidden="true"><path d="M16.01 14.25Q19.00 12.40 21.99 14.25L30.90 19.75Q33.89 21.60 30.90 23.45L21.99 28.95Q19.00 30.80 16.01 28.95L7.10 23.45Q4.11 21.60 7.10 19.75z" fill="none" stroke="#8592a9" stroke-width="1.8" stroke-linejoin="round"/><path d="M19.48 3.20L20.43 3.44L20.91 3.68L21.39 3.92L21.63 4.16L21.87 4.39L22.11 4.63L22.35 4.87L22.46 5.11L22.58 5.35L22.70 5.59L22.82 5.83L22.94 6.07L22.94 6.31L23.06 6.55L23.06 6.78L23.06 7.02L23.06 7.26L23.06 7.50L23.06 7.74L23.06 7.98L23.06 8.22L22.94 8.46L22.94 8.70L22.82 8.94L22.70 9.17L22.58 9.41L22.70 9.65L22.82 9.89L22.94 10.13L22.94 10.37L22.94 10.61L22.94 10.85L22.82 11.09L22.82 11.32L22.58 11.56L22.35 11.80L21.99 12.04L21.63 12.28L21.63 12.52L21.75 12.76L21.99 13.00L22.11 13.24L22.23 13.48L22.46 13.71L22.58 13.95L22.82 14.19L22.94 14.43L23.06 14.67L23.18 14.91L23.30 15.15L23.42 15.39L23.42 15.63L23.66 15.86L23.90 16.10L24.14 16.34L24.26 16.58L24.38 16.82L24.50 17.06L24.50 17.30L24.62 17.54L24.62 17.78L24.62 18.02L24.62 18.25L24.62 18.49L24.50 18.73L24.50 18.97L24.38 19.21L24.26 19.45L24.14 19.69L23.90 19.93L23.66 20.17L23.42 20.41L22.94 20.64L22.58 20.88L21.87 21.12L21.03 21.36L20.43 21.48L17.57 21.48L16.85 21.36L16.01 21.12L15.42 20.88L14.94 20.64L14.58 20.41L14.34 20.17L14.10 19.93L13.86 19.69L13.74 19.45L13.62 19.21L13.50 18.97L13.50 18.73L13.50 18.49L13.38 18.25L13.38 18.02L13.38 17.78L13.38 17.54L13.38 17.30L13.50 17.06L13.50 16.82L13.62 16.58L13.86 16.34L14.10 16.10L14.34 15.86L14.46 15.63L14.58 15.39L14.70 15.15L14.82 14.91L14.94 14.67L15.06 14.43L15.18 14.19L15.42 13.95L15.54 13.71L15.77 13.48L15.89 13.24L16.01 13.00L16.13 12.76L16.25 12.52L16.37 12.28L16.01 12.04L15.65 11.80L15.42 11.56L15.30 11.32L15.18 11.09L15.06 10.85L15.06 10.61L15.06 10.37L15.06 10.13L15.18 9.89L15.30 9.65L15.42 9.41L15.30 9.17L15.18 8.94L15.18 8.70L15.06 8.46L14.94 8.22L14.94 7.98L14.94 7.74L14.94 7.50L14.94 7.26L14.94 7.02L14.94 6.78L14.94 6.55L14.94 6.31L15.06 6.07L15.18 5.83L15.30 5.59L15.42 5.35L15.54 5.11L15.65 4.87L15.89 4.63L16.13 4.39L16.37 4.16L16.73 3.92L17.09 3.68L17.57 3.44L18.64 3.20z" style="fill:var(--card)" stroke="#5f6d86" stroke-width="1.11" stroke-linejoin="round"/></svg></button>
-      <button id="shelf" type="button" aria-label="Collection" data-tip="Collection"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="4.5" height="16" rx="1"/><rect x="10" y="4" width="4.5" height="16" rx="1"/><path d="M16.2 5.2l3.9-1 3 15-3.9 1z" transform="translate(-2.4 .4)"/></svg></button>
       <button id="copy" type="button">Invite</button>
       <button id="start" type="button" class="main"></button>
       <span id="wait" class="soft" hidden></span>
@@ -80,10 +80,11 @@
   </section>
 
   <section id="end" hidden>
-    <div class="confetti" aria-hidden="true"></div>
     <h2 id="result"></h2>
     <p id="gain" hidden></p>
     <p id="loot" hidden></p>
+    <button id="prev" type="button" aria-label="Back one move" data-tip="Back one move">‹</button><button id="next" type="button" aria-label="Forward one move" data-tip="Forward one move">›</button>
+    <button id="fix" type="button" hidden>Play from here</button>
     <button id="share" type="button" hidden>Share</button>
     <button id="again" class="main">Play again</button>
   </section>
@@ -98,5 +99,6 @@
     <button type="button" id="invite">Invite</button>
   </form>
 </footer>
+<div class="confetti" id="confetti" aria-hidden="true"></div>
 </body>
 </html>

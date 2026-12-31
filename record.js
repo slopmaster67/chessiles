@@ -6,10 +6,12 @@ const blank = () => ({ wins: 0, losses: 0, draws: 0, days: [], took: Object.from
 const load = () => mine ||= (() => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) } } catch { return blank() } })()
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)) } catch {} }
 export const record = () => load()
+export const lawnWaiting = () => !!load().lawn // you were away for three days or more, and have not stepped on the grass yet
+export const lawnDone = () => { load().lawn = false; keep() }
 export const KIND_NAMES = { p: 'Pawns', n: 'Knights', b: 'Bishops', r: 'Rooks', q: 'Queens' }
 
 // the game was opened today
-export function visit() { const r = load(), d = day(); if (r.days.includes(d)) return; r.days.push(d); if (r.days.length > DAYS) r.days.shift(); keep() }
+export function visit() { const r = load(), d = day(); if (r.days.includes(d)) return; if (r.days.length && d - r.days.at(-1) >= 3) r.lawn = true; r.days.push(d); if (r.days.length > DAYS) r.days.shift(); keep() }
 
 // a move was made in a game of two: before and after are the boards, mover the seat that moved, me my seat. Counts what was taken
 export function moved(before, after, mover, me) {

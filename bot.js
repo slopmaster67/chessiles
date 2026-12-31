@@ -242,5 +242,5 @@ const judge = helper() // the judge has its own, so neither waits for the other
 export function grade(g, move, ms = 700, rnd) { // '!!', '!', '?', '??' or null. Moves from known openings are never marked
   return fromBook(g, move) ? null : think(g, { judge: move, ms, blur: 0 }, rnd)
 }
-export const askGrade = (g, move) => judge(g, { grade: move })
-if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { let m = null; try { const { g, how } = e.data; m = how.worst ? worst(g) : how.grade ? grade(g, how.grade) : think(g, how) } catch {} postMessage({ id: e.data.id, m }) }
+export const askGrade = (g, move, ms) => judge(g, { grade: move, ms }) // ms: how long it may think about it, 700 if not said
+if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { let m = null; try { const { g, how } = e.data; m = how.worst ? worst(g) : how.grade ? grade(g, how.grade, how.ms) : think(g, how) } catch {} postMessage({ id: e.data.id, m }) }

@@ -51,6 +51,7 @@ export async function openAll(code) { // everything, in this browser, for good, 
 }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)) } catch {} }
 export const owned = () => read(), setup = () => tidy(read())
+export function giveLawn() { const s = read(); if (!s.boards.includes('lawn')) s.boards.push('lawn'); s.board = 'lawn'; keep() }
 const today = () => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440) // days turn at your own midnight
 export function streak() { const k = read().streak, gap = today() - k.day; return { n: gap <= 1 ? k.n : 0, lit: gap <= 0 && k.n > 0 } } // days in a row, and whether today counts already
 export function playedToday() { const k = streak(); if (k.lit) return false; read().streak = { n: k.n + 1, day: today() }; keep(); return true }
@@ -59,7 +60,7 @@ export function wear(kind, id) { read()[kind] = id; keep() }
 const NOTHING = 0.25 // any win brings something, three times out of four. Against a special opponent it always does, and from the rarer half
 export function unbox(solo, special = false, rnd = Math.random) { // { kind, id, name } or null. Only things you do not have yet. In Solo the simpler boards come first, and the effects once you have them all
   if (!special && rnd() < NOTHING) return null
-  const s = read(), left = k => Object.keys(k === 'effect' ? EFFECTS : BOARDS).filter(id => !s[k + 's'].includes(id)), missing = left('board').length > 0
+  const s = read(), left = k => Object.keys(k === 'effect' ? EFFECTS : BOARDS).filter(id => !s[k + 's'].includes(id) && id !== 'lawn'), missing = left('board').length > 0
   let kind = solo ? missing ? 'board' : 'effect' : rnd() < 1 / 3 ? 'effect' : 'board'; if (!left(kind).length) kind = kind === 'effect' ? 'board' : 'effect'
   const pool = left(kind); if (!pool.length) return null
   const from = special ? Math.floor(pool.length / 2) : 0, to = solo && kind === 'board' && !special ? Math.min(4, pool.length) : pool.length, id = pool[from + Math.floor(rnd() * (to - from))]

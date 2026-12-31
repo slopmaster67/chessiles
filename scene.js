@@ -9,6 +9,7 @@ import { boardFor, MODES, HEXAGON } from './rules.js'
 import { RAINBOW, GLOOM, RIFT } from './colors.js'
 import { createSMAA } from './smaa.js'
 import { createUpscaler } from './upscale.js'
+import { createDuck } from './duck.js'
 import { surfaces, SPECTRUM, DREAMY, NOISE, DANCE, BEND, G } from './surface.js'
 import { createScenery, pause } from './scenery.js'
 import { TAPE, columns, idle, write } from './ticker.js'
@@ -185,6 +186,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
 
   const shapes = SHAPES, world = new T.Group(), marks = new T.Group(), pieces = new Map()
   scene.add(world, marks)
+  let duck = null // the rubber duck on the Water board, see duck.js
   let board, mode, mats = [], colors = [], seat = 0, dirty = true, grabbed = null
   // selected piece: the same shape, a hair fatter, showing only its back faces = a thin outline
   const line = new T.MeshBasicMaterial({ color: '#ffffff', side: T.BackSide, toneMapped: false, transparent: true, opacity: 0.8, stencilWrite: true, stencilRef: 1, stencilFunc: T.NotEqualStencilFunc })
@@ -302,6 +304,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   const pane = (c, inset, r) => polygon(c.pts.map((p, e) => c.outer?.[e] ? [...p, Math.max(BEND - inset, r)] : p), inset, r)
   function build(m, list) {
+    duck?.reset()
     const layout = boardFor(m), rebuilt = layout !== board
     mode = m; board = layout; colors = list; pools.clear(); scene.background.set(LOOK.back)
     { const e = Math.max(...layout.cells.flatMap(c => c.pts.flat().map(Math.abs))) + 1; pieceMirror.lo.value.set(-e, -0.2, -e); pieceMirror.hi.value.set(e, 6, e) }
@@ -457,6 +460,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (const s of pools.keys()) if (!pieces.has(s)) pools.delete(s)
     fit(); glide()
   }
+  function slideStep() { // one step of the camera on its way to the framing a panel left room for, in every kind of scene
+    if (!panelGlide) return false
+    const k = per(0.14); for (const a of ['d', 'x', 'y']) view[a] += (panelGlide[a] - view[a]) * k
+    if (Math.abs(panelGlide.d - view.d) + Math.abs(panelGlide.x - view.x) / 100 + Math.abs(panelGlide.y - view.y) / 100 < 0.01) { Object.assign(view, panelGlide); panelGlide = null }
+    aim(); return true
+  }
   function glide() { // the lit part of the floor follows the pieces, and so does the camera
     let busy = false, i = 0
     for (const [s, l] of pools) {
@@ -465,7 +474,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       light.pool.value[i++]?.set(l.x, l.z, l.k * (trip && !trip.landed ? s === trip.f?.s ? 1 - 0.4 * trip.k : 1 - trip.k : 1))
     }
     for (; i < 4; i++) light.pool.value[i].set(0, 0, 0)
-    if (panelGlide) { const k = per(0.14); for (const a of ['d', 'x', 'y']) view[a] += (panelGlide[a] - view[a]) * k; if (Math.abs(panelGlide.d - view.d) + Math.abs(panelGlide.x - view.x) / 100 + Math.abs(panelGlide.y - view.y) / 100 < 0.01) { Object.assign(view, panelGlide); panelGlide = null }; aim(); busy = true }
+    if (slideStep()) busy = true
     if (Math.abs(view.want - view.d) > 0.01) { view.d += (view.want - view.d) * per(0.12); aim(); busy = true }
     if (busy) dirty = true
     return busy
@@ -502,7 +511,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (classic() && colors.length > 1) teams.value.forEach((c, i) => c.set(colors[near(0) === i ? 0 : 1]))
     sun.intensity = LOOK.sun; scene.environmentIntensity = LOOK.sky
     dim.set(LOOK.shade); stone.color.set(LOOK.stone); light.tile.value.set(LOOK.tile); light.tile2.value.set(LOOK.tile2); light.gain.value.set(...LOOK.gain); scene.background.set(mode === 'hall' ? LOOK.page : LOOK.back)
-    turfUse.night1.value = dusk; turfUse.thick.value = { thick: 1, normal: phone ? 1 : 1.18, thin: 1.4 }[opt.grass]; lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) { turfUse.ground.value = photo(green.real[0][0]) || null; turfUse.grain1.value = green.real[0][2] }; if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
+    turfUse.night1.value = dusk; turfUse.thick.value = { thick: 1, normal: phone ? 1 : 1.18, thin: 1.4 }[opt.grass]; duck?.sides(sides.map(b => b?.skin === 3)); lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) { turfUse.ground.value = photo(green.real[0][0]) || null; turfUse.grain1.value = green.real[0][2] }; if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
     if (classic()) sides.forEach((b, half) => { for (const o of props(b?.skin, half)) if (o.parent !== world) world.add(o) })
     for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * GRASS[opt.grass]) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
     for (const o of world.children) if (o.userData.look) {
@@ -577,7 +586,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     let box = sand.step(dt || 0.016); aged += dt; if (aged > 1) { if (sand.old(aged)) box = [0, 0, SANDN - 1, SANDN - 1]; aged = 0 }
     if (box) { for (let j = box[1]; j <= box[3]; j++) for (let i = box[0]; i <= box[2]; i++) sandHalf[j * SANDN + i] = T.DataUtils.toHalfFloat(sand.h[j * SANDN + i]); printMap.needsUpdate = true } }
   let lawns = [false, false], towns = [false, false], rios = [false, false], sakuras = [false, false]
-  const { turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover } = createScenery({ phone, clockwork, feetMap, opening, soft, grain })
+  const { lawnTile, turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover } = createScenery({ phone, clockwork, feetMap, opening, soft, grain })
   const overLawn = i => lawns[board.cells[i].mid[1] > 0 ? 1 : 0] ? 0.12 : 0 // marks lie on the tips of the grass, not under it
   function brush(list) { painted.fill(0); const c = new T.Color(); for (const [i, color, k] of list) { const [x, z] = board.cells[i].mid, n = ((Math.floor(z) + 4) * 8 + Math.floor(x) + 4) * 4; if (n < 0 || n > 252) continue; c.set(color); painted.set([c.r * 255, c.g * 255, c.b * 255, Math.max(painted[n + 3], k * 255)], n) } paintMap.needsUpdate = true } // the blades of a marked square take its colour
   let sheer = 0, pools3 = [false, false] // which half, far and near, is a pool
@@ -1116,7 +1125,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     cam.fov = view.fov = close ? 13 : 32
     if (close) { // the piece viewer: a fixed close-up instead of the whole board
       cam.clearViewOffset(); cam.aspect = rect.width / rect.height; cam.updateProjectionMatrix(); view.tilt = close.tilt; view.turn = view.to = 0
-      const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / cam.aspect, close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height; view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
+      const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / (cam.aspect * (rect.width - pad.right) / rect.width), close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height + pad.right / 2; // a panel on the right takes its share of the room view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
     }
     if (mode === 'hall') return fitHall()
     const w = rect.width, h = rect.height, free = Math.max(h - pad.top - Math.max(pad.bottom, pad.sheet), 120), v = new T.Vector3()
@@ -1153,7 +1162,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   canvas.addEventListener('wheel', e => { if (!tools.loose) return; e.preventDefault(); tools.loose.zoom = Math.min(3, Math.max(0.12, tools.loose.zoom * Math.exp(e.deltaY * 0.001))); aim() }, { passive: false })
   function slide() { // the room for the screen changed: the camera glides to the new framing instead of jumping
     const was = { d: view.d, x: view.x, y: view.y }; fit()
-    if (!was.d || close || mode === 'hall' || trip) return
+    if (!was.d || mode === 'hall' || trip) return
     panelGlide = { d: view.d, x: view.x, y: view.y }; Object.assign(view, was); aim()
   }
   function aim() {
@@ -1459,7 +1468,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (!down.delete(e.pointerId)) return
     turning1 = null; const s = start; start = null
     if (!s) return
-    if (mode === 'hall') return !s.moved && e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile, s.at.floor, s.at)
+    if (mode === 'hall') { if (!s.moved && e.type === 'pointerup' && ritualHit(e)) return stepOn(); return !s.moved && e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile, s.at.floor, s.at) }
     if (!s.moved || (!s.held && e.type === 'pointerup' && cellAt(point(e)) === s.at.tile)) return e.type === 'pointerup' && on.tap(s.at.piece, s.at.tile, s.at.floor)
     if (s.held) { const c = e.type === 'pointerup' ? cellAt(point(e)) : -1, p = grabbed; if (p) p.dropped = true; if (!on.drop(c)) { if (p) p.dropped = false; letGo() } else grabbed = null }
   }
@@ -1483,6 +1492,76 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const was = gl.info.render.frame; step(now)
     if (upscaler?.on && gl.info.render.frame !== was) upscaler.run() // a new picture: make it big now, before the browser takes it
   }
+  duck = createDuck(T, scene, clockwork, () => pieces, () => { dirty = true })
+  // Gumpherd, the coach: a white pawn with an orange on his head and a leaf on the orange. He drops onto the board, and you can drag him off it
+  const gump = { g: null, x: 0, z: 0, y: 0, vy: 0, vx: 0, vz: 0, t: 0, held: false, leaving: 0 }
+  function bladeGeo(rise, reach, wide, bend) { // a grass blade: a flat tapering strip, dark at the foot and bright at the point like the lawn. rise: how tall, reach: how far it leans, wide: half the width at the widest, bend: how much it curves over
+    const rows = 7, pos = [], col = [], idx = [], foot = new T.Color('#1d5a3a'), tip = new T.Color('#9ad03c'), c = new T.Color()
+    for (let i = 0; i <= rows; i++) { const u = i / rows, w = wide * Math.sin(Math.PI * Math.min(1, 0.18 + u * 0.82)) ** 0.8 * (1 - u * 0.9); const x = reach * u ** 1.6, h = rise * (u - bend * u * u); c.lerpColors(foot, tip, u ** 0.8); for (const side of [-1, 1]) { pos.push(x, h, side * w); col.push(c.r, c.g, c.b) } }
+    for (let i = 0; i < rows; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals(); return geo
+  }
+  function blade(y) { // the leaf on his orange
+    const m = new T.Mesh(bladeGeo(0.12, 0.17, 0.032, 0.55), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: T.DoubleSide })); m.position.set(-0.01, y - 0.012, 0); m.rotation.y = 0.5; m.castShadow = true; return m
+  }
+  // the lawn comes back to those who stayed away: one tile of grass beside your pawn on the title screen. Stepping on it opens the lawn board
+  const turf1 = { g: null, slab: null, seat: -1, t0: 0, done: false }
+  function ritual(seat) { // seat: whose pawn will step on it. null takes it away
+    if (turf1.g) { scene.remove(turf1.g); turf1.g = null }
+    turfUse.even1.value = 0 // the lawn board has its taller and shorter patches again
+    if (seat === null || mode !== 'hall') return
+    const p = [...pieces.values()].find(o => o.s === seat); if (!p) return
+    const lawn = BOARDS.lawn, g = new T.Group(), tile = lawnTile(), hit = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ visible: false })) // the square is the lawn board's own: its grass, its colours
+    turfUse.ground.value = photo(lawn.real[0][0]) || null; turfUse.grain1.value = lawn.real[0][2]; turfUse.pal.value.forEach(c => c.set(lawn.light).lerp(new T.Color(lawn.dark), 0.5)); turfUse.even1.value = 1; opening.value.z = 99 // both squares of the checker the same, so blades past the edge are not lighter than the rest
+    tile.position.set(-0.5, 0, 0.5); const earth = new T.Mesh(new T.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2), new T.MeshStandardMaterial({ color: lawn.dark, map: photo(lawn.real[0][0]) || null, roughness: 0.95 })); earth.position.y = 0.003; earth.receiveShadow = true; g.add(earth, tile, hit); g.position.set(p.x + 1, 0, p.z); g.scale.y = 0.001; scene.add(g); Object.assign(turf1, { g, slab: hit, seat, t0: performance.now(), done: false }); dirty = true
+  }
+  const ritualHit = e => { if (!turf1.g || turf1.done) return false; point(e); return ray.intersectObject(turf1.slab, false).length > 0 }
+  function ritualStep(now) { if (!turf1.g || turf1.done) return; const k = Math.min(1, (now - turf1.t0) / 1500); turf1.g.scale.y = 1 - (1 - k) ** 3; if (k < 1) dirty = true }
+  function stepOn() { // your pawn walks onto the grass; on.ritualStep(ms) says when it has arrived
+    const p = [...pieces.values()].find(o => o.s === turf1.seat); turf1.done = true; if (!p) return on.ritualStep?.(0)
+    p.x = turf1.g.position.x; p.z = turf1.g.position.z; const end = jump(p, p.x, p.z, performance.now()); dirty = true; on.ritualStep?.(end - performance.now())
+  }
+  function guest(cell) { // a cell stands him there; null sends him away
+    if (cell === null) { if (gump.g && !gump.leaving) gump.leaving = performance.now(); return }
+    if (gump.g) { gump.leaving = 0; return }
+    shapes.p.computeBoundingBox(); const top = shapes.p.boundingBox.max.y, r = 0.15, o = new T.Group(), fruitY = top + r * 0.66
+    const part = (geo, color, rough, at, scale) => { const m = new T.Mesh(geo, new T.MeshPhysicalMaterial({ color, roughness: rough, clearcoat: rough < 0.4 ? 1 : 0.25, clearcoatRoughness: 0.35 })); m.position.set(...at); if (scale) m.scale.set(...scale); m.castShadow = true; return m }
+    o.add(part(shapes.p, '#f6f3ec', 0.3, [0, 0, 0]), part(new T.SphereGeometry(r, 32, 22), '#f58a14', 0.55, [0, fruitY, 0], [1, 0.92, 1]))
+    o.add(blade(fruitY + r * 0.9)); o.rotation.y = facing(seat); scene.add(o)
+    const [x, z] = board.cells[cell].mid; Object.assign(gump, { g: o, x, z, y: 2.6, vy: 0, vx: 0, vz: 0, t: 0, held: false, leaving: 0 }); o.position.set(x, gump.y, z); dirty = true
+  }
+  function guestScreen() { if (!gump.g || gump.leaving) return null; const v = new T.Vector3(gump.x, gump.y + 1.3, gump.z).project(cam); return [(v.x + 1) / 2 * rect.width + rect.left, (1 - v.y) / 2 * rect.height + rect.top] } // above his head, in page pixels
+  function gumpStep(now) {
+    const o = gump.g; if (!o) return; const dt = Math.min(0.05, gump.t ? (now - gump.t) / 1000 : 0.016); gump.t = now
+    if (!gump.leaving && !gump.held) { // he is solid: a piece that stands on him or moves into him shoves him aside, and he hops
+      for (const q of pieces.values()) {
+        const pm = q.mesh.position; if (pm.y > 0.3) continue
+        const dx = gump.x - pm.x, dz = gump.z - pm.z, d = Math.hypot(dx, dz), need = 0.4; if (d >= need || d < 1e-4) continue
+        const nx = dx / d, nz = dz / d; gump.x += nx * (need - d); gump.z += nz * (need - d); gump.vx += nx * 1.4; gump.vz += nz * 1.4; if (gump.y < 0.05) gump.vy = 1.6
+      }
+      if (gump.vx || gump.vz) { gump.x += gump.vx * dt; gump.z += gump.vz * dt; const f = Math.exp(-5 * dt); gump.vx *= f; gump.vz *= f; if (Math.hypot(gump.vx, gump.vz) < 0.01) gump.vx = gump.vz = 0 }
+      gump.x = Math.max(-3.8, Math.min(3.8, gump.x)); gump.z = Math.max(-3.8, Math.min(3.8, gump.z))
+    }
+    if (gump.leaving) { const k = (now - gump.leaving) / 450; gump.y += dt * (3 + k * 14); o.scale.setScalar(Math.max(0.01, 1 - k)); if (k >= 1) { scene.remove(o); o.traverse(m => m.material?.dispose()); gump.g = null; dirty = true; return } }
+    else if (gump.held) gump.y += (0.45 - gump.y) * Math.min(1, dt * 14)
+    else if (gump.y > 0.021 || gump.vy || gump.vx || gump.vz) { gump.vy -= 15 * dt; gump.y += gump.vy * dt; if (gump.y <= 0.02) { gump.y = 0.02; gump.vy = gump.vy < -1.2 ? -gump.vy * 0.3 : 0 } }
+    else return
+    o.position.set(gump.x, gump.y, gump.z); dirty = true
+  }
+  canvas.addEventListener('pointerdown', e => { if (!gump.g || gump.leaving || choice) return; point(e); if (!ray.intersectObject(gump.g, true).length) return; e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId); gump.held = e.pointerId; gump.sx = e.clientX; gump.sy = e.clientY }, true)
+  canvas.addEventListener('pointermove', e => { if (gump.held !== e.pointerId) return; e.stopImmediatePropagation(); const p = point(e); if (p) { gump.x = p.x; gump.z = p.z } }, true)
+  const setDown = e => { if (gump.held !== e.pointerId) return; e.stopImmediatePropagation(); gump.held = false; if (Math.hypot(e.clientX - gump.sx, e.clientY - gump.sy) < 8) { on.guestTap?.(); return } if (Math.max(Math.abs(gump.x), Math.abs(gump.z)) > 4.05) on.guestAway?.() }
+  canvas.addEventListener('pointerup', setDown, true); canvas.addEventListener('pointercancel', setDown, true)
+  // the names of squares, written on the squares themselves: [{ cell, text }]. An empty list wipes them
+  const notes = new T.Group(); scene.add(notes)
+  function tileNotes(list) {
+    notes.traverse(o => { o.material?.map?.dispose(); o.material?.dispose(); o.geometry?.dispose() }); notes.clear(); dirty = true
+    for (const { cell, text } of list) {
+      const c = document.createElement('canvas'); c.width = 160; c.height = 80; const x = c.getContext('2d'); x.fillStyle = 'rgba(255, 255, 255, .9)'; x.beginPath(); x.roundRect(18, 12, 124, 56, 28); x.fill(); x.font = '700 38px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#1b2030'; x.fillText(text, 80, 42)
+      const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace; const m = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })), [x0, z0] = board.cells[cell].mid // upright, facing you, over everything, and at the near edge of the square so a piece on it does not cover it
+      m.scale.set(0.8, 0.4, 1); m.position.set(x0, 0.2, z0 + 0.34 * Math.cos(angle(seat))); m.renderOrder = 12; m.raycast = () => {}; notes.add(m)
+    }
+  }
   function step(now) {
     if (!board) return
     clockScreen(now); const each = 1000 / paceOf(reel && !close ? 'museum' : 'game'); if (now - lastFrame < each - 500 / hz) return
@@ -1490,6 +1569,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     hold(); if (fade) blendIn(now)
     if (gl.info.render.calls) { spent = { calls: gl.info.render.calls, triangles: gl.info.render.triangles + Math.round(gl.info.render.lines / 3) }; gl.info.reset() }
     if ((tools.wire || tools.normals) && now - toolT > 120) { toolT = now; inspect() }
+    gumpStep(now); ritualStep(now); duck?.step(now)
     let stale = dirty // shadows are only redrawn when something that casts one has moved
     const dx = sway.tx - sway.x, dy = sway.ty - sway.y
     if (Math.abs(dx) + Math.abs(dy) > 0.002 && !grabbed) { const k = 1 - Math.exp(-Math.min(50, now - lastFrame) / 160); sway.x += dx * k; sway.y += dy * k; aim() }
@@ -1499,7 +1579,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (trip) { journey(now); stale = true }
 
     if (sliding = animate(now)) dirty = stale = true
-    if (mode === 'hall' && glide()) stale = true
+    if (mode === 'hall' ? glide() : slideStep()) stale = true
     if (cheers.length) cheering(now)
     if (ended && now - endAt < 14500) finale(now)
     if (struck.length) playing(now)
@@ -1520,7 +1600,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     spin(a) { for (const p of pieces.values()) p.mesh.rotation.y = p.face = facing(p.s) + a; dirty = true },
     build, hall, speak, setDark, setBoards, warm, previs, prime, travel, reskin, pawnPic, wrap, planGift(i) { const [x, z] = board.cells[i].mid, p = planGift(x, z); return [p.off, p.gap] }, hitWith, recolor, finish, setGame, setOwn, mark, setQuality,
     choose, chosen, unchoose, get choosing() { return !!choice && !choice.end },
-    danger: warn, look: tint, ideas, cheer, setSeat,
+    danger: warn, look: tint, ideas, guest, guestScreen, tileNotes, ritual, cheer, setSeat,
     setPad(top, bottom) { if (pad.top !== top || pad.bottom !== bottom) { pad = { ...pad, top, bottom }; slide() } },
     setSide(right, sheet = 0) { if (pad.right !== right || pad.sheet !== sheet) { pad = { ...pad, right, sheet }; slide() } }, // room the settings panel takes: on the right, or at the bottom on a phone
     hop(s) { for (const p of pieces.values()) if ((p.k === 'k' || mode === 'hall') && p.s === s && !p.move && !calm) { p.hop = performance.now(); p.hop2 = 0 } },

@@ -6,16 +6,20 @@ import { askGrade } from './bot.js'
 import { createPicker } from './picker.js'
 import { host, join, isHost, newCode, FRIENDS } from './net.js'
 import { climb, jerome, nondescript, machine, deal, PLACEMENT } from './climb.js'
-import { createMuseum } from './museum.js'
+import { createMuseum, replay } from './museum.js'
+import { OPENINGS } from './exhibits.js'
 import { daily, today, tried, note as noteDay, dateOf } from './daily.js'
-import { remember } from './past.js'
+import { remember, past } from './past.js'
 import { streakPawn } from './streak.js'
 import { hello, praise, remark } from './ticker.js'
 import { openingSeen } from './lessons.js'
-import { createShelf } from './shelf.js'
-import { visit, moved, finished } from './record.js'
-import { BOARDS, EFFECTS, owned, setup, wear as put, unbox, openAll, winLook, streak, playedToday, rankOf } from './stuff.js'
-import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash, near, isColor, RAINBOW, GLOOM, RIFT, LOOKS } from './colors.js'
+import { advise, why, tip, suggest, newMatch, coachOff, gumpMet, gumpWants, gumpMeets, gumpSent } from './coach.js'
+import { createChat } from './gchat.js'
+import { createShelf, shelfPlayed, playedTimes } from './shelf.js'
+import { lay as layVault } from './vault.js'
+import { visit, moved, finished, lawnWaiting, lawnDone, record } from './record.js'
+import { BOARDS, EFFECTS, owned, giveLawn, setup, wear as put, unbox, openAll, winLook, streak, playedToday, rankOf } from './stuff.js'
+import { seatColor, teamColor, teamName, seatName, textOn, isTeams, armyColors, clash, near, isColor, freeColor, RAINBOW, GLOOM, RIFT, LOOKS } from './colors.js'
 
 const SAY_MS = 6500
 const $ = id => document.getElementById(id)
@@ -37,9 +41,13 @@ const ideas = new Map() // seat -> { seat, from, to }
 const nameOf = s => seatName(R, s)
 
 const scene = createScene($('board'), {
+  ritualStep(ms) { setTimeout(grassGrew, ms + 600) },
+  guestTap() { if (lastSaid) gsay(lastSaid.lines, lastSaid.cells, true) },
+  guestAway() { gchat.hush(); gsay(['…']); gumpSent(); setTimeout(() => leave(), 1100) },
   smooth: (() => { try { return JSON.parse(localStorage.getItem('options') || '{}').edges !== 'off' } catch { return true } })(), // the browser wants to know this before the first picture
-  hot: (piece, tile, at) => R?.phase === 'lobby' && !suite ? !!spotOf(at) : suite && !treat ? piece >= 0 : treat ? !treat.hit && !!table2 && [table2.from, table2.to].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
+  hot: (piece, tile, at) => vault ? !vault.gallery && !!partAt(piece, tile) : R?.phase === 'lobby' && !suite ? !!spotOf(at) : suite && !treat ? piece >= 0 : treat ? !treat.hit && !!table2 && [table2.from, table2.to].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
   grab(piece, tile) { // a piece that cannot move lets the tap through to the one behind it
+    if (vault) return null
     if (treat) return !treat.hit && table2 && (tile === table2.from || piece === table2.from) ? { cell: table2.from } : null
     if (suite) return pickUp(piece)
     if (!(mine() || waiting()) || moves.some(m => m.to === piece || m.to === tile)) return null
@@ -51,6 +59,7 @@ const scene = createScene($('board'), {
   look,
   hover,
   tap(piece, tile, floor, at) {
+    if (vault) { if (vault.gallery) return; const part = partAt(piece, tile); if (part) takePart(part); else if (vault.busy) shelfOpen(false); return }
     if (R?.phase === 'lobby' && !suite) { const s = !busyTap && spotOf(at); if (s) { overT(); $(s).onclick() } return }
     if (treat) { if (table2 && [table2.from, table2.to].some(c => c === piece || c === tile)) eat(); return }
     if (suite) return poke(piece)
@@ -96,6 +105,7 @@ const spotOf = at => !at || going || !R || R.you < 0 || R.paused || $('looks').h
 let over = null, busyTap = false
 function overT() { if (over) { clearTimeout(tipTimer); if (tipFor === over) hideTip(); over = null } }
 function hover(at, e) { // a small word beside the mouse. It comes when the mouse rests, and then stays with it
+  if (namesOn()) { const c = at.tile >= 0 ? at.tile : -1; if (c !== hovered) { hovered = c; writeNames() } return } // in a game with Gumpherd: the name of the square under the mouse is written on it
   const spot = R?.phase === 'lobby' && !suite && !bare && $('picker').hidden ? spotOf(at) : ''; if (!spot) return overT()
   if (over?.spot !== spot) { overT(); over = { spot } }
   over.x = e.clientX; over.y = e.clientY; const mine1 = over, show = () => { if (over === mine1 && !going) showTip(mine1, spot === 'mine' ? 'Change board' : R.teams ? 'Change team color' : 'Change color', mine1.x, mine1.y - 5) }
@@ -136,10 +146,71 @@ function tryMove(to) {
   const m = (mine() || waiting()) && moves.find(m => m.to === to)
   if (!m) return false
   if (waiting()) { think(m.from, m.to); select(-1); return false } // false: a dragged piece goes back
-  if (!m.promo) { send(m); return true }
+  if (!m.promo) { if (nag(m)) return false; send(m); return true }
   asking = m; document.body.classList.add('choosing') // the pawn arrived: which piece should it be?
   scene.choose(R.game.at[m.from].id, m.to, k => { document.body.classList.remove('choosing'); const was = asking; asking = null; if (k && was) send({ ...was, promo: k }); else select(-1) })
   return false
+}
+// ---------- Gumpherd, the coach. He drops onto the board after your first move, talks in a chat box, and shows what he means with a see-through piece ----------
+const gchat = createChat($('gchat')), pause = ms => new Promise(k => setTimeout(k, ms)), cellOf = n => (8 - n[1]) * 8 + 'abcdefgh'.indexOf(n[0])
+let judging = '', coached = false, here = false, met1 = false, openN = null, tipN = -1, seenN = -1, gone = 0, nagged = '', stuckT = 0, said = [], hovered = -1
+const GUMP_SPOTS = [41, 46, 42, 45, 33, 38, 34, 37, 25, 30, 26, 29] // empty squares on the middle ranks, nearer your side first so his words have room above him; any empty square does when those are taken
+let gumpAt = -1
+const gumpSpot = g => { const aimed = new Set(); if (mine()) for (let c = 0; c < 64; c++) if (g.at[c]?.s === R.you) for (const m of movesFrom(g, c)) aimed.add(m.to); const free = c => !g.at[c]; return GUMP_SPOTS.find(c => free(c) && !aimed.has(c)) ?? GUMP_SPOTS.find(free) ?? [...g.at.keys()].find(free) } // empty, and not a square you could move to
+const namesOn = () => R?.phase === 'play' && R.mode === 'solo' && !coachOff() && (r => r.wins + r.losses + r.draws < 25)(record()) // new players see the name of the square under the mouse, written on it
+function writeNames() { scene.tileNotes([...new Set([...said, ...(hovered >= 0 ? [hovered] : [])])].map(cell => ({ cell, text: square(cell) }))) }
+let lastSaid = null, arriving = null
+function gsay(lines, cells = [], keep = false) { said = cells; writeNames(); if (keep) lastSaid = { lines, cells }; return gchat.say(lines) } // keep: tapping him says it again
+const squaresIn = text => [...text.matchAll(/\b([a-h][1-8])\b/g)].map(x => cellOf(x[1]))
+// he comes onto the board when he has something to say: the first time to meet you, then only when it matters
+function arrive() {
+  if (here) return Promise.resolve(true)
+  return arriving ||= (async () => { const cell = gumpSpot(R.game); if (cell === undefined) return false; here = true; gumpAt = cell; scene.guest(cell); await pause(1100); return here })().finally(() => arriving = null)
+}
+async function invade() { // the very first time
+  if (!await arrive()) return; gumpMeets()
+  gsay(['…', "I'm Gumpherd, your Chessiles coach.", 'Drag me away if you want me gone.'])
+}
+const BLESSING = ['You beat Jerome Winston.', 'I trained him, you know. Greatest apprentice I ever had.', 'He learned everything I knew, then stopped listening to me.', 'Nobody had beaten him until now. Hold still.', 'There. Rainbow pieces. Use them better than he did.']
+const RIVAL = { meet: ['That is the Chessiles Advanced AI.', 'It is after my job. Says a machine can coach better than I can.', 'And it cheats. Watch for moves no piece can make.'], bent: ['Not a legal move. It bends the rules.', 'A piece cannot move like that. It did anyway.', 'It cheats and calls it advanced.'], won: ['You beat it. It is not taking my job today.', 'It cheated and you still won. Remember that.'], lost: ['It beat you with moves that were not even legal.', 'Does not count. Go again.'] }
+const rival = () => R?.climb?.foe?.name === machine().name
+let rivalMet = false, bentN = -1, bents = 0, rivalEnd = false, telling = false
+async function story(lines) { // a scene he always plays, whether or not you have asked for his help
+  telling = true; try { if (!await arrive()) return; if (!gumpMet()) lines = ["I'm Gumpherd, your Chessiles coach.", ...lines]; gumpMeets(); await gsay(lines, [], true) } finally { telling = false }
+}
+async function summon(lines, cells = []) { if (R?.mode !== 'solo' || !gumpWants() || !gumpMet() || !await arrive()) return; gsay(lines, cells, true) }
+function leave() { here = false; clearTimeout(stuckT); said = []; hovered = -1; writeNames(); scene.ideas([], R?.game); scene.guest(null); gchat.hush() }
+// Gumpherd tells you before a move that gives a piece away or ends a won game in stalemate. The move is not made: play it again and it goes through
+const coaching = () => R?.mode === 'solo' && !R.climb?.day && !R.game?.twist // not in the daily puzzle, where a hint would give the answer away, and not in chaos, where the pieces move differently
+function nag(m) {
+  if (!(here || gumpMet() && gumpWants()) || !coaching()) return false
+  const key = R.game.n + ':' + m.from + m.to; if (nagged === key) return false
+  const a = advise(R.game, m, square) // a stalemate: the rules say so
+  if (a) { nagged = key; summon([a.text + (a.first ? ' Play it again if you want it anyway.' : '')], squaresIn(a.text)); return true }
+  if (judging === key) return true; judging = key; const n0 = R.game.n, g0 = R.game, first = !coached // the engine looks at the move before it is made: a mistake is not played yet
+  askGrade(g0, { from: m.from, to: m.to, promo: m.promo }, 200).then(mark => {
+    if (judging !== key) return; judging = ''; if (!R?.game || R.game.n !== n0 || !mine()) return
+    coached = true; nagged = key // only blunders hold a move: a quick look calls too many fair moves mistakes
+    if (mark === '??') { const text = why(g0, m, square); summon([text + (first ? ' Play it again if you want it anyway.' : '')], squaresIn(text)) }
+    else send(m)
+  })
+  return true
+}
+function afterMove() { clearTimeout(stuckT); nagged = ''; said = []; writeNames(); scene.ideas([], R.game) }
+function watchTurn() { // called with every redraw. He comes after your first move and their answer. Later, when you are stuck for a while, he shows what he would play
+  if (R?.game && R.game.n !== seenN) { seenN = R.game.n; afterMove() } // a move was made: his old ghost and notes go
+  if (here && R?.game?.over && !gone && !telling) gone = setTimeout(() => { gone = 0; leave() }, rivalEnd ? 16000 : 4000) // the game is over: he steps off
+  if (R?.mode === 'solo' && rival()) { // against the machine that wants his job
+    if (mine() && !rivalMet && R.game.n >= (openN ?? R.game.n) + 2) { rivalMet = true; setTimeout(() => story(RIVAL.meet), 1600) }
+    if (R.game.last?.bent && R.game.n !== bentN) { bentN = R.game.n; if (bents++ % 3 === 0) story([RIVAL.bent[Math.floor(bents / 3) % 3]]) }
+    if (R.game.over && !rivalEnd) { rivalEnd = true; setTimeout(() => story(R.game.over.team === R.you ? RIVAL.won : RIVAL.lost), 3500) }
+  }
+  if (R?.mode === 'solo' && mine()) {
+    openN ??= R.game.n; if (!gumpMet() && !here && !met1 && gumpWants() && R.game.n >= openN + 2) { met1 = true; setTimeout(invade, 1600) } // meeting him happens once
+    if (gumpMet() && gumpWants() && R.game.n !== tipN) { tipN = R.game.n; const t = tip(R.game, R.you); if (t) summon([t]) }
+  }
+  clearTimeout(stuckT); if (!here || !coaching() || !mine()) return
+  const n = R.game.n; stuckT = setTimeout(async () => { if (!here || !mine() || R.game.n !== n) return; const s = await suggest(R.game, square); if (!s || !here || !mine() || R.game.n !== n) return; scene.ideas([{ from: s.from, to: s.to, color: '#f58a14' }], R.game); gsay([s.move], [s.from, s.to]) }, 12000)
 }
 function unask() { if (!asking) return; asking = null; document.body.classList.remove('choosing'); scene.unchoose() }
 addEventListener('keydown', e => { // the same choice from the keyboard: the first letter or the number, Escape takes the move back
@@ -198,14 +269,15 @@ function dim() { // after a match, on the way to the prize: the picture fades ou
 }
 let screenNow = null
 function draw() {
-  if (R.phase !== 'lobby' || R.you < 0) suite = null
+  if (R.phase !== 'lobby' || R.you < 0) suite = vault = null
   if (R.phase === 'lobby' || !R.game?.over) dropTreat()
-  const next = R.phase === 'lobby' ? suite ? 'suite' : 'lobby ' + R.mode : treat ? 'treat' : 'play', was = screenNow; screenNow = next
+  const next = R.phase === 'lobby' ? vault ? 'vault' : suite ? 'suite' : 'lobby ' + R.mode : treat ? 'treat' : 'play', was = screenNow; screenNow = next
   if (bare === 'away' && R.phase !== 'lobby') strip('') // the match began while nobody was at the menu
   if (going) return // on its way already: the newest state is drawn when it arrives
-  if (!was || was === next) render(); else if (was.startsWith('lobby') && next.startsWith('lobby')) flow(render); else if (next === 'treat') dim(); else change()
+  if (!was || was === next) render(); else if (was.startsWith('lobby') && next.startsWith('lobby')) flow(render); else if (next === 'treat' || next === 'vault' || was === 'vault') dim(); else change()
 }
 function render() {
+  if (vault) { drawVault(); for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; $('end').hidden = true; document.body.classList.remove('suite', 'treat'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Back'; drawNames(); return }
   document.body.classList.toggle('treat', !!treat && !treat.done); if (treat) { drawTreat(); $('end').hidden = !treat.done; for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; document.body.classList.remove('suite'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Menu'; drawNames(); return }
   const g = R.game, inLobby = R.phase === 'lobby'
   if (inLobby && R.you >= 0 && performance.now() - pickedAt < 400) tintMe(picked) // an older answer from the host must not undo my drag
@@ -217,21 +289,21 @@ function render() {
     if (shownMode !== R.mode) { scene.build(R.mode, looks); shownMode = R.mode; shownSeat = null; lastN = -1 } else if (shownLooks !== looks.join()) scene.recolor(looks)
     shownLooks = looks.join()
     if (g.n !== lastN) drawDanger()
-    scene.setGame(g, lastN < 0 || g.n < lastN, shown && R.seats[seatOf(shown)]?.effect)
+    scene.setGame(viewing(g), lastN < 0 || g.n < lastN, shown && R.seats[seatOf(shown)]?.effect)
     scene.setOwn(R.mode === 'duo' ? R.you : -1)
     if (g.over?.team >= 0) scene.finish(g.alive.map((_, a) => a).filter(a => MODES[R.mode].teams[a] === g.over.team), lastN < 0, !!R.climb && g.over.team !== MODES[R.mode].teams[R.you])
     if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
   }
   if (g && lastN >= 0 && g.n > lastN) announce(g)
-  if (!g) trail.length = 0; else { if (trail.length && g.n < trail.at(-1).n) trail.length = 0; if (g.n !== trail.at(-1)?.n) trail.push(g); if (trail.length > 5) trail.shift() }
-  if (g?.over && shown && !shown.over && R.you >= 0 && at !== 'stage' && g.n > 10 && !g.twist && ['duel', 'solo'].includes(R.mode)) { const back1 = g.events.some(e => e.why === 'resign' || e.why === 'time') ? 1 : 3; remember(g, trail.find(x => x.n === g.n - back1), [0, 1].map(i => i === R.you ? R.seats[i].name || 'You' : nameOf(i)), armyColors(R), R.seats.map(s => s.board || 'slate'), R.you) } // hangs in the museum from now on
+  if (!g) { trail.length = log.length = 0; newMatch(); met1 = false; openN = null; rivalMet = false; bentN = -1; bents = 0; rivalEnd = false; if (here) leave() } else { if (trail.length && g.n < trail.at(-1).n) trail.length = log.length = 0; if (g.n !== trail.at(-1)?.n) { trail.push(g); log.push(g) } if (trail.length > 5) trail.shift() }
+  if (g?.over && shown && !shown.over && R.you >= 0 && at !== 'stage' && g.n > 10 && !g.twist && ['duel', 'solo'].includes(R.mode)) { const back1 = g.events.some(e => e.why === 'resign' || e.why === 'time') ? 1 : 3; remember(g, trail.find(x => x.n === g.n - back1), [0, 1].map(i => i === R.you ? R.seats[i].name || 'You' : nameOf(i)), armyColors(R), R.seats.map(s => s.board || 'slate'), R.you, log[Math.floor(log.length / 2)]) } // hangs in the museum from now on
   if (g && shown && R.climb?.day && g.n > shown.n) { if (!g.over) { if (!tried()) noteDay(R.climb.day.day, { ok: false }) } else if (!shown.over && !(tried()?.secs)) noteDay(R.climb.day.day, { ok: g.over.team === R.you, secs: Math.max(1, Math.round((performance.now() - dayAt) / 1000)) }) }
   if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage') playedToday()
   if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage' && ['duel', 'solo'].includes(R.mode)) finished(g.over.team < 0 ? 0 : g.over.team === MODES[R.mode].teams[R.you] ? 1 : -1)
   if (g?.over && shown && !shown.over && R.you >= 0 && g.over.team === MODES[R.mode].teams[R.you]) prize()
   if (g && shown && g.n === shown.n + 1 && g.mode === shown.mode && !g.events.some(e => e.why === 'resign' || e.why === 'time')) {
     judge(shown, g)
-    { const o = openingSeen(g, seatOf(shown) === R.you, R.you < 0); if (o) lesson(o.title, o.note) }
+    { const o = openingSeen(g, seatOf(shown) === R.you, R.you < 0, nameOf(seatOf(shown))); if (o) lesson(o.title, o.note) }
     if (R.you >= 0 && ['duel', 'solo'].includes(R.mode)) moved(shown, g, seatOf(shown), R.you)
     { const own = seatOf(shown) === R.you, count = g => g.at.filter(Boolean).length; if (own) fast = performance.now() - myTurnAt < 1000 ? fast + 1 : 0; takes = count(g) < count(shown) ? takes + 1 : 0; const r = remark(shown, g, R.you < 0 ? -1 : army(), { fast, takes }); if (own && fast >= 4) fast = 0; if (takes > 2) takes = 0; if (r) setTimeout(() => scene.speak(...r), 380) }
     if (isTeams(R.mode)) tag(g.at[g.last.to]?.id, [seatOf(shown)], 2200) // who made that move
@@ -239,6 +311,7 @@ function render() {
   if (g && isTeams(R.mode) && !shown && !g.n) R.seats.forEach((_, s) => { if (s < g.alive.length) tag(g.at[kingOf(g, s)]?.id, R.mode === 'pair' ? [s, s + 2] : [s], 4000) }) // who plays what
   if (g && !g.n) fast = takes = 0
   if (g && g.n !== shown?.n && mine()) myTurnAt = performance.now()
+  watchTurn()
   const shown0 = shown; shown = g
   if (g && g.n !== lastN) {
     if (g.n > lastN && lastN >= 0) ideas.delete((g.n + 1) % 4); else ideas.clear() // used up by the move just made
@@ -259,14 +332,15 @@ function render() {
   if (g && !g.n && !shown0) { meet(X); setTimeout(() => R?.game && !R.game.over && R.game.n < 2 && scene.speak(...hello()), meetOf(R.mode) + (X ? RULE : 0) + 150) } else if (inLobby || g?.n && !g.over && $('reveal').matches('.meet, .prism')) $('reveal').hidden = true // a prize is announced after the end
   $('versus').hidden = !g || !R.teams?.some(t => t.name)
   if (!$('versus').hidden) $('versus').replaceChildren(dye(el('b', '', teamName(R, 0)), teamColor(R, 0)), ' vs ', dye(el('b', '', teamName(R, 1)), teamColor(R, 1)))
-  $('end').hidden = !g?.over; if (!g?.over) { prizeNote = ''; $('end').querySelector('.confetti').replaceChildren() }
+  $('end').hidden = !g?.over; if (!g?.over) { prizeNote = ''; $('confetti').replaceChildren(); review = null; resultFor = null }
   if (g?.over) {
     const t = g.over.team, won = R.seats.map((_, s) => s).filter(s => MODES[R.mode].teams[s] === t)
-    const mine = R.you >= 0 && won.includes(R.you), confetti = $('end').querySelector('.confetti'); $('end').className = t < 0 || R.you < 0 ? 'draw' : mine ? 'win' : 'lose'
+    const mine = R.you >= 0 && won.includes(R.you), confetti = $('confetti'); $('end').className = t < 0 || R.you < 0 ? 'draw' : mine ? 'win' : 'lose'
     if (mine && !confetti.children.length) confetti.replaceChildren(...Array.from({ length: 30 }, (_, i) => { const a = Math.random() * Math.PI * 2, d = 90 + Math.random() * 240, e = el('i'); e.style.cssText = '--x:' + Math.cos(a) * d + 'px;--y:' + (Math.sin(a) * d * 0.8 - 80) + 'px;--r:' + (Math.random() - 0.5) * 900 + 'deg;--d:' + Math.random() * 0.25 + 's;--c:' + ['#ff5a5f', '#ffcf24', '#12b168', '#10a9eb', '#8a4fe0', '#ff7ab8'][i % 6]; return e })); else if (!mine) confetti.replaceChildren()
     $('loot').hidden = !(mine && !R.climb?.day && prizeNote); $('loot').className = prizeNote === 'yes' ? 'yes' : ''; $('loot').textContent = prizeNote === 'yes' ? 'A reward is on its way' : 'No reward this time'
     $('result').textContent = t < 0 ? 'Draw' : won.includes(R.you) ? 'You win' : R.teams?.[t]?.name ? R.teams[t].name + ' win' : won.map(nameOf).join(' and ') + (won.length > 1 ? ' win' : ' wins')
     $('again').hidden = !R.host; $('again').textContent = 'Continue'
+    if (resultFor !== g.over) { resultFor = g.over; review = { i: log.length - 1 }; showResult(g, t < 0 || R.you < 0 ? 'draw' : mine ? 'win' : 'lose', $('result').textContent); paintReview() }
     const c = R.climb, n = c?.scores.length; $('gain').hidden = !c || !!c.foe.unrated || c.free; $('share').hidden = !c?.day
     if (c?.day) { const s = tried(); $('result').textContent = t === R.you ? 'Solved' : 'Not today'; $('gain').hidden = false; $('gain').className = '' ; $('gain').textContent = (t === R.you && s?.secs ? s.secs + (s.secs === 1 ? ' second' : ' seconds') + ' · ' : '') + c.day.title }
     else if (c) { $('gain').textContent = n < PLACEMENT ? n + ' of ' + PLACEMENT : n === PLACEMENT ? 'Your rating: ' + c.rating : (c.gain < 0 ? '−' : '+') + Math.abs(c.gain) + ' · ' + c.rating + ' ' + rankOf(c.rating); $('gain').className = n <= PLACEMENT ? '' : c.gain < 0 ? 'down' : 'up' }
@@ -276,13 +350,15 @@ function render() {
   document.title = mine() ? 'Your turn · Chessiles' : 'Chessiles'
   layout()
 }
-const trail = [] // the last few positions of this match
+const trail = [], log = [] // the last few positions of this match, and every position of it
+let review = null, resultFor = null // at the end of a match: review.i is the position of it that is on the board
+const viewing = g => review && g?.over && log[review.i] ? log[review.i] : g
 let shown = null, revealT = 0, fast = 0, takes = 0, myTurnAt = 0 // fast: how many of your moves in a row took under a second. takes: captures in a row
-const EXCUSE = { blink: ['Teleport enabled', 'Shortest path found', 'I live here now'], phase: ['Walls are optional', 'Collision disabled', 'I went through it'], borrow: ['Move set updated', 'It can do that now', 'I read this online'], crown: ['Early promotion', 'Upgrade installed', 'It asked nicely'] } // what Chessiles Advanced AI has to say about a move that does not exist
+const KIND = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' }, square = c => 'abcdefgh'[c & 7] + (8 - (c >> 3)) // what Chessiles Advanced AI says about a move that does not exist: just the move, like Rook h4
 function judge(before, g) { // after the piece has landed: was that a good move?
   const { from, to } = g.last
   const start = performance.now()
-  if (g.last.bent) return setTimeout(() => R?.game && say({ seat: 1 - R.you, text: EXCUSE[g.last.bent][Math.floor(Math.random() * 3)] }), 620)
+  if (g.last.bent) return setTimeout(() => R?.game && say({ seat: 1 - R.you, text: KIND[before.at[from].k] + ' ' + square(to) }), 620)
   askGrade(before, { from, to, promo: g.at[to]?.k }).then(mark => { if (mark) setTimeout(() => { if (R?.game && R.game.n >= g.n && R.game.n - g.n < 3 && R.game.at[to]?.id === g.at[to]?.id && scene.cheer(to, mark)) { ding(mark, 0.06); const r = praise(mark, g.at[to].s === (R.you < 0 ? -1 : army()), g.at[to].k); if (r) scene.speak(...r) } }, Math.max(0, 480 - performance.now() + start)) })
 }
 function drawClocks() {
@@ -418,7 +494,7 @@ function drawLobby() {
   $('clock').hidden = $('wild').hidden = !!c || !R.host; $('clock').textContent = R.clock ? R.clock + ' min' : 'No timer'; $('wild').setAttribute('aria-pressed', !!R.wild)
   $('helper').hidden = !chaos() || !R.host; $('helper').setAttribute('aria-pressed', R.helper)
   $('rules').hidden = [...$('rules').children].every(b => b.hidden)
-  $('start').hidden = !R.host; $('start').replaceChildren(R.paused ? 'Continue' : 'Play'); if (free && !c) $('start').append(el('small', '', free > 1 ? 'with ' + free + ' bots' : 'with a bot'))
+  $('start').hidden = !R.host; $('start').replaceChildren(R.paused ? 'Continue' : free && !c ? 'Play Bots' : 'Play') // empty seats are filled with bots, and the button says so
   $('wait').hidden = R.host
   $('wait').textContent = !sits ? 'The squad is full, you’re watching' : nameOf(R.seats.findIndex(s => s.host)) + ' starts the game · ' + (R.clock ? R.clock + ' min' : 'no timer') + (R.wild ? ' · chaos' : '') + (helping() ? ' · sight helper' : '')
 }
@@ -450,7 +526,7 @@ function putDown(to) {
 }
 function poke(cell) {
   const now = performance.now(), twice = poked.cell === cell && now - poked.at < 380; poked = { cell: twice ? -1 : cell, at: now }
-  if (table.at[cell]?.s === 1) { if (twice) recoat() } else if (bare && cell < 0) strip('') // beside the pieces: the menu comes back
+  if (table.at[cell]?.s === 1) { if (twice) recoat() } else if (bare && bare !== 'ritual' && cell < 0) strip('') // beside the pieces: the menu comes back
 }
 function recoat() { const c = suiteColor(), all = COATS.filter(x => !near(x, c)); coat = all[(all.indexOf(coat) + 1) % all.length]; scene.recolor([c, coat]); pop(1) }
 $('board').addEventListener('pointermove', e => { // a shake: back and forth a few times, quickly
@@ -496,7 +572,7 @@ function drawWardrobe() { // the boards and effects below the board on show
 }
 function showSuite(on) { clearTimeout(again); suite = on ? owned().board : null; inMiddle = null; draw() }
 $('mine').onclick = () => showSuite(true)
-$('back').onclick = () => suite ? showSuite(false) : !R || R.phase === 'lobby' ? goHome() : toMenu()
+$('back').onclick = () => vault ? vault.gallery ? leaveGallery() : closeVault() : suite ? showSuite(false) : !R || R.phase === 'lobby' ? goHome() : toMenu()
 addEventListener('keydown', e => { if (e.key === 'Escape' && suite) showSuite(false) })
 
 // a match opens: who plays whom, over a blurred board, and in chaos the rule after that. A tap skips it
@@ -509,6 +585,23 @@ function meet(X) {
 }
 addEventListener('pointerdown', () => { const r = $('reveal'); if (!r.hidden && r.matches('.meet, .prism')) { clearTimeout(revealT); r.hidden = true } }, true)
 function announceBig(name, about) { const r = $('reveal'); r.className = ''; r.replaceChildren(el('b', '', name), el('span', '', about)); r.hidden = true; void r.offsetWidth; r.hidden = false; clearTimeout(revealT); revealT = setTimeout(() => r.hidden = true, 2600) }
+// ---------- the end of a match: the result arrives like the chaos rule, then the board stays yours to look through ----------
+function showResult(g, kind, text) {
+  const why = g.events.find(e => ['mate', 'resign', 'time'].includes(e.why))?.why, sub = kind === 'draw' ? 'Nobody could win' : { mate: 'Checkmate', resign: 'Resignation', time: 'On time' }[why] || ''
+  const r = $('reveal'), row = el('div'), b = dye(el('b', '', text), kind === 'win' ? myColor() : '#8d939e'); if (sub) b.append(el('small', '', sub)); row.append(b)
+  r.className = 'meet result'; r.style.setProperty('--meet', '3s'); r.replaceChildren(row); r.hidden = true; void r.offsetWidth; r.hidden = false; clearTimeout(revealT); revealT = setTimeout(() => r.hidden = true, 3000)
+}
+function paintReview() {
+  if (!review) return; const last = log.length - 1
+  $('prev').disabled = review.i <= 0; $('next').disabled = review.i >= last
+  $('fix').hidden = !(R.you >= 0 && ['duel', 'solo'].includes(R.mode) && review.i < last)
+}
+function see(i) { if (!review) return; review.i = Math.max(0, Math.min(log.length - 1, i)); scene.setGame(log[review.i], false); paintReview() }
+$('prev').onclick = () => see(review.i - 1); $('next').onclick = () => see(review.i + 1)
+$('fix').onclick = () => { // play on from the position you are looking at, from the last time it was your move
+  let j = review.i; while (j > 0 && seatOf(log[j]) !== R.you) j--
+  const { past, ...g } = log[j]; review = null; openStage({ game: { ...g, mode: 'solo', events: [], over: null }, you: R.you, free: true })
+}
 // ---------- a prize ----------
 // The match fades away: a queen of theirs, a pawn of yours. Take her and the new board falls out
 const treatAt = (from, to) => { const g = newGame('duel'), at = g.at.map(() => null); at[from] = { ...g.at[51] }; at[to] = { ...g.at[3], k: 'q' }; const hit = [...at]; hit[to] = hit[from]; hit[from] = null; return [{ ...g, at, last: null }, { ...g, at: hit, last: { from, to }, n: 1 }] }
@@ -519,7 +612,7 @@ function dropTreat() { clearTimeout(treatT); treat = waitingPrize = null }
 let prizeNote = '' // 'yes' once a win has been rewarded, 'none' when not: the result card says which
 function prize() { // a win in Solo always brings one, one against friends sometimes
   const show1 = at === 'stage', c = R.climb?.foe.color, look = LOOKS[c]; if (show1 && !look) return
-  if (look && (show1 || winLook(look[0]))) return void (prizeNote = 'yes', setTimeout(() => { if (show1 && at !== 'stage') return; announceBig(look[1], 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: c }); if (!show1) try { localStorage.setItem('color', c) } catch {} }, 2600)) // they change in front of you
+  if (look && (show1 || winLook(look[0]))) return void (prizeNote = 'yes', setTimeout(async () => { if (show1 && at !== 'stage') return; if (c === RAINBOW) { await story(BLESSING); await pause(900) } announceBig(look[1], 'They are yours now. Find them next to your color'); room.send({ t: 'color', color: c }); if (!show1) try { localStorage.setItem('color', c) } catch {}; if (c === RAINBOW) setTimeout(() => here && leave(), 3000) }, 2600)) // they change in front of you
   const p = unbox(!!R.climb, !!look); prizeNote = p ? 'yes' : 'none'; if (!p) return
   waitingPrize = p; const ready = p.kind === 'board' ? scene.wrap(p.id) : null; scene.prime(p.id)
   clearTimeout(treatT); treatT = setTimeout(async () => { await ready; if (waitingPrize === p) showTreat() }, 3200)
@@ -617,8 +710,15 @@ function bubble(m) {
 }
 const spot = s => scene.above(R.phase === 'lobby' ? s : army(s))
 function placeBubbles() {
+  { const at = here && scene.guestScreen(), box = $('gchat'); if (at) { // his words stay over the board, and the little point at the bottom or the side always comes from him
+    const w = box.offsetWidth, h = box.offsetHeight, side = scene.screenOf(24)[0] - 46, edge = scene.screenOf(31)[0] + 46, left = side + w / 2, right = edge - w / 2, room = at[1] - Math.max(h, 130) - 14 > 70, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+    let cx = left > right ? (side + edge) / 2 : clamp(at[0], left, right), top = at[1] - 14 - h, tx = '50%', ty = '100%'
+    if (room) tx = clamp(at[0] - cx + w / 2, 20, w - 20) + 'px'
+    else { const to = at[0] < (side + edge) / 2 ? 1 : -1; cx = clamp(at[0] + to * (w / 2 + 34), left, right); top = clamp(at[1] + 70 - h / 2, 78, innerHeight - 8 - h); ty = clamp(at[1] + 55 - top, 20, h - 20) + 'px'; tx = to > 0 ? '0%' : '100%' } // no room over his head: beside him
+    box.style.setProperty('--tx', tx); box.style.setProperty('--ty', ty); box.style.translate = `${cx - w / 2}px ${top}px` } } // his words come from above his head
   for (const [k, l] of labels) { const n = +k.slice(1), at = k[0] === 's' ? scene.above(n) : scene.under(R.seats.map((s, i) => i).filter(i => R.seats[i].taken && MODES[R.mode].teams[i] === n)); if (at) l.e.style.translate = `calc(${at[0]}px - 50%) ${k[0] === 's' ? `calc(${at[1]}px - 100%)` : at[1] + 'px'}` }
   const own = labels.get('s' + R?.you), up = own && !$('you').hidden && scene.above(R.you); if (up) $('you').style.translate = `calc(${up[0]}px - 50%) calc(${up[1] - own.e.offsetHeight - 5}px - 100%)`
+  for (const [id, l] of vaultLabels) { const at = vault && !vault.busy && scene.top(id); l.hidden = !at; if (at) l.style.translate = `calc(${at[0]}px - 50%) calc(${Math.max(head + 21, at[1])}px - 100%)` }
   for (const [id, g] of tags) { const at = scene.top(id); if (at) g.e.style.translate = `calc(${at[0]}px - 50%) calc(${Math.max(head + 21, at[1])}px - 100%)`; else untag(id) }
   const done = []
   for (const [s, b] of [...bubbles].map(x => [...x, spot(x[0])]).sort((p, q) => q[2][1] - p[2][1]).map(([s, b, at]) => [s, { ...b, at }])) {
@@ -714,19 +814,81 @@ function strip(why, only) { if (bare === 'away' && why !== 'away') leaveMuseum()
 // ?wallpaper: the museum on its own, for a live desktop background. Nothing you do with the mouse or keys leaves it
 const WALLPAPER = location.search.includes('wallpaper')
 if (WALLPAPER) { document.body.classList.add('wallpaper'); setTimeout(() => soon(() => !going && R?.phase === 'lobby', () => strip('away'), 600), 900) }
+// three days away and the title screen shows nothing but one tile of grass. Step on it and the lawn board is yours
+let ritual = false
+function maybeRitual() {
+  if (ritual || !lawnWaiting() || owned().boards.includes('lawn') || R?.phase !== 'lobby' || R.you < 0 || suite || vault || going) return
+  ritual = true; scene.ritual(R.you); strip('ritual')
+}
+setTimeout(() => soon(() => !going && R?.phase === 'lobby' && R.you >= 0, maybeRitual, 600), 1500) // when the page opens
+async function grassGrew() {
+  giveLawn(); lawnDone(); scene.ritual(null); ritual = false; await scene.wrap('lawn'); strip('')
+  openStage({ game: { ...newGame('solo'), over: { team: 0, why: 'mate' }, n: 1 }, prize: { kind: 'board', id: 'lawn', name: BOARDS.lawn.name } })
+}
 // a line of teaching text that fades in at the bottom left like the museum's, and out again
 let lessonT = 0
-function lesson(title, note) { const p = $('lesson'); p.replaceChildren(el('b', '', title), el('span', '', note)); requestAnimationFrame(() => p.classList.add('on')); clearTimeout(lessonT); lessonT = setTimeout(() => p.classList.remove('on'), 5200) }
+function lesson(title, note, ms = 5200) { const p = $('lesson'); p.replaceChildren(el('b', '', title), el('span', '', note)); requestAnimationFrame(() => p.classList.add('on')); clearTimeout(lessonT); lessonT = setTimeout(() => p.classList.remove('on'), ms) }
 // the collection: your games, your openings, the real ones
 visit()
-const shelf = createShelf($('shelfPage'), only => { shelfOpen(false); strip('away', only) })
-function shelfOpen(on) { $('shelfPage').hidden = !on; if (on) shelf.draw() }
-$('shelf').onclick = () => shelfOpen(true)
-$('shelfPage').addEventListener('click', e => { if (e.target === $('shelfPage') || e.target.closest('.close')) shelfOpen(false) })
-addEventListener('keydown', e => { if (e.key === 'Escape' && !$('shelfPage').hidden) shelfOpen(false) })
+const shelf = createShelf($('shelfPage'), only => { closeVault(); setTimeout(() => strip('away', only), 700) })
+const shelfIsOpen = () => $('shelfPage').classList.contains('on')
+function shelfOpen(on, quiet = false) { // quiet: only the words come and go, the camera and the board stay as they are
+  if (shelfIsOpen() === on) return; $('shelfPage').classList.toggle('on', on); $('shelfPage').inert = !on
+  if (quiet) return
+  scene.setSide(...(on && innerWidth > 640 ? [Math.min(404, innerWidth - 24) + 24, 0] : [0, 0]))
+  if (!on && vault?.busy && !vault.gallery) { const v = vault; clearTimeout(v.t); v.back = setTimeout(() => { if (vault === v && v.busy) resetVault() }, 420) }
+}
+// the collection is a board: every piece of it opens a part of your collection when you take it
+let vault = null // { v: { game, parts }, busy }
+const vaultLabels = new Map() // piece id -> the words over it
+const partAt = (piece, tile) => vault?.v.parts.find(p => p.cell === piece || p.cell === tile)
+function openVault() { if (!R || R.phase !== 'lobby' || R.you < 0 || vault || going) return; vault = { v: layVault(), busy: false, mine: armyColors(R)[army()], foe: '' }; vault.foe = freeColor([vault.mine]); // yours is your colour, theirs a new vivid one each visit, as in Solo
+ document.body.classList.add('vaulting'); draw() }
+function closeVault() { if (!vault) return; hint(false); clearTimeout(vault.t); clearTimeout(vault.back); shelfOpen(false); vault = null; document.body.classList.remove('vaulting'); shownMode = null; for (const [id, l] of vaultLabels) { l.remove(); vaultLabels.delete(id) } draw() }
+function resetVault() { vault.busy = false; scene.setGame(vault.v.game, false); scene.mark({ game: vault.v.game }) } // the taken piece drops back in, and the one that took it goes home
+function takePart(p) { // a plain capture: the piece breaks up, and the words come when it has gone. They stay for twenty seconds, or until you touch something else
+  if (going || vault.pending) return
+  const go = () => { if (!vault) return; vault.pending = false; vault.busy = true; scene.mark({ game: p.after }); const mine = vault
+    scene.setGame(p.after, false); setTimeout(() => { if (vault !== mine) return; if (p.section === 'gallery') return openGallery('openings'); if (p.section === 'games' && past().length) return openGallery('games'); shelf.show(p.section, p.title || p.label); shelfOpen(true); clearTimeout(mine.t); mine.t = setTimeout(() => shelfOpen(false), 20000) }, p.quiet ? 1300 : 1150) }
+  if (vault.busy) { vault.pending = true; shelfOpen(false); setTimeout(go, 1000) } else go()
+}
+// the openings and your games: the board fades into one that cannot be moved. Drag it sideways to come to the next one
+const CLOSE = { tilt: 0.9, wide: 5, high: 4.4, up: 0, z: 0.2 }, swap = fn => { document.body.classList.add('dim'); setTimeout(() => { fn(); document.body.classList.remove('dim') }, 420) } // out, the change, and back in
+function showOpening() {
+  const g = vault.gallery, it = g.items[g.i], game = it.game || replay(it.moves), flip = it.you === 1 // a game you played as black: your colour on those pieces
+  if (flip !== g.flipped) { g.flipped = flip; scene.build('duel', flip ? [vault.foe, vault.mine] : [vault.mine, vault.foe]); scene.setSeat(0, true); scene.closeUp(CLOSE) }
+  scene.setGame(game, true); scene.mark({ game }); const times = it.note === undefined ? playedTimes(it.name) : 0
+  g.panel.tell(it.story, it.note ?? (times ? `You played this ${times} time${times === 1 ? '' : 's'}` : ''), g.i)
+}
+const halfWay = e => e.mid ? `Move ${Math.ceil(e.mid.n / 2)} of ${Math.ceil(e.g.n / 2)}` : 'Near the end' // games kept before the middle was kept show the moment before the end
+function openGallery(kind) {
+  const v = vault, items = kind === 'games' ? past().map(e => ({ name: e.title, story: e.story, game: e.mid || e.play?.g || e.g, note: halfWay(e), you: e.you ?? e.play?.you })) : OPENINGS.map(([name, story, moves]) => ({ name, story, moves }))
+  v.gallery = { items, i: kind === 'games' ? 0 : Math.max(0, shelfPlayed()), want: -1, moving: true, last: 0, flipped: false }
+  swap(() => { if (vault !== v) return; const g = v.gallery; g.want = g.i; g.panel = shelf.gallery(items.map(x => x.name), g.i, i => { g.want = i; drive() }); showOpening(); shelfOpen(true); g.moving = false; hint(true) })
+}
+function drive() { // the wheel has settled on a name: the picture follows, and again if the wheel has moved on meanwhile
+  const g = vault?.gallery; if (!g || g.moving || g.want === g.i) return
+  g.moving = true; g.last = performance.now(); hint(false); const v = vault
+  swap(() => { if (vault !== v || !v.gallery) return; g.i = g.want; showOpening(); g.moving = false; drive() })
+}
+const step = by => { const g = vault?.gallery; if (g?.panel) g.panel.spin(Math.min(g.items.length - 1, Math.max(0, (g.want >= 0 ? g.want : g.i) + by))) }
+function leaveGallery() {
+  const v = vault; if (!v?.gallery) return; v.gallery.moving = true; hint(false); shelfOpen(false)
+  swap(() => { if (vault !== v) return; const flipped = v.gallery.flipped; v.gallery = null; v.busy = false; if (flipped) { scene.build('duel', [v.mine, v.foe]); scene.setSeat(0, true); scene.closeUp(CLOSE) } scene.setGame(v.v.game, true); scene.mark({ game: v.v.game }) })
+}
+let hintT = 0
+function hint(on) { clearTimeout(hintT); $('swipeHint').classList.remove('show'); if (on) hintLater(1600) } // "Swipe to cycle" comes now and then, and not while you are cycling
+function hintLater(ms) { hintT = setTimeout(() => { const g = vault?.gallery; if (!g) return; if (!g.last || performance.now() - g.last > 12000) { $('swipeHint').classList.add('show'); setTimeout(() => $('swipeHint').classList.remove('show'), 3600) } hintLater(17000) }, ms) }
+function drawVault() {
+  if (shownMode === 'vault') return
+  shownMode = 'vault'; shownSeat = null; scene.build('duel', [vault.mine, vault.foe]); scene.setSeat(0, true); scene.setGame(vault.v.game, true); scene.closeUp(CLOSE); scene.mark({ game: vault.v.game })
+  for (const p of vault.v.parts) { const e = el('div', 'who part'); e.append(el('span', '', p.label)); dye(e, p.quiet ? vault.mine : vault.foe); $('bubbles').append(e); vaultLabels.set(p.id, e) }
+}
+$('shelf').onclick = () => openVault()
+addEventListener('keydown', e => { if (vault?.gallery) { if (e.key === 'Escape') leaveGallery(); else if (/^Arrow(Right|Down)$/.test(e.key)) step(1); else if (/^Arrow(Left|Up)$/.test(e.key)) step(-1) } else if (e.key === 'Escape' && shelfIsOpen()) shelfOpen(false) })
 let restT = 0
 const writing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)
-function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
+function rest() { clearTimeout(restT); restT = setTimeout(() => { if (!bare && $('prefs').hidden && R?.phase === 'lobby' && !suite && !vault && !writing() && $("picker").hidden) strip('away'); else rest() }, 21000) }
 let hits = [], keys = [], wild = null, wig = [], wildT = 0, lastX = -1, lastY = -1
 function frenzy(ev) {
   const now = performance.now()
@@ -896,4 +1058,4 @@ for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, 
 addEventListener('popstate', () => { document.body.classList.add('leaving'); setTimeout(() => location.reload(), melts ? 190 : 0) }) // back and forward, or another link pasted in
 // when nothing is going on, every effect's shaders are compiled one at a time, so the first time any of them is used it does not stall a frame
 { const kinds = Object.keys(EFFECTS); let at = 0; const next = () => { if (at >= kinds.length) return; (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { if (document.hidden || going) return setTimeout(next, 4000); scene.prime(kinds[at++]); setTimeout(next, 1500) }, { timeout: 8000 }) }; setTimeout(next, 5000) }
-if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }
+if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, get gump() { return { here, met1, openN, wants: gumpWants() } }, showResult: (kind, text) => showResult(R.game, kind, text), hint: () => suggest(R.game, square), scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }
