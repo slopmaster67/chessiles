@@ -13,7 +13,7 @@ export function createChat(root) {
       turn++; clearTimeout(fade); root.replaceChildren(); queue = Promise.resolve() // what he says now replaces what he said before
       lines = [].concat(lines); if (lines[0] !== '…') lines = ['…', ...lines] // he always starts with the dots
       const token = turn; root.classList.remove('gone')
-      return queue = queue.then(async () => { for (const text of [].concat(lines)) { if (token !== turn) return; await bubble(text, token); await wait(420) } if (token === turn) { fade = setTimeout(() => { root.classList.add('gone'); setTimeout(() => { if (root.classList.contains('gone')) { root.replaceChildren() } }, 900) }, 12000) } })
+      return queue = queue.then(async () => { for (const text of [].concat(lines)) { if (token !== turn) return; await bubble(text, token); await wait(420) } if (token === turn) { fade = setTimeout(() => { root.classList.add('gone'); setTimeout(() => { if (root.classList.contains('gone')) { root.replaceChildren() } }, 900) }, 7000) } })
     },
     hush() { turn++; clearTimeout(fade); root.replaceChildren(); queue = Promise.resolve() }
   }

@@ -45,6 +45,7 @@ if (skin == 4) {
   diffuseColor.rgb = L * 0.3;
   lit = L * 0.52 * k * (0.55 + 0.45 * up1) + vec3(0.9, 0.93, 1.0) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day);
   roughnessFactor = 0.035;
-  if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.0, far) * 0.24;
+  vec3 round1 = corner(q);
+  if (!rim) bump = round1.z < 9.0 ? round1.xy * smoothstep(0.045, 0.0, round1.z) * 0.24 : (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.045, 0.0, far) * 0.24;
 }
 `

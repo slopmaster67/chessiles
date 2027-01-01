@@ -28,7 +28,7 @@ if (skin == 11) {
     vec3 G1 = normalize((tall ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)) + N1 * wave1 * 0.8), v2 = -refract(-V, N1, 0.667);
     float shimmer = 0.0;
     for (int i = 0; i < 2; i++) {
-      vec3 L1 = i == 0 ? normalize(vec3(-8.0, 19.0, 7.0)) : normalize(vec3(6.0, 10.0, -9.0));
+      vec3 L1 = i == 0 ? inverseTransformDirection(directionalLights[0].direction, viewMatrix) : normalize(vec3(6.0, 10.0, -9.0));
       float a1 = asin(clamp(dot(G1, v2), -1.0, 1.0)) + asin(clamp(dot(G1, -refract(-L1, N1, 0.667)), -1.0, 1.0));
       shimmer += exp(-a1 * a1 / 0.045) * saturate(dot(N1, L1)) * (i == 0 ? 0.75 : 0.5);
     }

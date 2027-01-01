@@ -5,6 +5,7 @@ import photo from './skins/photo.js'
 import ember from './skins/ember.js'
 import cpu from './skins/cpu.js'
 import jungle from './skins/jungle.js'
+import swamp from './skins/swamp.js'
 import quartz from './skins/quartz.js'
 import nondescript from './skins/nondescript.js'
 import jade from './skins/jade.js'
@@ -90,10 +91,10 @@ vec3 rainbow(float h) {
 #define HUE(c) fract(0.56 + tick * 0.013 + 1.15 * (n3(vec3((c) * 0.2 + vec2(tick * 0.035, 0.0), tick * 0.06)) - 0.45) + 0.1 * (h3(vec3(floor(c), 3.0)) - 0.5))
 #define GLOW(h) (rainbow(h) * mix(1.0, 0.62 / (0.18 + dot(rainbow(h), vec3(0.25, 0.62, 0.13))), 0.5) + vec3(0.02, 0.05, 0.07))
 ` // GLOW: yellow is not allowed to outshine blue
-export const DANCE = 'for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0) { float d = distance(tile, beats[i].xy), front = d - beats[i].z * 3.6, w1 = (front > 0.0 ? exp(-front * front * 3.0) : exp(front * 0.5)) * exp(-d * 0.13); wave += rainbow(0.92 - front * 0.17) * w1; hit += w1; } hit = min(hit, 1.0);'
+export const DANCE = 'for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0 && distance(tile, beats[i].xy) < 0.5) { float t = beats[i].z, w1 = smoothstep(0.0, 0.06, t) * smoothstep(2.4, 0.4, t) * (0.72 + 0.28 * cos(t * 15.7)); if (w1 > hit) { hit = w1; wave = landed[i]; } }' // the square a piece lands on, and only that one, flashes to the beat in the colour of the piece
 
 // every skin is one block of the program, in ./skins; the order is the order they are tried in
-const SKINS = [photo, ember, cpu, jungle, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
+const SKINS = [photo, ember, cpu, jungle, swamp, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
 // mirrored: gives a material the soft reflection of the pieces. shared: values every board reads and scene.js keeps up to date
 export const surfaces = (mirrored, shared) => function dressed(m, deep) {
   mirrored(m)
@@ -141,7 +142,7 @@ uniform vec3 inlay;
 uniform float vary, cutAt;
 const int skin = ${skin.value};
 uniform float deep, tick;
-uniform vec3 pal[2], heat, teams[2], page, beats[3];
+uniform vec3 pal[2], heat, teams[2], page, beats[3], landed[3];
 uniform vec4 room, sky;
 uniform sampler2D feet, waves, prints;
 uniform sampler2D web;
@@ -259,6 +260,11 @@ float ridge(vec3 p, float sharp) {
 float outward(vec2 q) {
   vec2 b = abs(q) - (room.x - room.y);
   return length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - room.y;
+}
+// the round corner of the field: xy = the way out, z = how far to its edge. Everywhere else z is far away. So the corner gets the same edge as the straight sides
+vec3 corner(vec2 q) {
+  vec2 c = abs(q) - (room.x - room.y);
+  return min(c.x, c.y) > 0.0 ? vec3(normalize(c) * sign(q), room.y - length(c)) : vec3(0.0, 0.0, 9.0);
 }
 // how far along the border, once around the field, one smooth run through the corners: nothing changes at a diagonal
 float contour(vec2 q) {

@@ -25,10 +25,12 @@ if (skin == 12) {
     roughnessFactor = 0.5 - 0.3 * clear;
     bump = 0.04 * (vec2(grain, n3(vec3(q * 46.0 + 20.0, 1.0))) - 0.5);
     vec2 in1 = fract(q), far = min(in1, 1.0 - in1);
-    float gap = min(far.x, far.y);
+    vec3 round1 = corner(q);
+    if (round1.z < 9.0) far = vec2(9.0);
+    float gap = min(min(far.x, far.y), round1.z);
     diffuseColor.rgb *= (0.97 + 0.06 * h3(vec3(square, 5.0))) * (1.0 - 0.55 * smoothstep(0.017, 0.006, gap));
     lit += glow * (0.13 * exp(-gap * 21.0) - 0.05 * smoothstep(0.017, 0.006, gap));
-    bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.055, 0.004, far) * 0.24;
+    bump += (vec2(h3(vec3(square, 1.0)), h3(vec3(square, 2.0))) - 0.5) * 0.02 + (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.055, 0.004, far) * 0.24 + round1.xy * smoothstep(0.055, 0.004, round1.z) * 0.24;
   }
 }
 `

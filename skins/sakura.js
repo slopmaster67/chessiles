@@ -104,13 +104,13 @@ if (skin == 19) {
           // every bar is round on top and throws a small shadow on the paper
           float round2 = shut2 < 0.0 ? 1.0 : 1.18 - 0.5 * smoothstep(0.0, B2, d2);
           vec3 wood1 = vec3(0.17, 0.066, 0.026) * mix(vec3(1.0), grain3, 0.8) * round2;
-          base1 = mix(vec3(0.8, 0.765, 0.68) * (0.95 + 0.07 * fib) * (1.0 - 0.3 * min(shade2, 1.0)), wood1, bar);
+          base1 = mix(vec3(0.8, 0.765, 0.68) * mix(0.16, 1.0, day) * (0.95 + 0.07 * fib) * (1.0 - 0.3 * min(shade2, 1.0)), wood1, bar);
           roughnessFactor = mix(0.75, 0.24, bar);
           calm1 = mix(0.08, 0.5, bar);
           float lip2 = smoothstep(0.012, 0.0, abs(shut2));
           bump += (abs(m.x) > abs(m.y) ? vec2(sign(m.x), 0.0) : vec2(0.0, sign(m.y))) * -lip2 * 0.3 * step(shut2, 0.002);
-          float lamp2 = 1.0 - 0.5 * dot(m, m) * 2.4;
-          glow2 = mix(vec3(1.0, 0.5, 0.17) * (0.98 - 0.25 * min(shade2, 1.0)) * (0.92 + 0.1 * fib) * lamp2 * mix(0.9, 0.04, day), wood1 * 0.25 * (1.0 - day), bar) * rim1;
+          float lamp2 = 1.0 - mix(2.6, 1.2, day) * dot(m, m);
+          glow2 = mix(vec3(1.0, 0.5, 0.17) * (0.98 - 0.25 * min(shade2, 1.0)) * (0.92 + 0.1 * fib) * lamp2 * mix(0.5, 0.04, day), wood1 * 0.25 * (1.0 - day), bar) * rim1;
         }
         else {
           base1 = vec3(0.046, 0.0165, 0.0085) * mix(vec3(1.0), grain3, 1.1) * (0.88 + 0.24 * id1);
@@ -180,7 +180,7 @@ if (skin == 19) {
     float f1 = 0.035 + 0.965 * pow(1.0 - saturate(dot(N, V)), 5.0),
           side2 = smoothstep(0.35, 1.05, abs(q.x + R.x * 0.9) / low),
           crown = side2 * smoothstep(0.3, 0.62, n3(vec3(q * vec2(1.1, 1.5) + k1 * 0.3, 6.0)));
-    haze1 = flat1 * mix(mix(vec3(0.16, 0.14, 0.38), vec3(0.86, 0.92, 1.0), day) * (mix(0.05, 0.1, day) + 2.6 * f1), mix(vec3(0.5, 0.16, 0.4), vec3(1.0, 0.56, 0.74), day), crown * mix(0.08, 0.03, day)) * mix(0.8, 0.36, day) * calm1;
+    haze1 = flat1 * mix(mix(vec3(0.16, 0.14, 0.38), vec3(0.86, 0.92, 1.0), day) * (mix(0.05, 0.1, day) + 2.6 * f1), mix(vec3(0.17, 0.1, 0.26), vec3(1.0, 0.56, 0.74), day), crown * mix(0.08, 0.03, day)) * mix(0.8, 0.36, day) * calm1;
     lit += haze1;
     // the red lanterns on the corners
     for (int i = 0; i < 4; i++) {
@@ -190,7 +190,7 @@ if (skin == 19) {
       float d2 = dot(to, to);
       to = normalize(to);
       float s1 = saturate(dot(N, normalize(to + V)));
-      lit += (1.0 - day) * (1.0 - 0.85 * little) * vec3(1.0, 0.07, 0.03) * (own * 15.0 / (0.5 + d2 * (0.6 + 0.08 * d2)) + 1.8 * flat1 * pow(s1, 160.0) / (0.6 + 0.2 * d2));
+      lit += (1.0 - day) * (1.0 - 0.85 * little) * vec3(1.0, 0.07, 0.03) * (own * 9.0 / (0.5 + d2 * (0.6 + 0.08 * d2)) + 1.8 * flat1 * pow(s1, 160.0) / (0.6 + 0.2 * d2));
     }
     for (int i = 0; i < 2; i++) {
       float size1 = 1.7 + 0.7 * float(i);
@@ -208,7 +208,7 @@ if (skin == 19) {
       diffuseColor.rgb *= 1.0 - 0.4 * shade1;
       lit *= 1.0 - 0.4 * shade1;
       vec3 pink1 = mix(vec3(0.9, 0.3, 0.52), vec3(1.0, 0.72, 0.83), saturate(0.5 + 0.55 * l1.y));
-      diffuseColor.rgb = mix(diffuseColor.rgb, pink1 * mix(vec3(0.5, 0.4, 0.62), vec3(0.95), day), on1);
+      diffuseColor.rgb = mix(diffuseColor.rgb, pink1 * mix(vec3(0.26, 0.24, 0.44), vec3(0.95), day), on1);
       lit *= 1.0 - on1;
       haze1 *= 1.0 - on1;
       roughnessFactor = mix(roughnessFactor, 0.6, on1);

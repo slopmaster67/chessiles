@@ -63,7 +63,7 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
     if (m.t === 'color') { S.color = m.color; show() }
     if (m.t === 'start' && !S.game) { asked = -1; S.met ||= !!S.foe.legend; S.met2 ||= !!S.foe.worst; S.met3 ||= !!S.foe.bends; S.game = deal(S.foe, 1 - me()); show() }
     if (m.t === 'move' && S.game && !S.game.over && seatOf(S.game) === me() && m.n === S.game.n) { const g = play(S.game, m); if (g) set(++used === stage?.tries && !g.over ? resign(g, me(), 'late') : g) }
-    if (m.t === 'resign' && S.game && !S.game.over) set(resign(S.game, me()))
+    if (m.t === 'resign' && S.game && !S.game.over) { if (stage || S.game.n > me()) set(resign(S.game, me())); else { S.game = null; show() } } // you have not moved yet: that was no game, nothing is rated, and the same opponent waits
     if (stage && m.t === 'win' && S.game && !S.game.over) return set(resign(S.game, 1 - me()))
     if (stage && m.t === 'lobby') return on.leave()
     if (m.t === 'lobby' && S.game?.over) { S.foe = rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met, S); S.game = null; S.gain = 0; show() }

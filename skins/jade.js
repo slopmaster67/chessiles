@@ -9,7 +9,9 @@ if (skin == 13) {
        in1 = fract(q),
        far = min(in1, 1.0 - in1),
        home1 = rim ? vec2(0.0) : vec2(h3(vec3(square, 14.0)), h3(vec3(square, 15.0))) * 3.0;
-  float gap = rim ? 1.0 : min(far.x, far.y);
+  vec3 round1 = corner(q);
+  if (round1.z < 9.0) far = vec2(9.0);
+  float gap = rim ? 1.0 : min(min(far.x, far.y), round1.z);
   vec3 ray = refract(-V, vec3(0.0, 1.0, 0.0), 0.6);
   vec2 at = p * 0.2 + home1, slide = ray.xz / max(-ray.y, 0.3) * 0.2;
   float a1 = mask1(1, at + slide * 0.06, 0.018),
@@ -25,6 +27,6 @@ if (skin == 13) {
   diffuseColor.rgb = c * 0.34;
   lit = (c * (0.36 + 0.2 * cloud) + glow1 * thin1 * 0.26) * mix(0.5, 1.0, day) + vec3(0.93, 1.0, 0.95) * sheen(V, tip * 0.09) * up1 * 0.15 * mix(0.45, 1.0, day);
   roughnessFactor = 0.035;
-  if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.05, 0.0, far) * 0.22;
+  if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.05, 0.0, far) * 0.22 + round1.xy * smoothstep(0.05, 0.0, round1.z) * 0.22;
 }
 `

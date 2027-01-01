@@ -101,12 +101,12 @@ const underfoot = { value: [0, 0] }, party = { value: null } // the dance floor 
 const upside = { value: 0 } // above 0 while the reflection is drawn: how far up it reaches
 export const fine = { value: 1 }, grain = { value: new T.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1) }; grain.value.needsUpdate = true // one small picture shared by the pieces and the plain boards: red and green a very fine unevenness, blue where the gloss is a little duller
 fetch(new URL('./scans/grain.webp', import.meta.url)).then(r => r.blob()).then(createImageBitmap).then(b => { const t = new T.Texture(b); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4; t.needsUpdate = true; grain.value = t; fine.ready?.() }).catch(() => {})
-function grounded(m) { // pieces know how high they are: light bounces up from the board, and reflections fade with height
+function grounded(m) { // pieces know how high they are: light bounces up from the board, and reflections fade with height. centroid: measured inside the triangle, or a sliver of an edge gives a height far below zero and one blinding pixel
   m.customProgramCacheKey = () => 'grounded'
   m.onBeforeCompile = p => {
     p.uniforms.upside = upside; p.uniforms.underfoot = underfoot; p.uniforms.party = party; p.uniforms.bounces = bounces; p.uniforms.feels = feels; p.uniforms.tints = tints; p.uniforms.fine = fine; p.uniforms.grain = grain
-    p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot; varying vec2 vStand;').replace('#include <project_vertex>', '#include <project_vertex>\n  vSpot = position;\n  vec4 put = modelMatrix * vec4(transformed, 1.0); vHigh = abs(put.y); vStand = put.xz; vSide = smoothstep(-0.4, 0.4, put.z); vec2 foot = modelMatrix[3].xz * 3.14159265; vPale = smoothstep(-0.35, 0.35, sin(foot.x) * sin(foot.y));')
-    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHigh, vSide, vPale; varying vec3 vSpot; varying vec2 vStand; uniform float underfoot[2]; uniform sampler2D party; uniform float upside; uniform vec3 bounces[2], tints[4]; uniform float feels[2];')
+    p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\ncentroid varying float vHigh; varying float vSide, vPale; varying vec3 vSpot; varying vec2 vStand;').replace('#include <project_vertex>', '#include <project_vertex>\n  vSpot = position;\n  vec4 put = modelMatrix * vec4(transformed, 1.0); vHigh = abs(put.y); vStand = put.xz; vSide = smoothstep(-0.4, 0.4, put.z); vec2 foot = modelMatrix[3].xz * 3.14159265; vPale = smoothstep(-0.35, 0.35, sin(foot.x) * sin(foot.y));')
+    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\ncentroid varying float vHigh; varying float vSide, vPale; varying vec3 vSpot; varying vec2 vStand; uniform float underfoot[2]; uniform sampler2D party; uniform float upside; uniform vec3 bounces[2], tints[4]; uniform float feels[2];')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>`)
       .replace('#include <normal_fragment_maps>', '#ifdef USE_NORMALMAP_OBJECTSPACE\n  vec4 fine = texture2D(normalMap, vNormalMapUv); vec3 bend = (fine.xyz * 255.0 - 128.0) / 127.0;\n  normal = normalize(normal + normalMatrix * (bend * abs(bend) * 2.0)); diffuseColor.rgb *= fine.a;\n#endif')
       .replace('#include <clearcoat_normal_fragment_maps>', '#ifdef USE_CLEARCOAT\n  clearcoatNormal = normal;\n#endif')
@@ -118,6 +118,7 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   outgoingLight += mix(diffuseColor.rgb, vec3(1.0), feel * 0.6) * bounce * down * mix(down, 1.0, feel * 0.5) * fall * (0.75 + feel * 0.95);
   { float box = 1.0 - smoothstep(0.0, 0.85, vHigh); box *= box; outgoingLight = mix(outgoingLight, outgoingLight * bounce * 1.25 + bounce * 0.16, feel * 0.62 * box); } // a soft box of that light around the foot, fading out upwards
   outgoingLight += lamp9 * disco1 * (diffuseColor.rgb * 0.75 + 0.13) * exp(-vHigh * 0.75) * (0.3 + 0.7 * down);
+  outgoingLight *= 1.0 - 0.6 * exp(-vHigh * 34.0) * (1.0 - smoothstep(-0.4, 0.5, out9.y)); // no light gets into the crease where it stands on the board.
   #include <opaque_fragment>`)
       .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\n  if (upside > 0.5) { float k = clamp(1.0 - vHigh / (0.9 * upside), 0.0, 1.0); gl_FragColor *= k * k; }')
   }
@@ -182,7 +183,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const sun = new T.DirectionalLight('#fff6ea', 2.1); sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 5; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.035
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 50 })
-  sun.position.set(-8, 19, 7); scene.add(sun)
+  const SUN = new T.Vector3(-8, 19, 7); sun.position.copy(SUN); scene.add(sun)
 
   const shapes = SHAPES, world = new T.Group(), marks = new T.Group(), pieces = new Map()
   scene.add(world, marks)
@@ -272,7 +273,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   })()
   const footing = (() => { // the wide spot, and a small darker line right where the foot meets the board
     const n = 128, d = new Uint8Array(n * n * 4), mid = (n - 1) / 2
-    for (let i = 0; i < n * n; i++) { const r = Math.hypot(i % n - mid, Math.floor(i / n) - mid) / mid, wide = r >= 1 ? 0 : 0.42 * Math.exp(-r * r * 3.2) * (1 - r * r) ** 2, tight = r >= 1 ? 0 : 0.26 * Math.exp(-((Math.max(0, r - 0.4) / 0.1) ** 1.5)); d.set([255, 255, 255, 255 * (1 - (1 - wide) * (1 - tight))], i * 4) }
+    for (let i = 0; i < n * n; i++) { const r = Math.hypot(i % n - mid, Math.floor(i / n) - mid) / mid, wide = r >= 1 ? 0 : 0.42 * Math.exp(-r * r * 3.2) * (1 - r * r) ** 2, tight = r >= 1 ? 0 : 0.5 * Math.exp(-((Math.max(0, r - 0.39) / 0.07) ** 1.5)); d.set([255, 255, 255, 255 * (1 - (1 - wide) * (1 - tight))], i * 4) }
     const t = new T.DataTexture(d, n, n); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t
   })()
   const spots = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: footing, transparent: true, depthWrite: false, toneMapped: false }), 80)
@@ -280,7 +281,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const auras = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, toneMapped: false, uniforms: { dream }, vertexShader: 'attribute float kind; uniform float dream; varying float vK; varying vec2 vA; varying vec3 vC; void main() { vA = uv * 2.0 - 1.0; vK = 1.0; vec4 c = instanceMatrix[3]; float w1 = dream * 0.1 + dot(c.xz, vec2(0.13, 0.21)) + 0.12 * dot(position.xz, vec2(1.0)); vC = 0.55 + 0.45 * cos(6.28318 * (dream * 0.1 + dot(c.xz, vec2(0.13, 0.21)) + 0.12 * dot(position.xz, vec2(1.0, 1.0)) + vec3(0.0, 0.67, 0.33))); if (kind > 1.5) { vC = mix(vec3(0.42, 0.08, 1.0), vec3(0.06, 0.2, 1.0), 0.5 + 0.5 * cos(6.28318 * w1)); vC = mix(vC, vec3(1.0, 0.32, 0.08), smoothstep(0.86, 1.0, 0.5 + 0.5 * cos(6.28318 * (w1 * 0.7 + 0.45)))); vK = 1.35; } else if (kind > 0.5) { vC = vec3(0.95, 0.07, 0.03); vK = 0.75 + 0.25 * sin(dream * 1.1 + dot(c.xz, vec2(1.7, 2.9))); } gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0); }', fragmentShader: 'varying float vK; varying vec2 vA; varying vec3 vC; void main() { float r = min(dot(vA, vA), 1.0); gl_FragColor = vec4(vC, 0.21 * vK * exp(-r * 3.0) * (1.0 - r)); }' }), 80); auras.geometry.setAttribute('kind', new T.InstancedBufferAttribute(new Float32Array(80), 1)); auras.frustumCulled = false; auras.renderOrder = -0.5; auras.count = 0; scene.add(auras) // the light of the rainbow pieces on the board
   const dim = new T.Color(LOOK.shade), onSand = new T.Color('#6b4522'), put = new T.Matrix4(), where = new T.Vector3(), wide = new T.Vector3(), still = new T.Quaternion()
   const wideOf = g => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox.max.x } // how wide a piece stands
-  const FOOT = { p: 1.5, n: 1.65, b: 1.62, r: 1.68, q: 1.74, k: 1.8 }
+  const FOOT = { p: 1.56, n: 1.93, b: 1.93, r: 1.93, q: 1.93, k: 1.93 } // five times the widest part of the foot, so the dark line starts right at its edge and not under it
   let cast = []
   function casterMoved() { // did the light or anything that throws a shadow change since the shadows were last drawn?
     const now = [sun.castShadow, sun.shadow.map?.texture.id, ...sun.position.toArray()]
@@ -304,6 +305,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   }
   const pane = (c, inset, r) => polygon(c.pts.map((p, e) => c.outer?.[e] ? [...p, Math.max(BEND - inset, r)] : p), inset, r)
   function build(m, list) {
+    tileNotes([]) // square names belong to the board that goes
     duck?.reset()
     const layout = boardFor(m), rebuilt = layout !== board
     mode = m; board = layout; colors = list; pools.clear(); scene.background.set(LOOK.back)
@@ -313,7 +315,17 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
     own = -1; close = null; unhand(); if (choice) { choice.mat?.dispose(); choice = null }
     pieces.clear(); prepare(); if (!rebuilt) return paint()
-    stash(); world.traverse(o => o.geometry?.dispose()); world.clear()
+    stash(); for (const o of world.children) if (!o.userData.kept) o.geometry?.dispose(); world.clear()
+    world.add(...bodyOf(m)); paint()
+  }
+  // the board itself is built once for every shape of board and kept: building it takes a tenth of a second, which was a stall at every start. It comes in small steps, so the menu can have it ready without a hitch
+  const bodies = new Map()
+  function bodyOf(m, step) { // step: only one part of it, true when there is nothing left to build
+    const b = boardFor(m); if (!bodies.has(b)) { const made = []; bodies.set(b, { made, work: bodyWork(m, b, made) }) }
+    const { made, work } = bodies.get(b); if (step) return work.next().done
+    while (!work.next().done); return made
+  }
+  function* bodyWork(m, board, made) {
     const uses = new Map(); for (const c of board.cells) for (const k of c.keys) uses.set(k, (uses.get(k) || 0) + 1)
     for (const c of board.cells) c.outer = c.keys.map(k => uses.get(k) === 1)
     const notches = [...uses].filter(([, n]) => n === 3).map(([k]) => { // an inner corner, filled with a small curve in the colour of the square diagonal to it
@@ -324,13 +336,14 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     })
     const split = MODES[m].board === 'square' ? [0, 1] : [0] // two halves, far and near, each with its player's board
     for (const half of split) for (const dark of [false, true]) {
+      yield
       const g = merge(board.cells.filter(c => c.dark === dark && (split.length < 2 || (c.mid[1] > 0 ? 1 : 0) === half)).map(c => new T.ShapeGeometry(pane(c, 0, 0))).concat(notches.filter(n => n.dark === dark).map(n => new T.ShapeGeometry(n.shape))))
       const fresh = new T.MeshStandardMaterial({ color: dark ? LOOK.dark : LOOK.light, roughness: 0.5 }), [mat, skin] = split.length > 1 ? dressed(fresh, dark ? 1 : 0) : [mirrored(fresh)], mesh = new T.Mesh(g.rotateX(-Math.PI / 2), mat)
       mesh.userData.half = half; mesh.userData.skin = skin
-      mesh.userData.look = dark ? 'dark' : 'light'; mesh.receiveShadow = true; world.add(mesh)
+      mesh.userData.look = dark ? 'dark' : 'light'; mesh.receiveShadow = true; made.push(mesh)
     }
     if (MODES[m].board === 'tri' && !HEXAGON) { // the middle: nobody stands here, its lanes show which column leads into which
-      const far = 8 / Math.sqrt(3), corner = i => { const t = Math.PI / 2 + i * Math.PI * 2 / 3; return [far * Math.cos(t), far * Math.sin(t), t] }, lay = (g, look, y) => { const o = new T.Mesh(g.rotateX(-Math.PI / 2).translate(0, y, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK[look], roughness: 0.5 }))); o.userData.look = look; o.receiveShadow = true; world.add(o) }
+      const far = 8 / Math.sqrt(3), corner = i => { const t = Math.PI / 2 + i * Math.PI * 2 / 3; return [far * Math.cos(t), far * Math.sin(t), t] }, lay = (g, look, y) => { const o = new T.Mesh(g.rotateX(-Math.PI / 2).translate(0, y, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK[look], roughness: 0.5 }))); o.userData.look = look; o.receiveShadow = true; made.push(o) }
       lay(new T.ShapeGeometry(new T.Shape([0, 1, 2].map(i => new T.Vector2(...corner(i).slice(0, 2))))), 'lane', -0.0015)
       for (let i = 0; i < 3; i++) for (let r = 0; r < 4; r++) { const [x, y, t] = corner(i), w = r === 3 ? 0 : 1 / G ** 8 / 2, from = t + Math.PI - Math.PI / 6
         lay(new T.RingGeometry(r, r + 1 - w, 48, 1, from, Math.PI / 3).translate(x, y, 0), r % 2 ? 'lane' : 'lane2', 0)
@@ -343,9 +356,10 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     // One frame around one flat field, no steps or lines between them. All sizes come from the square (1):
     // width and corner radius 1/G^2, so the curve is concentric with the square corner of the field; thickness 1/G^3.
     const W = 1 / G ** 2, D = 1 / G ** 3, soft = 1 / G ** 6
+    yield
     const slab = new T.Mesh(smooth(new T.ExtrudeGeometry(loopShape(rim(W - soft).map((p, i, l) => { const a = l.at(i - 1), b = l[(i + 1) % l.length]; return [...p, (p[0] - a[0]) * (b[1] - p[1]) > (p[1] - a[1]) * (b[0] - p[0]) ? BEND + W - soft : BEND + soft] }), W), { depth: D, bevelEnabled: true, bevelSize: soft, bevelThickness: soft, bevelSegments: 10 })).rotateX(-Math.PI / 2).translate(0, -0.003 - D - soft, 0), mirrored(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 })))
     slab.userData.look = 'frame'; slab.receiveShadow = slab.castShadow = true
-    if (split.length > 1) { const other = slab.clone(); [slab, other].forEach((o, half) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 }), 2); o.material = mat; o.userData = { look: 'frame', half, skin }; mat.userData.own.cutAt.value = half ? 1 : -1 }); world.add(other) }
+    if (split.length > 1) { const other = slab.clone(); [slab, other].forEach((o, half) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ color: LOOK.frame, roughness: 0.5 }), 2); o.material = mat; o.userData = { look: 'frame', half, skin }; mat.userData.own.cutAt.value = half ? 1 : -1 }); made.push(other) }
     // Old Town's kerb is real stone: one block after another with rounded, worn and here and there broken edges, no two at quite the same height, on a sunken bed that shows in the joints
     function kerbStones(half, W, low) {
       let seed = 41; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, c = 4 - BEND, d0 = -0.004, d1 = W + 0.16, E = 0.036, sides = [[[1, 0], [0, 1]], [[0, 1], [-1, 0]], [[-1, 0], [0, -1]], [[0, -1], [1, 0]]], out = []
@@ -386,15 +400,15 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       })
       return out
     }
-    if (split.length > 1) for (const kind of ['open', 'curb', 'snug', 'flush', 'kerb']) for (const half of split) { // kerb: a street, hardly higher than the stones and tight against them; open: a joint around the field; curb: the low lip of a pool; snug: sand runs right up to it, no joint; flush: the same for grass, no wider than any other frame
+    if (split.length > 1) for (const kind of ['open', 'curb', 'snug', 'flush', 'kerb']) for (const half of split) { yield // a breath between the parts. kerb: a street, hardly higher than the stones and tight against them; open: a joint around the field; curb: the low lip of a pool; snug: sand runs right up to it, no joint; flush: the same for grass, no wider than any other frame
       const curb = kind === 'curb', close1 = kind === 'snug' || kind === 'flush' || kind === 'kerb', s = curb ? 0.034 : kind === 'kerb' ? 0.012 : 0.021, wide = curb || kind === 'flush' ? 0.004 : kind === 'kerb' ? 0.1 : 0.16, gap = kind === 'open' ? 0.034 : curb ? -0.01 : kind === 'kerb' ? -0.004 : -0.03, O = 4 + W + wide - s, I = 4 + gap + s, R = BEND + W + wide - s, r = BEND + gap + s, z = s + (curb ? 0 : 0.0015), mid0 = close1 ? -0.05 : z, up = curb ? 0.09 : kind === 'kerb' ? -0.014 : close1 ? 0.052 : 0.1, low = -D - soft - 0.02, e = half ? -1 : 1
       let g = smooth(new T.ExtrudeGeometry(loopShape([[-O, e * mid0, 0], [-O, e * O, R], [O, e * O, R], [O, e * mid0, 0], [I, e * mid0, 0], [I, e * I, r], [-I, e * I, r], [-I, e * mid0, 0]], 0), { depth: up - low - 2 * s, bevelEnabled: true, bevelSize: s, bevelThickness: s, bevelSegments: 8 })).rotateX(-Math.PI / 2).translate(0, low + s, 0)
       if (close1) { const ends = [-1, 1].map(k => { const a = k * (I - s), b = k * (O + s), l = [[Math.min(a, b), low, s], [Math.max(a, b), low, s], [Math.max(a, b), up, s], [Math.min(a, b), up, s]], c = new T.ShapeGeometry(loopShape(l, 0)); return half ? c.rotateY(Math.PI).scale(-1, 1, 1).translate(0, 0, 0.0004) : c.translate(0, 0, -0.0004) }); if (half) ends.forEach(c => { const i = c.index.array; for (let n = 0; n < i.length; n += 3) [i[n], i[n + 1]] = [i[n + 1], i[n]] }); g = merge([g, ...ends].map(x => x.index ? x.toNonIndexed() : x)) } // the sawn end where the other player's half begins
       if (kind === 'kerb') { const bed = g.index ? g.toNonIndexed() : g, n = bed.attributes.position.count; // the bed reaches the foot of the blocks, set well back, so no daylight shows under a joint
         bed.setAttribute('slab', new T.BufferAttribute(new Float32Array(n * 4), 4)); bed.setAttribute('span', new T.BufferAttribute(new Float32Array(n), 1)); g = merge([bed, ...kerbStones(half, W, low)]) }
-      const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), 2), o = new T.Mesh(g, mat); if (close1) mat.userData.own.cutAt.value = half ? 1 : -1; o.userData = { look: 'rail', half, skin, kind }; o.receiveShadow = o.castShadow = true; o.visible = false; world.add(o)
+      const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), 2), o = new T.Mesh(g, mat); if (close1) mat.userData.own.cutAt.value = half ? 1 : -1; o.userData = { look: 'rail', half, skin, kind }; o.receiveShadow = o.castShadow = true; o.visible = false; made.push(o)
     }
-    world.add(slab); paint() // the board floats: there is no table under it, so no shadow may ever fall outside it
+    made.push(slab); for (const o of made) o.userData.kept = true // the board floats: there is no table under it, so no shadow may ever fall outside it
   }
 
   // ---------- a small piece of every board, for the picker: two by two squares in a frame, with the very same surfaces ----------
@@ -428,7 +442,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const pools = new Map(), light = { pool: { value: Array.from({ length: 4 }, () => new T.Vector3()) }, tile: { value: new T.Color(LOOK.tile) }, tile2: { value: new T.Color(LOOK.tile2) }, gain: { value: new T.Vector3(...LOOK.gain) } } // pools: how far the board shows around each piece
   function hall(people, list, seed = 0) { // people: { s, k, group, x, z }: a square of their own, or one is worked out
     if (mode !== 'hall') {
-      stash(); world.traverse(o => o.geometry?.dispose()); world.clear(); mode = 'hall'; close = null; pools.clear()
+      stash(); for (const o of world.children) if (!o.userData.kept) o.geometry?.dispose(); world.clear(); mode = 'hall'; close = null; pools.clear()
       for (const p of pieces.values()) { p.mesh.removeFromParent(); p.ring?.removeFromParent() }
       unhand(); struck.forEach(s => s.end()); struck = []; alive = false; splash.visible = false
       bounces.value.forEach(b => b.set(LOOK.bounce).multiplyScalar(quality === 'high' ? 1 : 0)); feels.value.fill(0); pieces.clear(); own = -1; ended = false; paperShape.instanceCount = 0; rain.forEach(r => r.geometry.instanceCount = 0)
@@ -499,7 +513,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   let night = false, dusk = 0, fade = null, halves = ['slate', 'slate']
   const near = s => board?.home?.[s] && board.cells[board.home[s][0]].mid[1] > 0 ? 1 : 0 // which half is theirs: 1 = towards the first player
   const classic = () => mode && mode !== 'hall' && MODES[mode].board === 'square'
-  const pooled = b => b?.skin === 3 || b?.skin === 14 // boards you look down into through water
+  const pooled = b => b?.skin === 3 || b?.skin === 14 || b?.skin === 25 // boards you look down into through water
   const teams = { value: [new T.Color('#2f9fe8'), new T.Color('#b06cf0')] }, page = { value: new T.Color() }, sky = { value: new T.Vector4() } // sky: the daylight at the top of the screen, and one over its height in pixels. teams: the light under the Neon board, far and near player. page: the floor under a glass one
   const zenith = [new T.Color('#fbfdff'), new T.Color('#2c374b')], up1 = new T.Color()
   function paint() { // puts the right colours on everything that is not a piece
@@ -511,9 +525,9 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (classic() && colors.length > 1) teams.value.forEach((c, i) => c.set(colors[near(0) === i ? 0 : 1]))
     sun.intensity = LOOK.sun; scene.environmentIntensity = LOOK.sky
     dim.set(LOOK.shade); stone.color.set(LOOK.stone); light.tile.value.set(LOOK.tile); light.tile2.value.set(LOOK.tile2); light.gain.value.set(...LOOK.gain); scene.background.set(mode === 'hall' ? LOOK.page : LOOK.back)
-    turfUse.night1.value = dusk; turfUse.thick.value = { thick: 1, normal: phone ? 1 : 1.18, thin: 1.4 }[opt.grass]; duck?.sides(sides.map(b => b?.skin === 3)); lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) { turfUse.ground.value = photo(green.real[0][0]) || null; turfUse.grain1.value = green.real[0][2] }; if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
+    turfUse.night1.value = dusk; turfUse.thick.value = { thick: 1, normal: phone ? 1 : 1.18, thin: 1.4 }[opt.grass]; duck?.sides(sides.map(b => b?.skin === 3)); lawns = sides.map(b => b?.skin === 15); towns = sides.map(b => b?.skin === 17); rios = sides.map(b => b?.skin === 18); sakuras = sides.map(b => b?.skin === 19); swamps = sides.map(b => b?.skin === 25); flame.uniforms.dusk1.value = dusk; halo.opacity = 0.16 + 0.5 * dusk; const green = sides.find(b => b?.skin === 15); if (green) { turfUse.ground.value = photo(green.real[0][0]) || null; turfUse.grain1.value = green.real[0][2] }; if (green) ['light', 'dark'].forEach((k, i) => turfUse.pal.value[i].set(green[k]).multiplyScalar(1 - 0.5 * dusk))
     if (classic()) sides.forEach((b, half) => { for (const o of props(b?.skin, half)) if (o.parent !== world) world.add(o) })
-    for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * GRASS[opt.grass]) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
+    for (const o of world.children) { const u = o.userData; if (u.extra === 'lawn') { o.visible = lawns[u.half]; o.geometry.instanceCount = Math.round(o.geometry.userData.all * GRASS[opt.grass]) } else if (u.extra === 'town') o.visible = towns[u.half]; else if (u.extra === 'rio') o.visible = rios[u.half]; else if (u.extra === 'temple') o.visible = sakuras[u.half]; else if (u.extra === 'swamp') o.visible = swamps[u.half]; else if (u.extra === 'petals') o.visible = sakuras[u.half] && alive; else if (u.extra === 'rain') o.visible = towns[u.half] && alive }
     for (const o of world.children) if (o.userData.look) {
       const b = sides[o.userData.half]; if (o.userData.skin) o.material.userData.own.room.value.set(4, BEND, b && !same ? o.userData.half ? 1 : -1 : 0, 0)
       put_on(o, b)
@@ -531,12 +545,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       if (b.skin === 17) { own.waves.value = photo('stonemap') || null; own.web.value = photo('moss') || null }
       if (b.skin === 19 && l === 'frame') { wallmap.value = t; if (r) wallsize.value = r[2] }
       if (b.skin === 19 && l !== 'frame') own.waves.value = photo('walnut')
-      if (pooled(b)) { own.web.value = nets(); own.waves.value = photo(b.skin === 14 ? 'waves' : 'splash') }
+      if (pooled(b)) { own.web.value = nets(); own.waves.value = photo(b.skin === 3 ? 'splash' : 'waves') }
+      if (b.skin === 25 && (l === 'frame' || l === 'rail')) own.web.value = photo('moss') || null // the bank: moss on peat
       if (t) { own.inlay.value.set(b.inlay || 0); own.vary.value = b.vary || 1; own.scan.value = t; own.real.value.set(r[1], r[2], r[3], r[4]) }
       if (b) ['light', 'dark'].forEach((k, i) => { own.pal.value[i].set(b[k]).multiplyScalar(1 - 0.5 * dusk) })
     }
     if (l === 'frame') { m.metalness = b?.metal || 0; m.roughness = b?.metal > 0.2 ? 0.32 : 0.5 }
-    return !(b?.real || []).some(r => r && !scans[r[0]]) && (b?.skin !== 19 || !!scans.walnut) && (b?.skin !== 17 || !!scans.stonemap) && (b?.skin !== 9 || !!scans.heat && !!scans.torch) && (!pooled(b) || !!net && !!scans[b.skin === 14 ? 'waves' : 'splash'])
+    return !(b?.real || []).some(r => r && !scans[r[0]]) && (b?.skin !== 19 || !!scans.walnut) && (b?.skin !== 17 || !!scans.stonemap) && (b?.skin !== 9 || !!scans.heat && !!scans.torch) && (!pooled(b) || !!net && !!scans[b.skin === 3 ? 'splash' : 'waves'])
   }
   const setDark = (on, atOnce) => { night = on; if (!board || calm || atOnce) { dusk = +on; fade = null; paint() } else fade = { from: dusk, t: performance.now() }; dirty = true }
   function blendIn(now) { const k = Math.min(1, Math.max(0, now - fade.t) / 610); dusk = fade.from + (+night - fade.from) * (0.5 - 0.5 * Math.cos(Math.PI * k)); if (k === 1) fade = null; paint() } // in step with the page around it
@@ -545,12 +560,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const warm = id => {
     if (!BOARDS[id]) return Promise.resolve(); if (readied.has(id)) return readied.get(id)
     const job = (async () => {
-      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 14 ? 'waves' : 'splash'); if (b.skin === 19) names.push('walnut'); if (b.skin === 17) names.push('stonemap', 'moss'); if (b.skin === 9) names.push('heat', 'torch'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
+      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 3 ? 'splash' : 'waves'); if (b.skin === 19) names.push('walnut'); if (b.skin === 17) names.push('stonemap', 'moss'); if (b.skin === 9) names.push('heat', 'torch'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
       const g = new T.Group(); ['light', 'dark', 'frame'].forEach((look, deep) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), deep), o = new T.Mesh(new T.PlaneGeometry(1, 1), mat); o.receiveShadow = true; o.userData = { look, skin }; put_on(o, b); g.add(o) })
       for (const n of names) if (scans[n]) { gl.initTexture(scans[n]); await new Promise(k => setTimeout(k)) }
       if (b.skin === 19) { while (!shape('wall')) await pause(); while (!shape('tree')) await pause() }
       for (const half of [0, 1]) { await pause(); for (const o of props(b.skin, half)) if (half) { const c = o.clone(); c.visible = true; g.add(c) } }
-      await gl.compileAsync(g, cam, scene); ready.add(id); return g // kept, so the program is kept
+      await (opt.pieces === 'on' ? both(g) : gl.compileAsync(g, cam, scene)); ready.add(id); return g // kept, so the program is kept. Both: the pieces mirror the board, and that is a program of its own
     })().catch(() => { ready.add(id) })
     readied.set(id, job); return job
   }
@@ -585,22 +600,22 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     for (const [k, [x, z]] of standing) if (!here.has(k)) sand.lift(x, z, 0.4); for (const [k, [x, z, t]] of here) if (!standing.has(k)) sand.press(x, z, sole(t) * 0.98, WEIGHT[t] || 0.75); standing = here
     let box = sand.step(dt || 0.016); aged += dt; if (aged > 1) { if (sand.old(aged)) box = [0, 0, SANDN - 1, SANDN - 1]; aged = 0 }
     if (box) { for (let j = box[1]; j <= box[3]; j++) for (let i = box[0]; i <= box[2]; i++) sandHalf[j * SANDN + i] = T.DataUtils.toHalfFloat(sand.h[j * SANDN + i]); printMap.needsUpdate = true } }
-  let lawns = [false, false], towns = [false, false], rios = [false, false], sakuras = [false, false]
+  let lawns = [false, false], towns = [false, false], rios = [false, false], sakuras = [false, false], swamps = [false, false]
   const { lawnTile, turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover } = createScenery({ phone, clockwork, feetMap, opening, soft, grain })
   const overLawn = i => lawns[board.cells[i].mid[1] > 0 ? 1 : 0] ? 0.12 : 0 // marks lie on the tips of the grass, not under it
   function brush(list) { painted.fill(0); const c = new T.Color(); for (const [i, color, k] of list) { const [x, z] = board.cells[i].mid, n = ((Math.floor(z) + 4) * 8 + Math.floor(x) + 4) * 4; if (n < 0 || n > 252) continue; c.set(color); painted.set([c.r * 255, c.g * 255, c.b * 255, Math.max(painted[n + 3], k * 255)], n) } paintMap.needsUpdate = true } // the blades of a marked square take its colour
   let sheer = 0, pools3 = [false, false] // which half, far and near, is a pool
-  const sunk = (x, z) => (pools3[0] || pools3[1]) && Math.max(Math.abs(x), Math.abs(z)) < 4 ? 0.034 * (() => { const k = Math.min(1, Math.max(0, (z + 0.3) / 0.6)); return pools3[0] * (1 - k) + pools3[1] * k })() : 0
+  const sunk = (x, z) => (pools3[0] || pools3[1]) && Math.max(Math.abs(x), Math.abs(z)) < 4 ? 0.034 * (() => { const k = Math.min(1, Math.max(0, (z + 0.3) / 0.6)); return pools3[0] * (1 - k) + pools3[1] * k })() * (swamps[z > 0 ? 1 : 0] ? Math.min(1, Math.max(0, 0.5 - 1.5 * Math.sin(x * Math.PI) * Math.sin(z * Math.PI))) : 1) : 0 // on the swamp only the dark squares are water
   function wade() {
     const here = new Set(); for (const p of pieces.values()) if (p.mesh.position.y < 0.12) here.add(p.cell)
     let moved = false; for (let i = 0; i < 64; i++) { stood[i] += ((here.has(i) ? 1 : 0) - stood[i]) * per(0.1); const v = Math.round(stood[i] * 255); if (v !== feet[i]) { feet[i] = v; moved = true } }
     if (moved) feetMap.needsUpdate = true
   }
   // the Disco floor: where the last three pieces came down, and how many seconds ago
-  const beats = [0, 1, 2].map(() => new T.Vector3(0, 0, -1)), struckAt = [0, 0, 0]; const soaked = [0, 0, 0]; let dancing = false, turnBeat = 0
-  const beat = (x, z) => { if (!dancing || !alive) return; soaked[turnBeat] = +pools3[z > 0 ? 1 : 0]; beats[turnBeat].set(x, z, 0); struckAt[turnBeat] = performance.now(); turnBeat = (turnBeat + 1) % 3 }
+  const beats = [0, 1, 2].map(() => new T.Vector3(0, 0, -1)), landed = { value: beats.map(() => new T.Color()) }, struckAt = [0, 0, 0]; const soaked = [0, 0, 0]; let dancing = false, turnBeat = 0
+  const beat = (x, z, color) => { if (!dancing || !alive) return; landed.value[turnBeat].copy(color); soaked[turnBeat] = +pools3[z > 0 ? 1 : 0]; beats[turnBeat].set(x, z, 0); struckAt[turnBeat] = performance.now(); turnBeat = (turnBeat + 1) % 3 }
   const partyShot = new T.WebGLRenderTarget(8, 8, { type: T.HalfFloatType, depthBuffer: false }), partyRoom = new T.Scene(); party.value = partyShot.texture
-  { const o = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ toneMapped: false, depthTest: false, depthWrite: false, uniforms: { tick: clockwork, beats: { value: beats } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `uniform float tick; uniform vec3 beats[3];\n${NOISE}void main() { vec2 square = floor(gl_FragCoord.xy) - 4.0, tile = square + 0.5; float hit = 0.0; vec3 wave = vec3(0.0); ${DANCE}
+  { const o = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ toneMapped: false, depthTest: false, depthWrite: false, uniforms: { tick: clockwork, beats: { value: beats }, landed }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `uniform float tick; uniform vec3 beats[3], landed[3];\n${NOISE}void main() { vec2 square = floor(gl_FragCoord.xy) - 4.0, tile = square + 0.5; float hit = 0.0; vec3 wave = vec3(0.0); ${DANCE}
     gl_FragColor = vec4(mix(GLOW(HUE(tile)), wave * 1.3, hit * 0.85) * mix(1.0, 0.16, mod(square.x + square.y, 2.0)), 1.0); }` })); o.frustumCulled = false; partyRoom.add(o) }
   const shine = () => { if (!underfoot.value[0] && !underfoot.value[1]) return; gl.setRenderTarget(partyShot); gl.render(partyRoom, cam); gl.setRenderTarget(null) }
   const pulse = now => beats.forEach((b, i) => { if (b.z >= 0) { b.z = Math.max(0, (now - struckAt[i]) / 1000); if (b.z > 4) b.z = -1 } })
@@ -610,7 +625,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const o = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, uniforms: { beats: { value: beats }, soaked: { value: soaked }, page }, vertexShader: `attribute vec4 plot; uniform vec3 beats[3]; uniform float soaked[3]; varying float vLight, vAlpha; void main() { int i = int(plot.x + 0.5); vec3 b = beats[i]; float t = b.z, up = 1.15 + 1.25 * plot.z, out1 = 0.35 + 0.5 * plot.w, high = up * t - 4.6 * t * t, on = step(0.0, t) * step(0.0, high + 0.02) * soaked[i]; vec2 dir = vec2(cos(plot.y), sin(plot.y));
       vec3 at = vec3(b.x, 0.0, b.y) + vec3(dir.x, 0.0, dir.y) * (0.3 + out1 * t) + vec3(0.0, high, 0.0), p = position * (0.011 + 0.017 * plot.w * plot.w) * on; p.y *= 1.0 + 0.5 * abs(up - 9.2 * t); vLight = 0.5 + 0.5 * position.y; vAlpha = 0.9 * on; gl_Position = projectionMatrix * viewMatrix * vec4(at + p, 1.0); }`,
       fragmentShader: 'uniform vec3 page; varying float vLight, vAlpha; void main() { gl_FragColor = vec4(mix(vec3(0.42, 0.74, 0.95), vec3(0.96, 1.0, 1.0), vLight) * mix(0.8, 1.0, smoothstep(0.02, 0.7, page.r)), vAlpha); }' })); o.frustumCulled = false; o.visible = false; o.raycast = () => {}; scene.add(o); return o })()
-  const dressed = surfaces(mirrored, { fine, grain, tick: clockwork, teams, page, sky, heat, party, tape1, tape2, beats: { value: beats }, feet: { value: feetMap }, prints: { value: printMap } })
+  const dressed = surfaces(mirrored, { fine, grain, tick: clockwork, teams, page, sky, heat, party, tape1, tape2, beats: { value: beats }, landed, feet: { value: feetMap }, prints: { value: printMap } })
 
   // ---------- pieces and their motion ----------
   // Every piece has springs for squash, lift and lean. Moves only push on them, so nothing starts or stops dead.
@@ -798,7 +813,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
     g.add(new T.Mesh(SHAPES.p, hot), new T.Mesh(SHAPES.p, candy(colors[0], fx)), new T.Mesh(SHAPES.p, stone), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)))
     g.add(new T.Mesh(signs['!'][0], glaze['!']), new T.Mesh(SHAPES.p, candy('#ffffff')), new T.Mesh(SHAPES.p, candy(RAINBOW)), new T.Mesh(SHAPES.p, candy(GLOOM)), new T.Mesh(SHAPES.p, candy(RIFT)), new T.Mesh(outline.geometry, line), new T.Mesh(inside.geometry, inside.material), new T.Mesh(chip, new T.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false })))
-    both(g).then(async () => { const f = new T.Group(); for (const m of [bright, soften]) f.add(new T.Mesh(sheet.children[0].geometry, m)); gl.setRenderTarget(halos[0]); try { gl.compile(f, flatCam) } finally { gl.setRenderTarget(null) } const { room, eye } = pawnRoom(DREAMY.map(c => new T.Mesh(SHAPES.p, candy(c)))); gl.compileAsync(room, eye).catch(() => {}); await warm('slate') }) // the plain board too: every match can start on it
+    both(g).then(async () => { const f = new T.Group(); for (const m of [bright, soften]) f.add(new T.Mesh(sheet.children[0].geometry, m)); gl.setRenderTarget(halos[0]); try { gl.compile(f, flatCam) } finally { gl.setRenderTarget(null) } const { room, eye } = pawnRoom(DREAMY.map(c => new T.Mesh(SHAPES.p, candy(c)))); gl.compileAsync(room, eye).catch(() => {}); while (!bodyOf('duel', true)) await pause(); await warm('slate') }) // the plain board too: every match can start on it
   }
   let prepared = ''
   const any = (a, b) => a + Math.random() * (b - a)
@@ -915,8 +930,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
           x = m.x + (p.x - m.x) * k; z = m.z + (p.z - m.z) * k
           y = m.y * (1 - t) + 4 * t * (1 - t) * m.up
           flat = m.up ? 0.13 * Math.abs(1 - 2 * t) : 0 // stretched while fast, round at the top
-        } else { x = p.x; z = p.z; if (!p.move.mute) on.sound('land', p.k); p.move = null; land(p); beat(x, z) }
-      } else if (p.warp) { active = true; if (now >= p.warp + 620) { x = p.x; z = p.z; ox = x; oz = z; p.warp = 0; p.born = now; on.sound('land', p.k); beat(x, z) } // gone here, there a moment later
+        } else { x = p.x; z = p.z; if (!p.move.mute) on.sound('land', p.k); p.move = null; land(p); beat(x, z, p.mesh.material.color) }
+      } else if (p.warp) { active = true; if (now >= p.warp + 620) { x = p.x; z = p.z; ox = x; oz = z; p.warp = 0; p.born = now; on.sound('land', p.k); beat(x, z, p.mesh.material.color) } // gone here, there a moment later
       } else if (p === grabbed) { active = true; x = p.gx; z = p.gz; x = p.x0 + (x - p.x0) * Math.min(1, dt * 28); z = p.z0 + (z - p.z0) * Math.min(1, dt * 28); y = p.y0 + (0.42 - p.y0) * Math.min(1, dt * 16) }
       if (p.hop) { // the king bounces when its player talks: one big hop, one small
         const t = now - p.hop
@@ -1125,7 +1140,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     cam.fov = view.fov = close ? 13 : 32
     if (close) { // the piece viewer: a fixed close-up instead of the whole board
       cam.clearViewOffset(); cam.aspect = rect.width / rect.height; cam.updateProjectionMatrix(); view.tilt = close.tilt; view.turn = view.to = 0
-      const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / (cam.aspect * (rect.width - pad.right) / rect.width), close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height + pad.right / 2; // a panel on the right takes its share of the room view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
+      const t = Math.tan(cam.fov * Math.PI / 360); view.d = Math.max(close.wide / t / (cam.aspect * (rect.width - pad.right) / rect.width), close.high / t); view.x = (close.x || 0) / (2 * view.d * t) * rect.height + pad.right / 2; // a panel on the right takes its share of the room
+      view.y = -(close.up * Math.cos(view.tilt) - (close.z || 0) * Math.sin(view.tilt)) / (2 * view.d * t) * rect.height; return aim()
     }
     if (mode === 'hall') return fitHall()
     const w = rect.width, h = rect.height, free = Math.max(h - pad.top - Math.max(pad.bottom, pad.sheet), 120), v = new T.Vector3()
@@ -1303,8 +1319,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (!taa || taa.w !== w || taa.h !== h) {
       if (taa) { taa.target.dispose(); taa.target.depthTexture.dispose(); taa.history.forEach(r => r.dispose()) }
       const depth = new T.DepthTexture(w, h, T.UnsignedInt248Type, undefined, undefined, undefined, undefined, undefined, undefined, T.DepthStencilFormat)
-      taa = { w, h, frame: 0, target: new T.WebGLRenderTarget(w, h, { samples: 4, type: T.HalfFloatType, stencilBuffer: true, depthTexture: depth }), history: [0, 1].map(() => new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false })) }
-      taa.target.texture.colorSpace = T.SRGBColorSpace; taa.target.isXRRenderTarget = true // three gives a screen's tone mapping and colour encoding only to the canvas and to this kind of target
+      taa = { w, h, frame: 0, target: new T.WebGLRenderTarget(w, h, { samples: 4, type: T.HalfFloatType, stencilBuffer: true, resolveStencilBuffer: false, depthTexture: depth }), history: [0, 1].map(() => new T.WebGLRenderTarget(w, h, { type: T.HalfFloatType, depthBuffer: false })) }
+      taa.target.texture.colorSpace = T.SRGBColorSpace; taa.target.isXRRenderTarget = true // resolveStencilBuffer off: nothing reads it afterwards, and on Windows that copy alone took 20 ms a picture. Three gives a screen's tone mapping and colour encoding only to the canvas and to this kind of target
       resolve.uniforms.depthMap.value = finishing.uniforms.depthMap.value = depth; resolve.uniforms.pixel.value.set(1 / w, 1 / h)
     }
     const e = cam.projectionMatrix.elements, ox = e[8], oy = e[9], n = taa.frame % 8 + 1
@@ -1411,6 +1427,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     seat = Math.max(s, 0)
     const full = Math.PI * 2, goal = -angle(seat)
     view.to = view.turn + ((goal - view.turn) % full + full * 1.5) % full - full / 2
+    sun.position.copy(SUN).applyAxisAngle(UP, goal) // the sun stands behind you on every seat: in front of you it would mirror in the board as a white glare
     if (mode === 'hall') return
     view.tilt = rect.width < rect.height ? 1.16 : 0.96
     if (instant) view.turn = view.to
@@ -1489,8 +1506,25 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   let lastFrame = 0, drew = false // drew: the frame before this one made a new picture
   function frame(now) {
     requestAnimationFrame(frame)
-    const was = gl.info.render.frame; step(now)
+    const was = gl.info.render.frame, done = gauge?.start(); step(now)
     if (upscaler?.on && gl.info.render.frame !== was) upscaler.run() // a new picture: make it big now, before the browser takes it
+    done?.()
+  }
+  // how busy this game keeps the processor and the graphics card. Measured only while the debug panel is open
+  let gauge = null
+  function createGauge() {
+    const x = gl.getContext(), T1 = x.getExtension('EXT_disjoint_timer_query_webgl2'), cpu = [], card = [], open = [], sum = (l, now) => { while (l.length && now - l[0][0] > 1000) l.shift(); return l.reduce((s, v) => s + v[1], 0) }
+    return {
+      start() {
+        const t = performance.now(), q = T1 && open.length < 8 ? x.createQuery() : null; if (q) x.beginQuery(T1.TIME_ELAPSED_EXT, q)
+        return () => {
+          if (q) { x.endQuery(T1.TIME_ELAPSED_EXT); open.push(q) }
+          while (open.length && x.getQueryParameter(open[0], x.QUERY_RESULT_AVAILABLE)) { const o = open.shift(); card.push([performance.now(), x.getQueryParameter(o, x.QUERY_RESULT) / 1e6]); x.deleteQuery(o) } // the card answers a few pictures later
+          cpu.push([performance.now(), performance.now() - t])
+        }
+      },
+      read() { const now = performance.now(); return { cpu: sum(cpu, now) / 10, busy: T1 ? sum(card, now) / 10 : null } }, // percent of the last second
+    }
   }
   duck = createDuck(T, scene, clockwork, () => pieces, () => { dirty = true })
   // Gumpherd, the coach: a white pawn with an orange on his head and a leaf on the orange. He drops onto the board, and you can drag him off it
@@ -1586,7 +1620,8 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     if (gift && handing(now, Math.min(0.05, dt))) dirty = stale = true
     if (reel) shoot(now)
     if (choice) choosing(now)
-    const dreamy = mats.some(m => m.userData.rain); // the special colours always move: no setting, quality level or reduced motion stops them if (dreamy) dream.value = now / 1000 % 3600
+    const dreamy = mats.some(m => m.userData.rain); // the special colours always move: no setting, quality level or reduced motion stops them
+    if (dreamy) dream.value = now / 1000 % 3600
     if (alive || dreamy) { const s = now / 1000 % 3600; clockwork.value = s; if (wet) wade(); if (pools3[0] || pools3[1]) light1?.tick(s, opt.water); if (rios[0] || rios[1]) printing(); if (dancing) { pulse(now); shine(); talk(now) } if (towns[0] || towns[1]) hover(); if (rios[0] || rios[1] || sakuras[0] || sakuras[1]) breeze(); if (!dirty && frozen) return; if (!dirty && (!phone || now - lived > 28)) { lived = now; calmFor = 16; draw(); return } }
     if (!dirty && faceDue > 0 && opt.pieces === 'on') { faceDue--; mirrorPieces(); dirty = true } // the rest of the picture for the pieces to mirror, once everything has stopped moving
     if (!dirty) { drew = false; if (calmFor < extras() && !close && !tools.wire) { refine() } return }
@@ -1631,6 +1666,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     tool(name, on) { if (name === 'loose') { tools.loose = on ? { turn: 0, tilt: 0, zoom: 1 } : null; aim() } else { tools[name] = on; inspect() } },
     options: () => ({ ...opt, res: Math.min(topRes(), opt.res || Math.round(gl.getPixelRatio() / devicePixelRatio * 10) * 10) }), topRes, smooth: gl.getContextAttributes().antialias,
     paces: () => paces().map(v => Math.round(v)).reverse(), pace: what => Math.round(paceOf(what)), setPace(what, v) { wish[what] = v }, freeze(on) { frozen = on; dirty = true }, // freeze: nothing moves by itself, while the settings lie over it
-    info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, drawn: drawnAll, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
+    gauge(on) { gauge = on ? gauge || createGauge() : null },
+    info() { const x = gl.getContext(), e = x.getExtension('WEBGL_debug_renderer_info'); return { ...spent, ...gauge?.read(), drawn: drawnAll, textures: gl.info.memory.textures, geometries: gl.info.memory.geometries, programs: gl.info.programs.length, width: gl.domElement.width, height: gl.domElement.height, scale: ease, card: e ? String(x.getParameter(e.UNMASKED_RENDERER_WEBGL)) : '' } },
   }
 }

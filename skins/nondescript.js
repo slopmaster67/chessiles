@@ -26,6 +26,7 @@ if (skin > 21) {
   lit = (deep < 0.5 ? full : none * (rim ? 1.7 : 1.0)) * mix(0.62, 1.0, smoothstep(0.02, 0.7, page.r)) + vec3(0.9, 0.9, 1.0) * sheen(V, vec2(0.0)) * up1 * 0.07;
   lit += spectrum(at.x * 0.13 + at.z * 0.11 + t1 * 0.3) * (rim ? 0.0 : exp(-gap * 34.0) * 0.35);
   roughnessFactor = 0.05;
-  if (!rim) bump = (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.04, 0.0, far) * 0.2;
+  vec3 round1 = corner(q);
+  if (!rim) bump = round1.z < 9.0 ? round1.xy * smoothstep(0.04, 0.0, round1.z) * 0.2 : (step(0.5, in1) * 2.0 - 1.0) * smoothstep(0.04, 0.0, far) * 0.2;
 }
 `

@@ -206,7 +206,7 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
 // Gumpherd: his judgement comes from the game's own engine, so these check the engine does what a coach needs, and that what he says is right
 {
   globalThis.localStorage ??= { _: {}, getItem(k) { return this._[k] ?? null }, setItem(k, v) { this._[k] = v } }
-  const { replay } = await import('./museum.js'), { think, grade } = await import('./bot.js'), { advise, why } = await import('./coach.js')
+  const { replay } = await import('./museum.js'), { think, grade } = await import('./bot.js'), { advise, why, idea } = await import('./coach.js')
   const name = i => 'abcdefgh'[i % 8] + (8 - Math.floor(i / 8)), cell = n => (8 - n[1]) * 8 + 'abcdefgh'.indexOf(n[0]), G = (p, n = 30) => ({ ...replay(p), mode: 'solo', n })
   const move = (g, ms = 700) => { const m = think(g, { depth: 7, ms, blur: 0, slip: 0, know: 0 }); return name(m.from) + name(m.to) }
   ok('coach: the engine takes a free queen', move(G('3q3k/8/2p5/8/8/8/8/3R2K1')), 'd1d8')
@@ -214,7 +214,9 @@ for (const m of Object.keys(MODES)) for (const t of Object.keys(TWISTS)) if (!TW
   ok('coach: a rook that hangs for nothing is a blunder', grade(G('3q3k/8/2p5/8/8/8/8/3R2K1'), { from: cell('d1'), to: cell('d5') }, 200), '??')
   ok('coach: taking the queen is not a mistake', grade(G('3q3k/8/2p5/8/8/8/8/3R2K1'), { from: cell('d1'), to: cell('d8') }, 200), null)
   ok('coach: bishop takes knight, pawn takes back, is an even trade and no mistake', grade(G('e4 Na6'), { from: cell('f1'), to: cell('a6') }, 200), null)
-  ok('coach: he says it before a stalemate, and only then', [advise(G('7k/5K2/8/6Q1/8/8/8/8'), { from: cell('g5'), to: cell('g6') }, name) !== null, advise(G('7k/5K2/8/6Q1/8/8/8/8'), { from: cell('g5'), to: cell('h5') }, name)], [true, null])
-  ok('coach: he names the right piece and square for a hanging rook', /rook/.test(why(G('3q3k/8/2p5/8/8/8/8/3R2K1'), { from: cell('d1'), to: cell('d5') }, name)) && /d5/.test(why(G('3q3k/8/2p5/8/8/8/8/3R2K1'), { from: cell('d1'), to: cell('d5') }, name)), true)
+  ok('coach: he says it before a stalemate, and only then', [advise(G('7k/5K2/8/6Q1/8/8/8/8'), { from: cell('g5'), to: cell('g6') }) !== null, advise(G('7k/5K2/8/6Q1/8/8/8/8'), { from: cell('g5'), to: cell('h5') })], [true, null])
+  ok('coach: he names the piece that would be lost, and no square', [/rook/, /[a-h][1-8]/].map(r => r.test(why(G('3q3k/8/2p5/8/8/8/8/3R2K1'), { from: cell('d1'), to: cell('d5') }))), [true, false])
+  ok('coach: he points at a fork without giving the move', idea(G('r3k3/8/8/3N4/8/8/8/6K1'), { from: cell('d5'), to: cell('c7') }), 'Look for a king check that leads to a safe piece capture.')
+  ok('coach: a quiet move is no reason to speak', idea(G('4k3/8/8/8/8/8/R7/6K1'), { from: cell('a2'), to: cell('b2') }), null)
 }
 console.log(bad ? bad + ' FAILED' : 'ALL PASSED'); process.exit(bad ? 1 : 0)

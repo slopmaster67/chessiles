@@ -1,6 +1,6 @@
 // Skin 16: the surface of the disco board. Part of the fragment program built in ../surface.js
 export default DANCE => `
-// an infinity mirror dance floor. Light squares: milky plastic lit from below, colours drift and breathe. Black squares: a mirrored shaft with small lights along its walls, repeated down until they are lost. Where a piece lands a rainbow runs out, square by square
+// an infinity mirror dance floor. Light squares: milky plastic lit from below, colours drift and breathe. Black squares: a mirrored shaft with small lights along its walls, repeated down until they are lost. The square a piece lands on flashes in the colour of the piece
 if (skin == 16) {
   float day = smoothstep(0.02, 0.7, page.r);
   vec3 up1 = inverseTransformDirection(normalize(vNormal), viewMatrix);

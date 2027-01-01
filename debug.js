@@ -1,4 +1,5 @@
 import { CATALOG, ROOMS } from './museum.js'
+import { RAINBOW, GLOOM, RIFT } from './colors.js'
 // The debug panel. The ` key opens it, its word unlocks it for as long as this tab is open. It only looks and plays things for show
 const WORD = 'rook'
 const el = (tag, text, more) => Object.assign(document.createElement(tag), text !== undefined && { textContent: text }, more)
@@ -19,10 +20,18 @@ export function createDebug(scene, P) {
   const toggleOf = (text, name) => button(text, b => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); scene.tool(name, on) })
 
   const speed = part('Speed'), graph = speed.appendChild(el('canvas', undefined, { width: 246, height: 55 })), list = speed.appendChild(el('dl')), rows = {}
-  for (const name of ['Frames per second', 'Slowest frame', 'Draw calls', 'Triangles', 'Textures', 'Shapes', 'Shaders', 'Picture', 'Sharpness', 'Memory', 'Screen', 'Board', 'Pieces', 'Graphics card']) { rows[name] = el('dd', ''); list.append(el('dt', name), rows[name]) }
+  for (const name of ['Frames per second', 'Slowest frame', 'Processor', 'Graphics chip', 'Draw calls', 'Triangles', 'Textures', 'Shapes', 'Shaders', 'Picture', 'Sharpness', 'Memory', 'Screen', 'Board', 'Pieces', 'Graphics card']) { rows[name] = el('dd', ''); list.append(el('dt', name), rows[name]) }
+
+  speed.append(el('p', 'Processor and graphics chip: only what Chessiles uses. Chrome itself comes on top, Shift + Esc in Chrome shows that.', { className: 'soft', style: 'margin-top: 8px' }))
 
   const looks = part('Look'); keys(looks, toggleOf('Wireframe', 'wire'), toggleOf('Piece normals', 'normals'), toggleOf('Free camera', 'loose')); looks.append(el('p', 'Free camera: drag beside the board or with the right button, and turn the wheel.', { className: 'soft', style: 'margin-top: 8px' }))
   const match = part('Match'), rule = choice(P.twists, 'Normal rules', 'Chaos rule'); keys(match, rule, button('Start of match', () => P.match(rule.value))); keys(match, button('Win', () => P.win()), button('Lose', () => P.lose()), button('Promotion', () => P.promote()), button('Great move', () => P.mark('!!')), button('Blunder', () => P.mark('??')))
+  const sides = part('Boards and colors'), paints = { [RAINBOW]: 'Rainbow', [GLOOM]: 'Smoke', [RIFT]: 'Rift' }, own = 'Own color'
+  for (const [who, name] of ['You', 'Opponent'].entries()) {
+    const board = choice({ ...P.boards, gloom: P.boards.gloom, rift: P.boards.rift }, 'Own board', name + ': board'), paint = choice(paints, own, name + ': pieces'), pick = el('input', undefined, { type: 'color', value: who ? '#d93a40' : '#2f6ae8' }), dress = color => P.wear(who, { board: board.value, color })
+    pick.setAttribute('aria-label', name + ': color'); let color = ''; board.onchange = () => { dress(color); board.blur() }; paint.onchange = () => { paint.options[0].textContent = own; dress(color = paint.value); paint.blur() }; pick.oninput = () => { paint.value = ''; paint.options[0].textContent = 'Picked'; dress(color = pick.value) }
+    sides.append(el('p', name, { className: 'soft', style: who ? 'margin-top: 8px' : '' })); keys(sides, board); keys(sides, paint, pick)
+  }
   const jerome = part('Jerome Winston'); keys(jerome, button('Find him', () => P.jerome()), button('Beat him', () => P.beatJerome()))
   const odd = part('Strangers'); keys(odd, button('Nondescript', () => P.nondescript()), button('Beat him', () => P.beatNondescript()), button('Advanced AI', () => P.machine()), button('Beat it', () => P.beatMachine()))
   const prizes = part('Prizes'), boards = choice(P.boards, '', 'Board'), effects = choice(P.effects, '', 'Effect'); keys(prizes, boards, button('New board', () => P.prize('board', boards.value))); keys(prizes, effects, button('New effect', () => P.prize('effect', effects.value)))
@@ -42,11 +51,11 @@ export function createDebug(scene, P) {
     if (box.hidden || !open) { running = false; return } requestAnimationFrame(tick); follow()
     if (last) times.push(now - last); last = now; if (times.length > 246) times.shift(); if (now - told < 250 || times.length < 2) return; told = now
     const lately = times.slice(-60), mean = lately.reduce((a, b) => a + b, 0) / lately.length, i = scene.info(), s = P.state(), m = performance.memory; made.push([now, i.drawn]); while (now - made[0][0] > 1300) made.shift(); const fps = (i.drawn - made[0][1]) / Math.max(1, now - made[0][0]) * 1000
-    const say = { 'Frames per second': fps < 1 ? 'nothing moves' : Math.round(fps), 'Slowest frame': Math.max(...times).toFixed(1) + ' ms', 'Draw calls': i.calls, Triangles: short(i.triangles), Textures: i.textures, Shapes: i.geometries, Shaders: i.programs, Picture: i.width + ' × ' + i.height, Sharpness: Math.round(i.scale * 100) + ' %', Memory: m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : '–', Screen: s.screen + (s.night ? ', night' : ', day'), Board: s.board, Pieces: s.pieces, 'Graphics card': i.card.replace(/^ANGLE \([^,]*, |\s*\(0x.*$/g, '') }
+    const say = { 'Frames per second': fps < 1 ? 'nothing moves' : Math.round(fps), 'Slowest frame': Math.max(...times).toFixed(1) + ' ms', Processor: i.cpu === undefined ? '' : i.cpu.toFixed(1) + ' % of one core', 'Graphics chip': i.busy == null ? 'this browser does not say' : i.busy.toFixed(1) + ' %', 'Draw calls': i.calls, Triangles: short(i.triangles), Textures: i.textures, Shapes: i.geometries, Shaders: i.programs, Picture: i.width + ' × ' + i.height, Sharpness: Math.round(i.scale * 100) + ' %', Memory: m ? Math.round(m.usedJSHeapSize / 1048576) + ' MB' : '–', Screen: s.screen + (s.night ? ', night' : ', day'), Board: s.board, Pieces: s.pieces, 'Graphics card': i.card.replace(/^ANGLE \([^,]*, |\s*\(0x.*$/g, '') }
     for (const k in say) rows[k].textContent = say[k]
     const c = graph.getContext('2d'), ink = getComputedStyle(box); c.clearRect(0, 0, 246, 55); c.fillStyle = ink.getPropertyValue('--line'); c.fillRect(0, 55 - 16.7 * 1.3, 246, 1); c.fillStyle = ink.color; times.forEach((t, x) => { const h = Math.min(55, t * 1.3); c.fillRect(x, 55 - h, 1, h) }) // the line: 60 pictures a second
   }
   function show() { box.classList.toggle('shy', !open); ask.hidden = open; ask.style.display = open ? 'none' : ''; for (const s of box.querySelectorAll('section')) s.hidden = !open; if (!open) { ask.value = ''; ask.focus() } else if (!running) { running = true; last = 0; times.length = 0; requestAnimationFrame(tick) } }
-  function toggle() { box.hidden = !box.hidden; if (!box.hidden) show(); else document.activeElement?.blur() }
+  function toggle() { box.hidden = !box.hidden; scene.gauge(!box.hidden); if (!box.hidden) show(); else document.activeElement?.blur() }
   return { toggle }
 }

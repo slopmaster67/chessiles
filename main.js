@@ -13,7 +13,7 @@ import { remember, past } from './past.js'
 import { streakPawn } from './streak.js'
 import { hello, praise, remark } from './ticker.js'
 import { openingSeen } from './lessons.js'
-import { advise, why, tip, suggest, newMatch, coachOff, gumpMet, gumpWants, gumpMeets, gumpSent } from './coach.js'
+import { advise, why, tip, pointer, newMatch, coachOff, gumpMet, gumpWants, gumpMeets, gumpSent } from './coach.js'
 import { createChat } from './gchat.js'
 import { createShelf, shelfPlayed, playedTimes } from './shelf.js'
 import { lay as layVault } from './vault.js'
@@ -42,7 +42,7 @@ const nameOf = s => seatName(R, s)
 
 const scene = createScene($('board'), {
   ritualStep(ms) { setTimeout(grassGrew, ms + 600) },
-  guestTap() { if (lastSaid) gsay(lastSaid.lines, lastSaid.cells, true) },
+  guestTap() { if (lastSaid) gsay(lastSaid, true) },
   guestAway() { gchat.hush(); gsay(['…']); gumpSent(); setTimeout(() => leave(), 1100) },
   smooth: (() => { try { return JSON.parse(localStorage.getItem('options') || '{}').edges !== 'off' } catch { return true } })(), // the browser wants to know this before the first picture
   hot: (piece, tile, at) => vault ? !vault.gallery && !!partAt(piece, tile) : R?.phase === 'lobby' && !suite ? !!spotOf(at) : suite && !treat ? piece >= 0 : treat ? !treat.hit && !!table2 && [table2.from, table2.to].some(c => c === piece || c === tile) : (mine() || waiting()) && (moves.some(m => m.to === piece || m.to === tile) || owns(piece)),
@@ -152,16 +152,16 @@ function tryMove(to) {
   return false
 }
 // ---------- Gumpherd, the coach. He drops onto the board after your first move, talks in a chat box, and shows what he means with a see-through piece ----------
-const gchat = createChat($('gchat')), pause = ms => new Promise(k => setTimeout(k, ms)), cellOf = n => (8 - n[1]) * 8 + 'abcdefgh'.indexOf(n[0])
-let judging = '', coached = false, here = false, met1 = false, openN = null, tipN = -1, seenN = -1, gone = 0, nagged = '', stuckT = 0, said = [], hovered = -1
+const gchat = createChat($('gchat')), pause = ms => new Promise(k => setTimeout(k, ms))
+let judging = '', coached = false, here = false, met1 = false, openN = null, tipN = -1, seenN = -1, gone = 0, nagged = '', stuckT = 0, hovered = -1, spoke = -99 // spoke: when he last said something, counted in moves of both sides
+const quiet = n => R.game.n - spoke < n // he leaves you alone for a while after that
 const GUMP_SPOTS = [41, 46, 42, 45, 33, 38, 34, 37, 25, 30, 26, 29] // empty squares on the middle ranks, nearer your side first so his words have room above him; any empty square does when those are taken
 let gumpAt = -1
 const gumpSpot = g => { const aimed = new Set(); if (mine()) for (let c = 0; c < 64; c++) if (g.at[c]?.s === R.you) for (const m of movesFrom(g, c)) aimed.add(m.to); const free = c => !g.at[c]; return GUMP_SPOTS.find(c => free(c) && !aimed.has(c)) ?? GUMP_SPOTS.find(free) ?? [...g.at.keys()].find(free) } // empty, and not a square you could move to
-const namesOn = () => R?.phase === 'play' && R.mode === 'solo' && !coachOff() && (r => r.wins + r.losses + r.draws < 25)(record()) // new players see the name of the square under the mouse, written on it
-function writeNames() { scene.tileNotes([...new Set([...said, ...(hovered >= 0 ? [hovered] : [])])].map(cell => ({ cell, text: square(cell) }))) }
+const namesOn = () => !bare && R?.phase === 'play' && R.mode === 'solo' && !coachOff() && (r => r.wins + r.losses + r.draws < 25)(record()) // new players see the name of the square under the mouse, written on it
+function writeNames() { scene.tileNotes(hovered >= 0 ? [{ cell: hovered, text: square(hovered) }] : []) }
 let lastSaid = null, arriving = null
-function gsay(lines, cells = [], keep = false) { said = cells; writeNames(); if (keep) lastSaid = { lines, cells }; return gchat.say(lines) } // keep: tapping him says it again
-const squaresIn = text => [...text.matchAll(/\b([a-h][1-8])\b/g)].map(x => cellOf(x[1]))
+function gsay(lines, keep = false) { spoke = R.game?.n ?? -99; if (keep) lastSaid = lines; return gchat.say(lines) } // keep: tapping him says it again
 // he comes onto the board when he has something to say: the first time to meet you, then only when it matters
 function arrive() {
   if (here) return Promise.resolve(true)
@@ -176,29 +176,30 @@ const RIVAL = { meet: ['That is the Chessiles Advanced AI.', 'It is after my job
 const rival = () => R?.climb?.foe?.name === machine().name
 let rivalMet = false, bentN = -1, bents = 0, rivalEnd = false, telling = false
 async function story(lines) { // a scene he always plays, whether or not you have asked for his help
-  telling = true; try { if (!await arrive()) return; if (!gumpMet()) lines = ["I'm Gumpherd, your Chessiles coach.", ...lines]; gumpMeets(); await gsay(lines, [], true) } finally { telling = false }
+  telling = true; try { if (!await arrive()) return; if (!gumpMet()) lines = ["I'm Gumpherd, your Chessiles coach.", ...lines]; gumpMeets(); await gsay(lines, true) } finally { telling = false }
 }
-async function summon(lines, cells = []) { if (R?.mode !== 'solo' || !gumpWants() || !gumpMet() || !await arrive()) return; gsay(lines, cells, true) }
-function leave() { here = false; clearTimeout(stuckT); said = []; hovered = -1; writeNames(); scene.ideas([], R?.game); scene.guest(null); gchat.hush() }
+async function summon(lines) { if (R?.mode !== 'solo' || !gumpWants() || !gumpMet() || !await arrive()) return; gsay(lines, true) }
+function leave() { here = false; clearTimeout(stuckT); hovered = -1; writeNames(); scene.guest(null); gchat.hush() }
 // Gumpherd tells you before a move that gives a piece away or ends a won game in stalemate. The move is not made: play it again and it goes through
 const coaching = () => R?.mode === 'solo' && !R.climb?.day && !R.game?.twist // not in the daily puzzle, where a hint would give the answer away, and not in chaos, where the pieces move differently
 function nag(m) {
   if (!(here || gumpMet() && gumpWants()) || !coaching()) return false
   const key = R.game.n + ':' + m.from + m.to; if (nagged === key) return false
-  const a = advise(R.game, m, square) // a stalemate: the rules say so
-  if (a) { nagged = key; summon([a.text + (a.first ? ' Play it again if you want it anyway.' : '')], squaresIn(a.text)); return true }
+  const a = advise(R.game, m) // a stalemate: the rules say so
+  if (a) { nagged = key; summon([a.text + (a.first ? ' Play it again if you want it anyway.' : '')]); return true }
+  if (quiet(6)) return false
   if (judging === key) return true; judging = key; const n0 = R.game.n, g0 = R.game, first = !coached // the engine looks at the move before it is made: a mistake is not played yet
   askGrade(g0, { from: m.from, to: m.to, promo: m.promo }, 200).then(mark => {
     if (judging !== key) return; judging = ''; if (!R?.game || R.game.n !== n0 || !mine()) return
     coached = true; nagged = key // only blunders hold a move: a quick look calls too many fair moves mistakes
-    if (mark === '??') { const text = why(g0, m, square); summon([text + (first ? ' Play it again if you want it anyway.' : '')], squaresIn(text)) }
+    if (mark === '??') summon([why(g0, m) + (first ? ' Play it again if you want it anyway.' : '')])
     else send(m)
   })
   return true
 }
-function afterMove() { clearTimeout(stuckT); nagged = ''; said = []; writeNames(); scene.ideas([], R.game) }
-function watchTurn() { // called with every redraw. He comes after your first move and their answer. Later, when you are stuck for a while, he shows what he would play
-  if (R?.game && R.game.n !== seenN) { seenN = R.game.n; afterMove() } // a move was made: his old ghost and notes go
+function afterMove() { clearTimeout(stuckT); nagged = '' }
+function watchTurn() { // called with every redraw. He comes after your first move and their answer. Later, when you are stuck for a while, he says what to look for
+  if (R?.game && R.game.n !== seenN) { seenN = R.game.n; afterMove() } // a move was made
   if (here && R?.game?.over && !gone && !telling) gone = setTimeout(() => { gone = 0; leave() }, rivalEnd ? 16000 : 4000) // the game is over: he steps off
   if (R?.mode === 'solo' && rival()) { // against the machine that wants his job
     if (mine() && !rivalMet && R.game.n >= (openN ?? R.game.n) + 2) { rivalMet = true; setTimeout(() => story(RIVAL.meet), 1600) }
@@ -207,10 +208,10 @@ function watchTurn() { // called with every redraw. He comes after your first mo
   }
   if (R?.mode === 'solo' && mine()) {
     openN ??= R.game.n; if (!gumpMet() && !here && !met1 && gumpWants() && R.game.n >= openN + 2) { met1 = true; setTimeout(invade, 1600) } // meeting him happens once
-    if (gumpMet() && gumpWants() && R.game.n !== tipN) { tipN = R.game.n; const t = tip(R.game, R.you); if (t) summon([t]) }
+    if (gumpMet() && gumpWants() && !quiet(10) && R.game.n !== tipN) { tipN = R.game.n; const t = tip(R.game, R.you); if (t) summon([t]) }
   }
-  clearTimeout(stuckT); if (!here || !coaching() || !mine()) return
-  const n = R.game.n; stuckT = setTimeout(async () => { if (!here || !mine() || R.game.n !== n) return; const s = await suggest(R.game, square); if (!s || !here || !mine() || R.game.n !== n) return; scene.ideas([{ from: s.from, to: s.to, color: '#f58a14' }], R.game); gsay([s.move], [s.from, s.to]) }, 12000)
+  clearTimeout(stuckT); if (!here || !coaching() || !mine() || quiet(10)) return
+  const n = R.game.n; stuckT = setTimeout(async () => { if (!here || !mine() || R.game.n !== n) return; const s = await pointer(R.game); if (s && here && mine() && R.game.n === n) gsay([s], true) }, 20000)
 }
 function unask() { if (!asking) return; asking = null; document.body.classList.remove('choosing'); scene.unchoose() }
 addEventListener('keydown', e => { // the same choice from the keyboard: the first letter or the number, Escape takes the move back
@@ -277,8 +278,8 @@ function draw() {
   if (!was || was === next) render(); else if (was.startsWith('lobby') && next.startsWith('lobby')) flow(render); else if (next === 'treat' || next === 'vault' || was === 'vault') dim(); else change()
 }
 function render() {
-  if (vault) { drawVault(); for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; $('end').hidden = true; document.body.classList.remove('suite', 'treat'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Back'; drawNames(); return }
-  document.body.classList.toggle('treat', !!treat && !treat.done); if (treat) { drawTreat(); $('end').hidden = !treat.done; for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; document.body.classList.remove('suite'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Menu'; drawNames(); return }
+  if (vault) { drawVault(); for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; $('end').hidden = true; document.body.classList.remove('suite', 'treat'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Back'; $('quit').hidden = true; drawNames(); return }
+  document.body.classList.toggle('treat', !!treat && !treat.done); if (treat) { drawTreat(); $('end').hidden = !treat.done; for (const id of ['title', 'lobby', 'wardrobe', 'shown', 'looks', 'you']) $(id).hidden = true; document.body.classList.remove('suite'); document.body.classList.add('playing'); $('back').hidden = false; $('back').lastChild.textContent = 'Home'; $('quit').hidden = true; drawNames(); return }
   const g = R.game, inLobby = R.phase === 'lobby'
   if (inLobby && R.you >= 0 && performance.now() - pickedAt < 400) tintMe(picked) // an older answer from the host must not undo my drag
   const sides = [0, 1].map(a => R.seats.filter((_, s) => army(s) === a).map(s => s.board).find(b => b && b !== 'slate') || 'slate'), square = !inLobby && MODES[R.mode].board === 'square'
@@ -295,7 +296,7 @@ function render() {
     if (shownSeat !== R.you) { scene.setSeat(army(), shownSeat === null); shownSeat = R.you }
   }
   if (g && lastN >= 0 && g.n > lastN) announce(g)
-  if (!g) { trail.length = log.length = 0; newMatch(); met1 = false; openN = null; rivalMet = false; bentN = -1; bents = 0; rivalEnd = false; if (here) leave() } else { if (trail.length && g.n < trail.at(-1).n) trail.length = log.length = 0; if (g.n !== trail.at(-1)?.n) { trail.push(g); log.push(g) } if (trail.length > 5) trail.shift() }
+  if (!g) { trail.length = log.length = 0; newMatch(); spoke = -99; met1 = false; openN = null; rivalMet = false; bentN = -1; bents = 0; rivalEnd = false; if (here) leave() } else { if (trail.length && g.n < trail.at(-1).n) trail.length = log.length = 0; if (g.n !== trail.at(-1)?.n) { trail.push(g); log.push(g) } if (trail.length > 5) trail.shift() }
   if (g?.over && shown && !shown.over && R.you >= 0 && at !== 'stage' && g.n > 10 && !g.twist && ['duel', 'solo'].includes(R.mode)) { const back1 = g.events.some(e => e.why === 'resign' || e.why === 'time') ? 1 : 3; remember(g, trail.find(x => x.n === g.n - back1), [0, 1].map(i => i === R.you ? R.seats[i].name || 'You' : nameOf(i)), armyColors(R), R.seats.map(s => s.board || 'slate'), R.you, log[Math.floor(log.length / 2)]) } // hangs in the museum from now on
   if (g && shown && R.climb?.day && g.n > shown.n) { if (!g.over) { if (!tried()) noteDay(R.climb.day.day, { ok: false }) } else if (!shown.over && !(tried()?.secs)) noteDay(R.climb.day.day, { ok: g.over.team === R.you, secs: Math.max(1, Math.round((performance.now() - dayAt) / 1000)) }) }
   if (g?.over && shown && !shown.over && R.you >= 0 && g.n > 7 && at !== 'stage') playedToday()
@@ -321,7 +322,7 @@ function render() {
   lastN = g ? g.n : -1
   marks(); drawIdeas()
 
-  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : fighting() ? 'Resign' : 'Menu'; document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = $('shown').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
+  $('title').hidden = !inLobby || !!suite; document.body.classList.toggle('suite', !!suite); $('back').hidden = !suite && inLobby && R.host; $('back').lastChild.textContent = suite ? 'Done' : inLobby ? 'Leave' : 'Home'; $('quit').hidden = inLobby || !fighting(); document.body.classList.toggle('playing', !inLobby); if (inLobby) $('exit').hidden = true; else $('you').hidden = $('looks').hidden = true; $('wardrobe').hidden = $('shown').hidden = !suite; $('lobby').hidden = !inLobby; $('chat').hidden = inLobby && crowdOf(R) < 2 // nobody to talk to yet
   $('invite').hidden = inLobby; if (g?.over) $('exit').hidden = true
   if (R.you < 0) $('chat').hidden = true
   drawNames(); if (inLobby) drawLobby(); else picker.close()
@@ -491,8 +492,8 @@ function drawLobby() {
   if (!sits || R.paused) picker.close(); else if (!$('picker').hidden) picker.sync()
   if (suite) drawWardrobe()
   $('swap').hidden = !isTeams(R.mode) || !sits || !R.seats.some((s, i) => !s.taken && T[i] !== T[R.you])
-  $('clock').hidden = $('wild').hidden = !!c || !R.host; $('clock').textContent = R.clock ? R.clock + ' min' : 'No timer'; $('wild').setAttribute('aria-pressed', !!R.wild)
-  $('helper').hidden = !chaos() || !R.host; $('helper').setAttribute('aria-pressed', R.helper)
+  $('clock').hidden = $('wild').hidden = !!c || !R.host || !!R.paused; $('clock').textContent = R.clock ? R.clock + ' min' : 'No timer'; $('wild').setAttribute('aria-pressed', !!R.wild)
+  $('helper').hidden = !chaos() || !R.host || !!R.paused; $('helper').setAttribute('aria-pressed', R.helper)
   $('rules').hidden = [...$('rules').children].every(b => b.hidden)
   $('start').hidden = !R.host; $('start').replaceChildren(R.paused ? 'Continue' : free && !c ? 'Play Bots' : 'Play') // empty seats are filled with bots, and the button says so
   $('wait').hidden = R.host
@@ -757,17 +758,18 @@ function ask(question, yes) { // the button at the top left unfolds into a quest
   $('exit').style.top = innerWidth > 1050 ? '' : $('top').getBoundingClientRect().bottom + 13 + 'px' // under the players and the settings, never on them
   $('exit').hidden = !$('exit').hidden
 }
-function toMenu() { // out of a match: straight away when nothing is lost, else it asks once
+function toMenu() { // Home: a game against the computer waits for you there, and Continue takes you back to it
   const friends = !R.climb && crowdOf(R) > 1
-  if (fighting()) return ask(friends && R.host ? 'Resign?' : 'Resign and return to menu?', () => { // with friends in your room you only give up your own army: going back would end the game for them
-    if (fighting()) room.send({ t: 'resign' }); if (!R.host) setTimeout(goHome, 250); else if (!friends) room.send({ t: 'lobby' }) })
   if (at === 'stage') return leaveStage()
-  if (!R.host) return goHome()
+  if (!R.host) return fighting() ? ask('Leave the game?', goHome) : goHome()
   if (friends && !R.game?.over) return ask('End the game for everyone?', () => room.send({ t: 'lobby' }))
-  room.send({ t: 'lobby' })
+  if (!fighting()) return room.send({ t: 'lobby' })
+  if (!R.climb) return room.send({ t: 'pause' })
+  keepAt('climb'); climbOn.room(views.climb)
 }
+$('quit').onclick = () => { const give = () => { if (fighting()) room.send({ t: 'resign' }) }; if (R.climb && at !== 'stage' && R.game.n <= R.you) give(); else ask('Resign?', give) } // before your first move in Solo nothing is lost, so nothing is asked
 $('yes').onclick = () => { $('exit').hidden = true; agreed?.() }; $('no').onclick = () => { $('exit').hidden = true }
-addEventListener('pointerdown', e => { if (!e.target.closest('#exit, #back')) $('exit').hidden = true }, true)
+addEventListener('pointerdown', e => { if (!e.target.closest('#exit, #back, #quit')) $('exit').hidden = true }, true)
 const ABOUT = { climb: 'You against stronger and stronger bots. Every win gets you a new board', duel: 'Normal chess', ffa3: 'Three armies, everyone for themselves', ffa4: 'Four armies, everyone for themselves', duo: 'Four armies, your partner sits across from you', pair: 'Two armies, partners take turns with the same one' }
 function plan(mode) { // the board from above with everyone in place, for the tip
   const B = boardFor(mode), P = B.cells.flatMap(c => c.pts), [x0, x1, y0, y1] = [0, 1].flatMap(a => [Math.min(...P.map(p => p[a])), Math.max(...P.map(p => p[a]))]), h = y1 - y0 + 1, w = Math.max(x1 - x0 + 1, h * 233 / 144), mid = c => [0, 1].map(a => (c.pts.reduce((s, p) => s + p[a], 0) / c.pts.length).toFixed(2)), C = armyColors({ mode })
@@ -776,7 +778,7 @@ function plan(mode) { // the board from above with everyone in place, for the ti
 }
 $('modes').append(...['climb', ...FRIENDS].map(mode => { const b = el('button', 'mode', mode === 'climb' ? 'Solo' : MODES[mode].name); b.type = 'button'; b.value = mode; b.dataset.tip = ABOUT[mode]; b.dataset.pic = plan(mode === 'climb' ? 'solo' : mode); b.onclick = () => { if (mode === 'climb') { if (at !== 'climb') go('climb'); return } if (at) go(''); room.send({ t: 'mode', mode }) }; return b }))
 $('clock').onclick = () => room.send({ t: 'clock' })
-$('start').onclick = () => { if (at && at !== 'stage') keepAt('climb!'); if (R.paused) climbOn.room(views.climb); else room.send({ t: 'start' }) }
+$('start').onclick = () => { if (at && at !== 'stage') keepAt('climb!'); if (R.paused && R.climb) climbOn.room(views.climb); else room.send({ t: 'start' }) }
 $('again').onclick = () => waitingPrize ? showTreat() : room.send({ t: 'lobby' }) // too quick for the prize: it comes first
 
 $('helper').onclick = () => room.send({ t: 'helper' })
@@ -899,13 +901,13 @@ function frenzy(ev) {
     wig = wig.filter(t => now - t[0] < 600); wig.push([now, lastX < 0 ? 0 : Math.hypot(ev.clientX - lastX, ev.clientY - lastY)]); lastX = ev.clientX; lastY = ev.clientY; if (wig.reduce((s, t) => s + t[1], 0) > 90) { wig = []; bubbleAt() } }
 }
 function bubbleAt() { // the museum's Play panel in the top right corner, and Home in the top left, styled like the Done button
-  if (wild) return; const p = museum.here(), box = el('div'), home = el('button'); box.id = 'bub'; home.id = 'bubHome'; home.type = 'button'; wild = box
+  if (wild) return; const p = museum.here(), box = el('button'), home = el('button'); box.id = 'bub'; box.type = 'button'; home.id = 'bubHome'; home.type = 'button'; wild = box
   home.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7M6 10v10h12V10"/></svg><span>Home</span>'
   document.body.classList.add('bubbly')
   const end = fn => { if (!wild) return; document.body.classList.remove('bubbly'); box.classList.add('gone'); home.classList.add('gone'); clearTimeout(wildT); setTimeout(() => { box.remove(); home.remove(); if (wild === box) wild = null }, 520); if (fn) fn() }; box.endNow = () => end(); box.home = home
-  if (p) { const go = el('button', 'main', p.day ? 'Try it' : 'Play from here'); go.type = 'button'; go.onclick = () => end(() => { const q = museum.here(); if (q) playOn(q) }); box.append(go) }
+  box.textContent = p?.day ? 'Try it' : 'Play from here'; box.onclick = () => end(() => { const q = museum.here(); if (q) playOn(q) })
   home.onclick = () => end(() => strip(''))
-  if (box.children.length) document.body.append(box); document.body.append(home); clearTimeout(wildT); wildT = setTimeout(() => box.endNow(), 3500)
+  if (p) document.body.append(box); document.body.append(home); clearTimeout(wildT); wildT = setTimeout(() => box.endNow(), 3500)
 }
 let mousedT = 0
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(e, ev => {
@@ -962,7 +964,8 @@ setLook()
 const views = { squad: null, climb: null }; let squad = null, ladder = null, hosting = false, invited = false, squadSays = null
 let at = ''; try { at = sessionStorage.getItem('at') || '' } catch {} // '' = the squad, 'climb' = its menu, 'climb!' = in that game
 function keepAt(v) { at = v; try { sessionStorage.setItem('at', v) } catch {} }
-function show(v) { R = v; gotAt = performance.now(); running = v.game ? seatOf(v.game) : -1; wearMine(); draw() }
+let costume = null, plain = null // the debug panel dresses both sides of a match: [you, them], each { board, color }
+function show(v) { plain = v; if (costume && v.phase === 'play') v = { ...v, seats: v.seats.map((s, i) => ({ ...s, ...costume[i === v.you ? 0 : 1] })) }; R = v; gotAt = performance.now(); running = v.game ? seatOf(v.game) : -1; wearMine(); draw() }
 // the colour you picked last, in any game, is yours in every game. Someone else has it? Then you get it as soon as it is free. A team wears the colour of its first player until one of them picks another
 let wornAs = ''
 const favourite = () => { let c = ''; try { c = localStorage.getItem('color') || '' } catch {} return isColor(c) ? c : '' }
@@ -998,6 +1001,7 @@ const soon = (ready, act, n = 80) => { if (ready()) act(); else if (n) setTimeou
 const PREVIEW = {
   boards: BOARDS, effects: EFFECTS, twists: TWISTS,
   match(twist, foe) { openStage({ foe, game: twist ? newGame('solo', twist) : deal(foe, 1) }) },
+  wear(who, what) { costume ||= [{}, {}]; for (const [k, v] of Object.entries(what)) if (v) costume[who][k] = v; else delete costume[who][k]; if (R.phase === 'play') show(plain); else this.match() },
   promote() { const g = newGame('solo'); for (const [a, b] of [[52, 12], [49, 9], [55, 15]]) { g.at[b] = g.at[a]; g.at[a] = null } g.at[4] = null; g.at[20] = { ...newGame('solo').at[4] }; openStage({ game: g }) }, // three pawns one step from the end: straight on, or taking
   jerome() { openStage({ foe: jerome() }) },
   win(foe) { const go1 = () => soon(() => !going && shown && R.game && !R.game.over, () => { clearTimeout(revealT); $('reveal').hidden = true; room.send({ t: 'win' }) }); if (at !== 'stage' || !R.game || R.game.over || foe) this.match('', foe); go1() },
@@ -1058,4 +1062,4 @@ for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, 
 addEventListener('popstate', () => { document.body.classList.add('leaving'); setTimeout(() => location.reload(), melts ? 190 : 0) }) // back and forward, or another link pasted in
 // when nothing is going on, every effect's shaders are compiled one at a time, so the first time any of them is used it does not stall a frame
 { const kinds = Object.keys(EFFECTS); let at = 0; const next = () => { if (at >= kinds.length) return; (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { if (document.hidden || going) return setTimeout(next, 4000); scene.prime(kinds[at++]); setTimeout(next, 1500) }, { timeout: 8000 }) }; setTimeout(next, 5000) }
-if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, get gump() { return { here, met1, openN, wants: gumpWants() } }, showResult: (kind, text) => showResult(R.game, kind, text), hint: () => suggest(R.game, square), scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }
+if (location.hostname === '127.0.0.1') window.KINGS = { get R() { return R }, get gump() { return { here, met1, openN, wants: gumpWants() } }, showResult: (kind, text) => showResult(R.game, kind, text), hint: () => pointer(R.game), scene, museum, strip, send: m => room.send(m), pick: c => picker.pick(c), movesFrom, prize, preview: PREVIEW, get prizeAt() { return table2 }, get table() { return table }, get coat() { return coat } }

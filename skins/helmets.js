@@ -19,7 +19,9 @@ if (skin == 20) {
     vec2 p = q * face;
     bool sides1 = abs(p.x) > abs(p.y);
     // it runs down one side, past you and up the other, and round the corners as a bent strip does: measured along its middle line. The far side stands upright for you too
-    float inside = min(v1, rows - v1), row = v1, C1 = room.x - room.y, R1 = room.y + 0.19, s1 = p.x, turn1 = 1.5708 * R1;
+    float inside = min(v1, rows - v1), row = v1, C1 = room.x - room.y, s1 = p.x,
+          turn1 = P1 * floor((2.0 * C1 + 1.5708 * (room.y + 0.19)) / P1 + 0.5) - 2.0 * C1, // the bend, stretched by less than half a lamp: where the two halves of the board meet, a whole lamp ends
+          R1 = turn1 / 1.5708;
     bool over1 = abs(p.x) < C1 && p.y < 0.0;
     if (over1) row = rows - v1;
     else if (abs(p.x) >= C1) s1 = sign(p.x) * (p.y > C1 ? C1 + R1 * atan(abs(p.x) - C1, p.y - C1) : p.y > -C1 ? C1 + turn1 + C1 - p.y : 3.0 * C1 + turn1 + R1 * atan(-C1 - p.y, abs(p.x) - C1));
@@ -84,7 +86,7 @@ if (skin == 20) {
 #endif
     }
   }
-  // brushed metal, the scan of the Silver board. Its fine lines smear the light into a streak across them, which moves as you look around; every sheet lies a hair differently
+  // brushed metal, the scan of the Silver board, lit only by the real lights and the room
   if (mirror1) {
     bool tall = rim && abs(q.x) > abs(q.y);
     vec2 p = rim ? (tall ? vec2(q.y, q.x - vTall) : vec2(q.x, q.y - vTall)) : q;
@@ -92,15 +94,12 @@ if (skin == 20) {
          g1 = p * 0.5 + away,
          g2 = p * vec2(0.22, 1.5) + away.yx;
     float mean1 = max(textureLod(scan, vec2(0.5), 12.0).g, 0.004), look = texture2D(scan, g1).g / mean1, line1 = texture2D(scan, g2).g / mean1;
-    float t1 = rim ? 0.0 : (h3(vec3(square, 11.0)) - 0.5) * 0.3,
-          x1 = (tall ? V.z - 0.45 : V.x) + t1 + (line1 - 1.0) * 0.22,
-          streak = exp(-x1 * x1 * 16.0) + 0.45 * exp(-(x1 - 0.42) * (x1 - 0.42) * 26.0) + 0.3 * exp(-(x1 + 0.46) * (x1 + 0.46) * 26.0);
     metal1 = mix(metal1, pow(metal1, vec3(1.25)), day);
     diffuseColor.rgb = metal1 * mix(0.5, 0.66, day) * clamp(mix(1.0, look, 1.25) * mix(1.0, line1, 0.7), 0.3, 1.5) * (rim ? 1.0 : 0.94 + 0.12 * h3(vec3(square, 5.0))) * (1.0 - 0.8 * edge2);
     roughnessFactor = clamp(0.36 + (1.0 - look) * 0.2, 0.2, 0.6);
     shiny = 1.0;
     bump = bend2 + vec2(0.0, (line1 - 1.0) * 0.12);
-    lit = diffuseColor.rgb * (mix(0.13, 0.05, day) + 0.62 * streak) + mix(vec3(1.0), metal1, 0.6) * streak * streak * 0.06 * (1.0 - edge2);
+    lit = diffuseColor.rgb * mix(0.13, 0.05, day);
   }
 }
 `
