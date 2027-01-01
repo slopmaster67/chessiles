@@ -2,7 +2,7 @@
 import { past } from './past.js'
 import { collected } from './lessons.js'
 import { OPENINGS } from './exhibits.js'
-import { record, KIND_NAMES } from './record.js'
+import { record, KIND_NAMES, METAL_WINS } from './record.js'
 import { streak } from './stuff.js'
 
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f’']/g, '').toLowerCase().replace(/^the /, '').replace(/ (defence|defense|game|opening)$/, '').trim()
@@ -27,9 +27,9 @@ export function createShelf(root, watch) {
   const kinds = (of, only) => tiles('five', ...Object.keys(KIND_NAMES).filter(k => !only || k === only).map(k => tile(of[k], KIND_NAMES[k])))
   const SECTIONS = {
     record() {
-      const r = record(), played = r.wins + r.losses + r.draws
+      const r = record(), played = r.wins + r.losses + r.draws, metal = METAL_WINS.find(([, n]) => r.proud < n)
       count.textContent = played ? '' : 'Finish a game against a person or the computer and your numbers start here.'
-      return [tiles('four', tile(played, 'Games'), tile(r.wins, 'Won'), tile(r.losses, 'Lost'), tile(r.draws, 'Drawn')), tiles('one', tile(played ? Math.round(100 * r.wins / played) + ' %' : '-', 'of your games won'))]
+      return [tiles('four', tile(played, 'Games'), tile(r.wins, 'Won'), tile(r.losses, 'Lost'), tile(r.draws, 'Drawn')), tiles('one', tile(played ? Math.round(100 * r.wins / played) + ' %' : '-', 'of your games won')), ...(metal ? [tiles('one', tile(r.proud + ' / ' + metal[1], 'wins for ' + metal[0] + ' pieces'))] : [])]
     },
     games() { count.textContent = ''; return [el('p', 'none', 'The games you finish are kept here, and you can look at them again.')] }, // with games kept, the rook opens a gallery of them instead
     openings() {

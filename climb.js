@@ -7,7 +7,7 @@ import { botName } from './names.js'
 import { rivalSetup, setup, offers, owned } from './stuff.js'
 
 export const PLACEMENT = 5
-const START = 1000, STEPS = [260, 210, 160, 120, 90], K = 32, LOW = 500, HIGH = 2100, SPREAD = 250, BOSS = 1 / 7, THINK_MS = 700
+const START = 1000, STEPS = [260, 210, 160, 120, 90], K = 32, LOW = 500, HIGH = 2100, SPREAD = 250, THINK_MS = 700
 const any = list => list[Math.floor(Math.random() * list.length)]
 export const expected = (me, foe) => 1 / (1 + 10 ** ((foe - me) / 400))
 export function settle(rating, foe, score, played) { // the rating after a game: big steps while placing, small ones later
@@ -18,12 +18,14 @@ export const nondescript = () => ({ name: 'Nondescript', color: GLOOM, elo: 0, s
 export const machine = () => ({ name: 'Chessiles Advanced AI', color: RIFT, elo: 400, style: 'Wildcard', boss: true, bends: 0.12, unrated: true, tag: '', setup: { board: 'rift', effect: 'hole' } }) // plays like a beginner and bends the rules. bends: how often
 const trick1 = g => { for (let i = 0; i < 8; i++) { const b = bend(g); if (!b || !g.at[b.to]) return b } return null } // a rule it bends never takes a piece: it is a surprise, not a free kill
 export const deal = (foe, seat) => newGame('solo', null, Math.random, foe?.worst ? seat ? [, 'qqqqkqqq'] : ['qqqqkqqq'] : []) // seat: where the opponent sits
-const GUESTS = { met2: nondescript, met3: machine }, VISIT = [1 / 20, 1 / 200] // how often each comes by, counted the same way
-const LEGEND = [1 / 10, 1 / 1000] // how often Jerome Winston comes by: until you have played him once, and ever after
-export function rival(rating, played, before, boss, met, seen = {}) { // placement: someone near your level. Later: anyone up to 250 above or below, and now and then a master
-  if (played >= PLACEMENT && !boss && Math.random() < LEGEND[met ? 1 : 0]) return jerome()
-  if (played >= PLACEMENT && !boss) for (const k in GUESTS) if (Math.random() < VISIT[seen[k] ? 1 : 0]) return GUESTS[k]()
-  if (played >= PLACEMENT && !boss && Math.random() < BOSS) return { name: botName([before]), color: '', elo: 2450 + Math.floor(Math.random() * 11) * 10, style: 'Balanced', boss: true, setup: rivalSetup(2500) } // losing to one costs next to nothing, that is how ratings work
+// now and then somebody special comes by: Jerome Winston, one of the two odd ones, or a master. Never within nine games of the last one, then likelier with every game, at the twentieth for sure
+export const wildChance = calm => Math.min(1, Math.max(0, (calm - 8) / 11)) // calm: how many ordinary games since the last one
+const wild = (has, before) => { // whoever you have not beaten yet comes first, Jerome above all. Beaten, they hardly come again and it is mostly masters. has: which of their pieces are yours
+  const who = [[has.rainbow ? 0.015 : 3, jerome], [has.gloom ? 0.07 : 1, nondescript], [has.rift ? 0.07 : 1, machine], [1, () => ({ name: botName([before]), color: '', elo: 2450 + Math.floor(Math.random() * 11) * 10, style: 'Balanced', boss: true, setup: rivalSetup(2500) })]] // losing to a master costs next to nothing, that is how ratings work
+  let r = Math.random() * who.reduce((a, w) => a + w[0], 0); return who.find(w => (r -= w[0]) < 0)[1]()
+}
+export function rival(rating, played, before, calm = 0, has = {}) { // placement: someone near your level. Later: anyone up to 250 above or below
+  if (Math.random() < wildChance(calm)) return wild(has, before)
   const elo = played < PLACEMENT ? rating : rating + (Math.random() * 2 - 1) * SPREAD
   return { name: botName([before]), color: '', elo: Math.round(Math.min(HIGH, Math.max(LOW, elo)) / 10) * 10, style: any(Object.keys(STYLES)), setup: rivalSetup(elo) }
 }
@@ -63,11 +65,11 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
     if (m.t === 'name') { nick = String(m.name).slice(0, 14); show() }
     if (m.t === 'setup') show()
     if (m.t === 'color') { S.color = m.color; show() }
-    if (m.t === 'start' && !S.game) { asked = -1; S.met ||= !!S.foe.legend; S.met2 ||= !!S.foe.worst; S.met3 ||= !!S.foe.bends; S.game = deal(S.foe, 1 - me()); show() }
+    if (m.t === 'start' && !S.game) { asked = -1; S.game = deal(S.foe, 1 - me()); show() }
     if (m.t === 'move' && S.game && !S.game.over && seatOf(S.game) === me() && m.n === S.game.n) { const g = play(S.game, m); if (g) set(++used === stage?.tries && !g.over ? resign(g, me(), 'late') : g) }
     if (m.t === 'resign' && S.game && !S.game.over) { if (stage || S.game.n > me()) set(resign(S.game, me())); else { S.game = null; show() } } // you have not moved yet: that was no game, nothing is rated, and the same opponent waits
     if (stage && m.t === 'win' && S.game && !S.game.over) return set(resign(S.game, 1 - me()))
     if (stage && m.t === 'lobby') return on.leave()
-    if (m.t === 'lobby' && S.game?.over) { S.foe = { ...rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met, S), at: mine() }; S.game = null; S.gain = 0; show() }
+    if (m.t === 'lobby' && S.game?.over) { S.calm = S.foe.boss ? 0 : (S.calm ?? Math.min(S.scores.length - 1, 9)) + 1; S.foe = { ...rival(S.rating, S.scores.length, S.foe.name, S.calm, owned()), at: mine() }; S.game = null; S.gain = 0; show() }
   } }
 }

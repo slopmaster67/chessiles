@@ -56,6 +56,7 @@ const TIPS = [
 export function tip(g, seat) {
   const memo = load()
   if (g.mode !== 'solo' || g.over || memo.off) return null
+  if (inCheck(g, seat) || threats(g, 1 - seat).length) return null // a check to answer or a piece to win comes before good advice
   const t = TIPS.find(t => (memo.seen[t.id] || 0) < 2 && t.when(g, seat)); if (!t) return null
   memo.seen[t.id] = (memo.seen[t.id] || 0) + 1; keep()
   return pick(t.text)

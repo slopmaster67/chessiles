@@ -7,7 +7,7 @@ import { carve } from './freeze.js'
 import { falling } from './drop.js'
 import { BOARDS } from './stuff.js'
 import { boardFor, MODES, HEXAGON } from './rules.js'
-import { RAINBOW, GLOOM, RIFT } from './colors.js'
+import { RAINBOW, GLOOM, RIFT, METALS } from './colors.js'
 import { createSMAA } from './smaa.js'
 import { createUpscaler } from './upscale.js'
 import { createTag } from './tag.js'
@@ -117,7 +117,7 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   vec3 from = mix(mix(tints[1], tints[0], vPale), mix(tints[3], tints[2], vPale), vSide), bounce = mix(mix(bounces[0], bounces[1], vSide), from, step(0.001, feel) * 0.7); // the colour of the square right under the piece
   if (lamp9 > 0.001) { disco1 = texture2D(party, (vStand + out9.xz * 0.9) / 8.0 + 0.5).rgb; bounce = disco1 * 1.3; } // each side of a piece takes the light of the squares it faces
   outgoingLight *= mix(vec3(1.0), bounce * 1.1, feel * 0.85 * fall * (0.4 + 0.6 * down)); // the foot of a piece takes on the colour of the board
-  outgoingLight += mix(diffuseColor.rgb, vec3(1.0), feel * 0.6) * bounce * down * mix(down, 1.0, feel * 0.5) * fall * (0.75 + feel * 0.95);
+  outgoingLight += (1.0 - metalnessFactor) * mix(diffuseColor.rgb, vec3(1.0), feel * 0.6) * bounce * down * mix(down, 1.0, feel * 0.5) * fall * (0.75 + feel * 0.95);
   { float box = 1.0 - smoothstep(0.0, 0.85, vHigh); box *= box; outgoingLight = mix(outgoingLight, outgoingLight * bounce * 1.25 + bounce * 0.16, feel * 0.62 * box); } // a soft box of that light around the foot, fading out upwards
   outgoingLight += lamp9 * disco1 * (diffuseColor.rgb * 0.75 + 0.13) * exp(-vHigh * 0.75) * (0.3 + 0.7 * down);
   outgoingLight *= 1.0 - 0.6 * exp(-vHigh * 34.0) * (1.0 - smoothstep(-0.4, 0.5, out9.y)); // no light gets into the crease where it stands on the board.
@@ -126,11 +126,25 @@ function grounded(m) { // pieces know how high they are: light bounces up from t
   }
   return m
 }
+const METAL = { room: 0.64, strip: 0.55, main: 2.6, wide: 0.4, line: 0.9, floor: 0.74, below: 0.36, rough: 0.27, blur: 4.6 }, n9 = v => v.toFixed(3) // the pieces of metal. room, strip, floor: how bright it is around them, along the horizon and below. main, wide, line, below: the window, the thin light, and both again in the board. blur: how soft they mirror the board
+function metallic(p, piece) { // metal mirrors the room, and the board and the pieces around it where they stand. piece: a whole piece, after a photo of real ones: mostly dark and gray, with a few soft lights
+  Object.assign(p.uniforms, { pieceCube: pieceMirror.cube, pieceLo: pieceMirror.lo, pieceHi: pieceMirror.hi, pieceAt: pieceMirror.at, pieceK: pieceMirror.k })
+  p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt;').replace('#include <project_vertex>', '#include <project_vertex>\n  vPieceAt = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+  p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt; uniform samplerCube pieceCube; uniform vec3 pieceLo, pieceHi, pieceAt; uniform float pieceK;').replace('#include <lights_fragment_end>', `{ vec3 Nw = inverseTransformDirection(normal, viewMatrix), Rw = reflect(-normalize(cameraPosition - vPieceAt), Nw), t1 = (pieceHi - vPieceAt) / Rw, t2 = (pieceLo - vPieceAt) / Rw, far1 = max(t1, t2);
+    ${piece ? `vec2 eye9 = normalize(cameraPosition.xz - vPieceAt.xz), to9 = normalize(Rw.xz + 1e-5); float turn9 = atan(eye9.x * to9.y - eye9.y * to9.x, dot(eye9, to9)), tall9 = smoothstep(-0.05, 0.4, Rw.y) * smoothstep(1.05, 0.6, Rw.y); vec3 lamps9 = vec3((turn9 - 1.0) / ${n9(METAL.wide)}, (turn9 + 0.55) / 0.16, (turn9 + 1.9) / 0.34); lamps9 = exp(-lamps9 * lamps9); float light9 = ${n9(METAL.main)} * lamps9.x + ${n9(METAL.line)} * (lamps9.y + 0.6 * lamps9.z);
+    radiance = mix(vec3(dot(radiance, vec3(0.2126, 0.7152, 0.0722))), radiance, 0.25) * ${n9(METAL.room)} * (1.0 - ${n9(METAL.strip)} * smoothstep(-0.4, 0.0, Rw.y) * smoothstep(0.8, 0.1, Rw.y)); radiance += tall9 * light9; // a dim room with a window on the left and a thin light in front` : `radiance *= 1.0 - 0.6 * smoothstep(-0.25, 0.0, Rw.y) * smoothstep(0.42, 0.16, Rw.y); // a dark strip along the horizon: gold needs something dark to mirror`}
+    vec3 hit9 = vPieceAt + Rw * min(min(far1.x, far1.y), far1.z); vec4 seen1 = textureCubeLodEXT(pieceCube, hit9 - pieceAt, ${piece ? n9(METAL.blur) : '2.0'});
+    ${piece ? `if (Rw.y < 0.0) seen1.rgb *= ${n9(METAL.floor)} * mix(0.34, 1.3, smoothstep(0.2, 1.1, length(hit9.xz - vPieceAt.xz + vSpot.xz))); seen1.rgb = mix(vec3(dot(seen1.rgb, vec3(0.2126, 0.7152, 0.0722))), seen1.rgb, 0.34); // dark where it stands, and not too much of the colour around it, or gold turns green in the pool` : ''}
+    radiance = mix(radiance, seen1.rgb, seen1.a * pieceK * ${piece ? '0.96' : '0.85'});${piece ? ` radiance += ${n9(METAL.below)} * light9 * smoothstep(0.1, -0.3, Rw.y) * smoothstep(-1.02, -0.75, Rw.y); /* the board mirrors the window too: seen from above that is all the light a side gets */` : ''} }
+#include <lights_fragment_end>`)
+}
 function candy(color, fx, bare) { // bare: a shape without the baked picture // fx: a taken piece, which flashes and then crumbles away in small cubes // glossy coat, plus a soft glow of its own colour along the edges
-  const rain = DREAMY.includes(color), m = grounded(new T.MeshPhysicalMaterial({ color: rain ? '#ffffff' : color, vertexColors: true, roughness: rain ? 0.16 : 0.3, clearcoat: 1, clearcoatRoughness: rain ? 0.03 : 0.07 })), base = m.onBeforeCompile
+  const rain = DREAMY.includes(color), metal = METALS[color], m = grounded(new T.MeshPhysicalMaterial(metal ? { color: metal, vertexColors: true, metalness: 1, roughness: METAL.rough, envMapIntensity: 1.9 } : { color: rain ? '#ffffff' : color, vertexColors: true, roughness: rain ? 0.16 : 0.3, clearcoat: 1, clearcoatRoughness: rain ? 0.03 : 0.07 })), base = m.onBeforeCompile
   if (!bare) skinned(m)
   m.customProgramCacheKey = () => 'candy'
   if (fx) m.customProgramCacheKey = () => 'crumble'
+  if (rain || metal) m.userData.look = color
+  if (metal) m.customProgramCacheKey = () => 'metal' + (fx ? 'crumble' : '')
   if (rain) { m.userData.rain = color; m.customProgramCacheKey = () => 'rain' + color + (fx ? 'crumble' : '') }
   m.onBeforeCompile = p => {
     base(p)
@@ -155,6 +169,7 @@ float spark(vec3 p) { vec3 c = floor(p), f = fract(p) - 0.5; vec3 h = fract(sin(
         .replace('#include <color_fragment>', '#include <color_fragment>\n  vec3 cube = floor(vAt * 13.0 + 0.5);\n  if (fract(sin(dot(cube, vec3(12.99, 78.23, 37.72))) * 43758.55) * 0.7 + (1.0 - vAt.y / 1.5) * 0.3 < cut) discard;')
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb = mix(gl_FragColor.rgb, glow, flash);')
     }
+    if (metal) return metallic(p, true)
     Object.assign(p.uniforms, { pieceCube: pieceMirror.cube, pieceLo: pieceMirror.lo, pieceHi: pieceMirror.hi, pieceAt: pieceMirror.at, pieceK: pieceMirror.k })
     p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt;').replace('#include <project_vertex>', '#include <project_vertex>\n  vPieceAt = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt; uniform samplerCube pieceCube; uniform vec3 pieceLo, pieceHi, pieceAt; uniform float pieceK;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -512,12 +527,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       for (let i = 0; i < N; i++) { const a = at(i), b = at(i + 1); for (let j = 0; j < 4; j++) { const k = (j + 1) % 4; pos.push(...a[j], ...a[k], ...b[k], ...a[j], ...b[k], ...b[j]) } }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); const band = new T.TorusGeometry(R - wall / 2, 0.021, 14, 72).rotateX(Math.PI / 2).translate(0, 0.012, 0)
       const m = new T.MeshStandardMaterial({ color: '#ffd777', metalness: 1, roughness: 0.16, envMapIntensity: 1.9 }); m.customProgramCacheKey = () => 'gold'
-      m.onBeforeCompile = p => { Object.assign(p.uniforms, { pieceCube: pieceMirror.cube, pieceLo: pieceMirror.lo, pieceHi: pieceMirror.hi, pieceAt: pieceMirror.at, pieceK: pieceMirror.k })
-        p.vertexShader = p.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt;').replace('#include <project_vertex>', '#include <project_vertex>\n  vPieceAt = (modelMatrix * vec4(transformed, 1.0)).xyz;')
-        p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPieceAt; uniform samplerCube pieceCube; uniform vec3 pieceLo, pieceHi, pieceAt; uniform float pieceK;').replace('#include <lights_fragment_end>', `{ vec3 Nw = inverseTransformDirection(normal, viewMatrix), Rw = reflect(-normalize(cameraPosition - vPieceAt), Nw), t1 = (pieceHi - vPieceAt) / Rw, t2 = (pieceLo - vPieceAt) / Rw, far1 = max(t1, t2);
-    radiance *= 1.0 - 0.6 * smoothstep(-0.25, 0.0, Rw.y) * smoothstep(0.42, 0.16, Rw.y); // a dark strip along the horizon: gold needs something dark to mirror
-    vec4 seen1 = textureCubeLodEXT(pieceCube, vPieceAt + Rw * min(min(far1.x, far1.y), far1.z) - pieceAt, 2.0); radiance = mix(radiance, seen1.rgb, seen1.a * pieceK * 0.85); }
-#include <lights_fragment_end>`) }
+      m.onBeforeCompile = p => metallic(p)
       crownShape = [smooth(g, 30), band, m] }
     { const p = shapes.p.attributes.position; rest1 = 0; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i), p.getZ(i)) > 0.128) rest1 = Math.max(rest1, p.getY(i)) }
     const o = new T.Group(); for (const g of crownShape.slice(0, 2)) { const m = new T.Mesh(g, crownShape[2]); m.castShadow = true; o.add(m) } o.rotation.set(0.05, 0.3, -0.17); return o
@@ -658,12 +668,13 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       if (b.skin === 19 && l !== 'frame') own.waves.value = photo('walnut')
       if (pooled(b)) { own.web.value = nets(); own.waves.value = photo(b.skin === 3 ? 'splash' : 'waves') }
       if (b.skin === 25 && (l === 'frame' || l === 'rail')) own.web.value = photo('moss') || null // the bank: moss on peat
+      if (b.skin === 27) { own.web.value = photo('scenes') || null; own.waves.value = photo('waves') || null } // the engraving, and the waves in the shell
       if (b.skin === 26) { own.web.value = photo('redsand') || null; own.waves.value = photo('sand') || null }
       if (t) { own.inlay.value.set(b.inlay || 0); own.vary.value = b.vary || 1; own.scan.value = t; own.real.value.set(r[1], r[2], r[3], r[4]) }
       if (b) ['light', 'dark'].forEach((k, i) => { own.pal.value[i].set(b[k]).multiplyScalar(1 - 0.5 * dusk) })
     }
     if (l === 'frame') { m.metalness = b?.metal || 0; m.roughness = b?.metal > 0.2 ? 0.32 : 0.5 }
-    return !(b?.real || []).some(r => r && !scans[r[0]]) && (b?.skin !== 19 || !!scans.walnut) && (b?.skin !== 17 || !!scans.stonemap) && (b?.skin !== 26 || !!scans.redsand && !!scans.sand) && (b?.skin !== 9 || !!scans.heat && !!scans.torch) && (!pooled(b) || !!net && !!scans[b.skin === 3 ? 'splash' : 'waves'])
+    return !(b?.real || []).some(r => r && !scans[r[0]]) && (b?.skin !== 19 || !!scans.walnut) && (b?.skin !== 17 || !!scans.stonemap) && (b?.skin !== 26 || !!scans.redsand && !!scans.sand) && (b?.skin !== 27 || !!scans.waves && !!scans.scenes) && (b?.skin !== 9 || !!scans.heat && !!scans.torch) && (!pooled(b) || !!net && !!scans[b.skin === 3 ? 'splash' : 'waves'])
   }
   const setDark = (on, atOnce) => { night = on; if (!board || calm || atOnce) { dusk = +on; fade = null; paint() } else fade = { from: dusk, t: performance.now() }; dirty = true }
   function blendIn(now) { const k = Math.min(1, Math.max(0, now - fade.t) / 610); dusk = fade.from + (+night - fade.from) * (0.5 - 0.5 * Math.cos(Math.PI * k)); if (k === 1) fade = null; paint() } // in step with the page around it
@@ -672,7 +683,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   const warm = id => {
     if (!BOARDS[id]) return Promise.resolve(); if (readied.has(id)) return readied.get(id)
     const job = (async () => {
-      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 3 ? 'splash' : 'waves'); if (b.skin === 19) names.push('walnut'); if (b.skin === 17) names.push('stonemap', 'moss'); if (b.skin === 26) names.push('redsand', 'sand'); if (b.skin === 9) names.push('heat', 'torch'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
+      const b = BOARDS[id], names = (b.real || []).filter(Boolean).map(r => r[0]); if (pooled(b)) names.push(b.skin === 3 ? 'splash' : 'waves'); if (b.skin === 19) names.push('walnut'); if (b.skin === 17) names.push('stonemap', 'moss'); if (b.skin === 26) names.push('redsand', 'sand'); if (b.skin === 27) names.push('waves', 'scenes'); if (b.skin === 9) names.push('heat', 'torch'); names.forEach(photo); if (pooled(b)) nets(); await Promise.all(names.map(n => loads[n]).concat(pooled(b) ? loads.net : []))
       const g = new T.Group(); ['light', 'dark', 'frame'].forEach((look, deep) => { const [mat, skin] = dressed(new T.MeshStandardMaterial({ roughness: 0.5 }), deep), o = new T.Mesh(new T.PlaneGeometry(1, 1), mat); o.receiveShadow = true; o.userData = { look, skin }; put_on(o, b); g.add(o) })
       for (const n of names) if (scans[n]) { gl.initTexture(scans[n]); await new Promise(k => setTimeout(k)) }
       if (b.skin === 19) { while (!shape('wall')) await pause(); while (!shape('tree')) await pause() }
@@ -868,12 +879,12 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
       const l = game.last && [board.cells[game.last.from].mid, board.cells[game.last.to].mid], d = l ? Math.hypot(l[1][0] - l[0][0], l[1][1] - l[0][1]) || 1 : 1
       if (mover?.move) mover.move.mute = true // the capture makes the sound
       if (instant || !l) p.mesh.removeFromParent()
-      else fading.push({ mesh: p.mesh, t: hitAt, x: p.x, z: p.z, late: p.move && { t: now, x: p.x0, y: p.y0, z: p.z0 }, dx: (l[1][0] - l[0][0]) / d, dz: (l[1][1] - l[0][1]) / d, k: p.k, s: p.s, color: p.mesh.material.userData.rain || p.mesh.material.color, by: colors[game.at[game.last?.to]?.s], how: effect, gift })
+      else fading.push({ mesh: p.mesh, t: hitAt, x: p.x, z: p.z, late: p.move && { t: now, x: p.x0, y: p.y0, z: p.z0 }, dx: (l[1][0] - l[0][0]) / d, dz: (l[1][1] - l[0][1]) / d, k: p.k, s: p.s, color: p.mesh.material.userData.look || p.mesh.material.color, by: colors[game.at[game.last?.to]?.s], how: effect, gift })
     }
     dirty = true
   }
   function recolor(list) { // same board, new colours
-    colors = list; list.forEach((c, i) => { if (mats[i].userData.rain !== DREAMY.find(d => d === c)) { const old = mats[i], now = mats[i] = candy(c); for (const p of pieces.values()) if (p.mesh.material === old) p.mesh.material = now; old.dispose() } else if (!DREAMY.includes(c)) mats[i].color.set(c) }); if (classic()) paint(); if (own >= 0) ringMat.color.set(colors[own]); dirty = true
+    colors = list; list.forEach((c, i) => { const look = DREAMY.includes(c) || METALS[c] ? c : undefined; if (mats[i].userData.look !== look) { const old = mats[i], now = mats[i] = candy(c); for (const p of pieces.values()) if (p.mesh.material === old) p.mesh.material = now; old.dispose() } else if (!look) mats[i].color.set(c) }); if (classic()) paint(); if (own >= 0) ringMat.color.set(colors[own]); dirty = true
   }
   // ---------- the end: the losers explode and are left standing in grey stone, confetti flies in from outside the picture ----------
   // chunks and paper: written once, then the graphics card alone works out where each one is at any moment
@@ -931,7 +942,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
     const g = new T.Group(), fx = { cut: { value: 0 }, flash: { value: 0 }, glow: { value: new T.Color('#fff') } }
     const dot = new T.CanvasTexture(Object.assign(document.createElement('canvas'), { width: 2, height: 2 })), word = o => new T.Sprite(new T.SpriteMaterial({ map: dot, depthTest: false, depthWrite: false, toneMapped: false, ...o })); dot.colorSpace = T.SRGBColorSpace
     g.add(new T.Mesh(inside.geometry, inside.material), new T.Mesh(outline.geometry, line), word({ transparent: true }), word(), new T.Mesh(SHAPES.p, hot), new T.Mesh(SHAPES.p, candy(colors[0], fx)), new T.InstancedMesh(chip, new T.MeshStandardMaterial({ roughness: 0.4 }), 1), new T.Mesh(chip, new T.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false })), crownMesh(), goal.clone(), makeCoach(), new T.Mesh(signs['!'][0], glaze['!']), tag.ready().clone())
-    g.add(new T.Mesh(SHAPES.p, stone), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)), ...DREAMY.map(c => new T.Mesh(SHAPES.p, candy(c)))) // the end of a match, and the special colours
+    g.add(new T.Mesh(SHAPES.p, stone), new T.Mesh(paperShape, paper.material), ...rain.map(r => new T.Mesh(r.geometry, r.material)), ...[...DREAMY, Object.keys(METALS)[0]].map(c => new T.Mesh(SHAPES.p, candy(c)))) // the end of a match, and the special colours
     g.traverse(o => { o.visible = true; if (o.isMesh) o.castShadow = o.receiveShadow = true }); for (const o of [...g.children]) { const few1 = new T.Group(); few1.add(o); await both(few1); await breath() }
     const { room, eye } = pawnRoom(DREAMY.map(c => new T.Mesh(SHAPES.p, candy(c))))
     await rehearse(() => gl.render(room, eye))
@@ -1287,7 +1298,7 @@ export function createScene(canvas, on) { // on: { tap(cell or -1), grab(cell) -
   function fitHall() { // near enough to fill the screen, far enough for everyone, their names and the panel
     const w = rect.width, h = rect.height, free = Math.max(h - pad.top - Math.max(pad.bottom, pad.sheet), 120), v = new T.Vector3(), xs = board.cells.map(c => c.mid[0]), cx = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0, wide = w > h ? 2.1 : 1.1
     const pts = [[cx - wide, 0, 0], [cx + wide, 0, 0], ...board.cells.flatMap((c, i) => { const [x, z] = c.mid, side = 0.62; return [[x - side, 0, z], [x + side, 0, z], [x, 0, z + 0.75], [x, TALL[crowd[i]?.k || 'k'] + 0.45 + (crowd[i]?.named ? 0.3 : 0), z]] })]
-    const slim = w < h * 0.8, tag = slim ? 40 : 50, room = pitched ? Math.min(w - pad.right - 34, slim ? w - 26 : w * 0.8) : w - pad.right - 34, tall = pitched ? free - (slim ? 44 : 16) : free * 0.9
+    const slim = w < h * 0.8, tag = slim ? 40 : 50, room = pitched ? Math.min(w - pad.right - 34, slim ? w - 26 : w * 0.8) : w - pad.right - 34, tall = pitched ? free - 44 : free * 0.9
     if (pitched) { pts.length = 0; for (const c of camps) pts.push([c.x - 1.39, -THICK, c.z + 1.39], [c.x + 1.39, -THICK, c.z + 1.39], [c.x - 1.39, 0, c.z - 1.39], [c.x + 1.39, 0, c.z - 1.39]); board.cells.forEach((c, i) => pts.push([c.mid[0], 1.2 * (TALL.p - 0.13 + (crowd[i].crown ? 0.17 : 0)), c.mid[1], tag])) }
     view.tilt = 0.42; cam.clearViewOffset(); cam.aspect = w / h; cam.updateProjectionMatrix()
     const box = d => { place(0, view.tilt, d); let a = 1e9, b = -1e9, c = 1e9, e = -1e9; for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h - (p[3] || 0); a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); e = Math.max(e, y) } return [a, b, c, e] }

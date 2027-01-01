@@ -3,7 +3,7 @@ const KEY = 'record', KINDS = ['p', 'n', 'b', 'r', 'q'], DAYS = 3650
 const day = () => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440) // days turn at your own midnight
 let mine = null
 const blank = () => ({ wins: 0, losses: 0, draws: 0, days: [], took: Object.fromEntries(KINDS.map(k => [k, 0])), lost: Object.fromEntries(KINDS.map(k => [k, 0])) })
-const load = () => mine ||= (() => { try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY)) } } catch { return blank() } })()
+const load = () => mine ||= (() => { let r = blank(); try { r = { ...r, ...JSON.parse(localStorage.getItem(KEY)) } } catch {} r.proud ??= r.wins; return r })() // proud: the wins that count for silver and gold
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)) } catch {} }
 export const record = () => load()
 export const lawnWaiting = () => !!load().lawn // you were away for three days or more, and have not stepped on the grass yet
@@ -19,6 +19,14 @@ export function moved(before, after, mover, me) {
   for (const key of Object.keys(was)) { const seat = +key[0], kind = key.slice(1); if (seat === mover || !KINDS.includes(kind)) continue; const gone = was[key] - (now[key] || 0); if (gone <= 0) continue
     if (mover === me) r.took[kind] += gone; else if (seat === me) r.lost[kind] += gone; changed = true }
   if (changed) keep()
+}
+
+// the wins that bring pieces of real metal, in every kind of game. Against people only three a day, and only after about ten moves each: nobody gets there with a friend who loses on purpose
+export const METAL_WINS = [['silver', 50], ['gold', 200]], FRIENDLY = 3, ROUNDS = 10
+export function counted(people, rounds) { // people: how many of those you beat were not the computer
+  const r = load(), d = day()
+  if (people) { if (rounds < ROUNDS) return; const today = r.beat?.[0] === d ? r.beat[1] : 0; if (today >= FRIENDLY) return; r.beat = [d, today + 1] }
+  r.proud++; keep()
 }
 
 // a game of two ended: 1 won, 0 drawn, -1 lost

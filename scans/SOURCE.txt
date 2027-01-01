@@ -24,3 +24,4 @@ redrock.webp: Rock029 (alpha = its height), ambientCG.com, CC0. cliff.webp: "Cli
 stonemap.webp: where the middle of each stone of setts.webp lies, made by stonemake.mjs.
 heat.webp: colour of titanium by the thickness of its oxide layer (0 to 127.5 nm, left to right), from our own thin film table film_ti.npy (measured data: refractiveindex.info, CC0), made by heatmake.mjs.
 torch.webp: thickness of the oxide on the Satellite's titanium ring where the torch dwells at the corners (our own heat flow and oxide growth simulation, torchmake.mjs). heatflow.webp: an earlier try, not loaded.
+scenes.webp: cut from Chinese woodcuts in the open collection of the Cleveland Museum of Art, CC0: "Westlake Panorama" (mid 1700s) and the "Ten Bamboo Studio Painting and Calligraphy Handbook" (1633).

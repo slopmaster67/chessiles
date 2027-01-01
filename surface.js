@@ -22,6 +22,7 @@ import helmets from './skins/helmets.js'
 import rio from './skins/rio.js'
 import frost from './skins/frost.js'
 import satellite from './skins/satellite.js'
+import pearl from './skins/pearl.js'
 export const G = 1.618, BEND = 1 / G ** 3 // outer corners of the field; the frame around it curves by this plus its own width, so the border stays equally wide
 export const DREAMY = [RAINBOW, GLOOM, RIFT], WAVE = d => `(0.5 + 0.5 * cos(6.28318 * (h + ${d})))`, SPECTRUM = { // the colours of the light that drifts inside, h goes around once
   [RAINBOW]: 'vec3 spectrum(float h) { return 0.5 + 0.5 * cos(6.28318 * (h + vec3(0.0, 0.67, 0.33))); }',
@@ -95,7 +96,7 @@ vec3 rainbow(float h) {
 export const DANCE = 'for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0 && distance(tile, beats[i].xy) < 0.5) { float t = beats[i].z, w1 = smoothstep(0.0, 0.06, t) * smoothstep(2.4, 0.4, t) * (0.72 + 0.28 * cos(t * 15.7)); if (w1 > hit) { hit = w1; wave = landed[i]; } }' // the square a piece lands on, and only that one, flashes to the beat in the colour of the piece
 
 // every skin is one block of the program, in ./skins; the order is the order they are tried in
-const SKINS = [photo, ember, cpu, jungle, swamp, redrock, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
+const SKINS = [photo, ember, cpu, jungle, swamp, redrock, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite, pearl].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
 // mirrored: gives a material the soft reflection of the pieces. shared: values every board reads and scene.js keeps up to date
 export const surfaces = (mirrored, shared) => function dressed(m, deep) {
   mirrored(m)

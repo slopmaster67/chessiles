@@ -1,8 +1,9 @@
 // Player and team colours: the defaults, and the rules for picked ones.
 import { MODES, armyOf } from './rules.js'
 export const RAINBOW = '#fe4f9f' // not a paint but a sign: pieces and chips of this colour show all of them
-export const GLOOM = '#17141b', RIFT = '#2a0f5c' // the same for Nondescript, smoke with an ember in it, and for Chessiles Advanced AI, a hole in space
-export const LOOKS = { [RAINBOW]: ['rainbow', 'Rainbow pieces'], [GLOOM]: ['gloom', 'Smoke pieces'], [RIFT]: ['rift', 'Rift pieces'] } // won from who wears them
+export const GLOOM = '#17141b', RIFT = '#2a0f5c', SILVER = '#aeb6c2', GOLD = '#d9a62e' // the same for Nondescript, smoke with an ember in it, and for Chessiles Advanced AI, a hole in space
+export const METALS = { [SILVER]: '#f8f8f7', [GOLD]: '#ffdc84' } // pieces of real metal: what stands for them, and the metal itself
+export const LOOKS = { [RAINBOW]: ['rainbow', 'Rainbow pieces'], [GLOOM]: ['gloom', 'Smoke pieces'], [RIFT]: ['rift', 'Rift pieces'], [SILVER]: ['silver', 'Silver pieces'], [GOLD]: ['gold', 'Gold pieces'] } // won from who wears them, the metals with enough wins
 const NAMED = { Red: '#d93a40', Blue: '#2f6ae8', Yellow: '#ffcf24', Green: '#12b168', Orange: '#eb7610', Aqua: '#10a9eb', Pink: '#ff7ab8', Purple: '#8a4fe0', Brown: '#8b5a2b', Black: '#1c2028', White: '#ffffff', Grey: '#8d939e', Lime: '#8ad13a' }
 const NICE = ['#d93a40', '#2f6ae8', '#ffcf24', '#12b168', '#eb7610', '#10a9eb', '#ff7ab8', '#8a4fe0', '#12b5a5', '#e2447f', '#6a7bf2', '#8ad13a', '#b98aff', '#ff8f6b'] // what the computer players wear
 const PALETTE = ['Blue', 'Red', 'Yellow', 'Green'] // you blue, the other side red. By player, or by team when there are teams

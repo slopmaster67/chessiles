@@ -1,7 +1,7 @@
 // Skin >21: the surface of the nondescript board. Part of the fragment program built in ../surface.js
 export default `
 // the boards of Nondescript and of the Advanced AI: polished glass over the same drifting light as in their pieces. Light squares are full of it, dark ones are nearly empty
-if (skin > 21) {
+if (skin == 22 || skin == 23) {
   bool rim = deep > 1.5;
   float up1 = rim ? clamp(inverseTransformDirection(normalize(vNormal), viewMatrix).y, 0.0, 1.0) : 1.0, t1 = tick * 0.24;
   vec2 in1 = fract(q), far = min(in1, 1.0 - in1);
