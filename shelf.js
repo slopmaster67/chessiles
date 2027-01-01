@@ -39,8 +39,8 @@ export function createShelf(root, watch) {
     pieces() { const r = record(); count.textContent = ''; return [el('h3', '', 'Pieces you took'), kinds(r.took), el('h3', '', 'Pieces you lost'), kinds(r.lost)] },
     days() {
       const r = record(), today = Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440), came = new Set(r.days); count.textContent = ''
-      const strip = el('div', 'dots'); for (let i = 29; i >= 0; i--) { const d = el('i'); d.classList.toggle('on', came.has(today - i)); strip.append(d) }
-      return [tiles('four', tile(r.days.length, 'Days you came'), tile(streak().n, 'Days in a row'), tile(collected().length, 'Openings'), tile(r.wins + r.losses + r.draws, 'Games')), el('h3', '', 'The last 30 days'), strip]
+      const strip = el('div', 'month'); for (let i = 29; i >= 0; i--) { const d = el('i'); d.classList.toggle('on', came.has(today - i)); strip.append(d) }
+      return [tiles('two', tile(r.days.length, 'Days you came'), tile(streak().n, 'Days in a row'), tile(collected().length, 'Openings'), tile(r.wins + r.losses + r.draws, 'Games')), el('h3', '', 'The last 30 days'), strip]
     },
   }
   // every line gets its number, so the CSS can bring them in one after the other

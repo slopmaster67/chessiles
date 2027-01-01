@@ -26,7 +26,7 @@
 
 <header id="top">
   <h1 id="title" hidden>Chessiles</h1>
-  <div id="shown" hidden><h2></h2><p></p></div>
+  <div id="shown" hidden><h2></h2></div>
   <div id="players" role="list"></div>
   <p id="twist" hidden></p>
   <p id="versus" hidden></p>
@@ -58,11 +58,13 @@
   <div id="help"><button id="feedback" type="button">Feedback</button><button id="support" type="button">Support</button></div>
 </div></div>
 <div id="shelfPage" role="dialog" aria-labelledby="shelfName" inert><div><h2 id="shelfName">Collection</h2><p class="count"></p><div class="list"></div></div></div>
+<button id="buy" type="button" hidden></button>
 <div id="tip" class="bubble" role="tooltip" hidden></div>
+<svg id="hand" hidden width="44" height="44" viewBox="0 0 24 24" fill="#fff" stroke="#1c2028" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.500a1.500 1.500 0 0 1 3 0V11m0-1.500a1.500 1.500 0 0 1 3 0V12m0-1a1.500 1.500 0 0 1 3 0V13m0-.500a1.500 1.500 0 0 1 3 0V16a6 6 0 0 1-6 6h-2c-2.100 0-3-.600-4.200-2.300L4.300 15.300a1.500 1.500 0 0 1 2.500-1.700L8 15"/></svg>
 <div id="log" role="log" aria-label="Chat"></div>
 
 <footer id="bottom">
-  <div id="looks" hidden><button id="teamPick" type="button"></button><button id="mine" type="button">Board</button></div>
+  <div id="looks" hidden><button id="teamPick" type="button"></button><button id="mine" type="button">Board</button><button id="fx" type="button">Effect</button><span id="purse" data-tip="Every game you win brings coins. They buy boards"></span></div>
   <section id="lobby" hidden>
     <div id="modes" role="group" aria-label="Game"></div>
     <div id="ladder" hidden></div>
@@ -70,20 +72,18 @@
       <button id="clock" type="button" aria-label="Time for each player"></button>
       <button id="wild" type="button" class="switch" data-tip="One surprise rule for the whole match, the same for everyone. Every piece a horse, for example.">Chaos</button>
       <button id="helper" type="button" class="switch" data-pic="sight.webp" data-tip="Point at a piece to see who can take it, or where it can go.">Sight helper</button>
-      <button id="swap" type="button" hidden>Switch team</button>
     </div>
     <div class="row" id="go">
       <button id="copy" type="button">Invite</button>
       <button id="start" type="button" class="main"></button>
       <span id="wait" class="soft" hidden></span>
     </div>
-    <div id="wardrobe" hidden><div class="boards"></div><div class="effects"></div><div class="mycolor"><button id="suiteColor" type="button">Piece color</button></div></div>
+    <div id="wardrobe" hidden><div class="boards"></div></div>
   </section>
 
   <section id="end" hidden>
     <h2 id="result"></h2>
-    <p id="gain" hidden></p>
-    <p id="loot" hidden></p>
+    <div id="score"><p id="pay" hidden></p><p id="gain" hidden></p></div>
     <button id="prev" type="button" aria-label="Back one move" data-tip="Back one move">‹</button><button id="next" type="button" aria-label="Forward one move" data-tip="Forward one move">›</button>
     <button id="fix" type="button" hidden>Play from here</button>
     <button id="share" type="button" hidden>Share</button>
@@ -100,6 +100,5 @@
     <button type="button" id="invite">Invite</button>
   </form>
 </footer>
-<div class="confetti" id="confetti" aria-hidden="true"></div>
 </body>
 </html>

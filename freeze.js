@@ -27,9 +27,14 @@ const flowTexture=(()=>{
 
 
 // Static triangle meshes in tile units. Reuse the cut surface between captures.
-const cuts=new WeakMap()
-export function prepareIce(geo){
- if(cuts.has(geo))return cuts.get(geo)
+const cuts=new WeakMap(),begun=new WeakMap()
+export function carve(geo){ // one step of it, true when there is nothing left to do
+ if(cuts.has(geo))return true
+ if(!begun.has(geo))begun.set(geo,carving(geo))
+ return begun.get(geo).next().done
+}
+export function prepareIce(geo){while(!carve(geo));return cuts.get(geo)}
+function* carving(geo){
  if(!geo.boundingBox)geo.computeBoundingBox()
  const H=geo.boundingBox.max.y,points=geo.attributes.position,normals=geo.attributes.normal
  const verts=Array.from({length:points.count},(_,i)=>({p:new T.Vector3().fromBufferAttribute(points,i),n:new T.Vector3().fromBufferAttribute(normals,i)}))
@@ -48,6 +53,7 @@ export function prepareIce(geo){
   }
   if(m<.008)break
  }
+ yield
  const data=[],tmp=new T.Vector3()
  const planes=sites.map((p,i)=>sites.map((q,j)=>{
   const n=q.clone().sub(p),l=n.length();n.normalize()
@@ -58,6 +64,7 @@ export function prepareIce(geo){
   data.push(p.x,p.y,p.z,normal.x,normal.y,normal.z,c.x,c.y,c.z,k,gap,inside)
  }
  for(let ii=0;ii<idx.length;ii+=3){
+  if(ii%360===0)yield
   const tri=[verts[idx[ii]],verts[idx[ii+1]],verts[idx[ii+2]]]
   const mid=tmp.copy(tri[0].p).add(tri[1].p).add(tri[2].p).multiplyScalar(1/3)
   let best=Infinity
@@ -117,7 +124,6 @@ export function prepareIce(geo){
   cut.setAttribute(name,new T.InterleavedBufferAttribute(buffer,n,offset))
  cuts.set(geo,cut)
  geo.addEventListener('dispose',function clear(){cut.dispose();cuts.delete(geo);geo.removeEventListener('dispose',clear)})
- return cut
 }
 
 // A shared frost atlas. R carries the crystalline core, G its feathery fringe.

@@ -4,7 +4,7 @@ import { newGame, play, resign, botMove, seatOf, MEET, bend, commit, attackersOf
 import { STYLES, strength, ask, worst } from './bot.js'
 import { freeColor, near, RAINBOW, GLOOM, RIFT } from './colors.js'
 import { botName } from './names.js'
-import { rivalSetup, setup } from './stuff.js'
+import { rivalSetup, setup, offers, owned } from './stuff.js'
 
 export const PLACEMENT = 5
 const START = 1000, STEPS = [260, 210, 160, 120, 90], K = 32, LOW = 500, HIGH = 2100, SPREAD = 250, BOSS = 1 / 7, THINK_MS = 700
@@ -37,7 +37,9 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
   let nick = name, asked = -1, askedAt = 0, used = 0; const born = Date.now()
   const me = () => S.scores.length % 2 ^ (S.game?.over ? 1 : 0) // you start every other game; a finished one is already counted
   const keep = () => { if (!stage) try { localStorage.setItem('climb', JSON.stringify(S)) } catch {} }
+  const mine = () => owned().boards.length + owned().effects.length
   function show() {
+    if (!S.game && !S.foe.boss && S.foe.at !== mine()) { if (S.foe.at !== undefined && offers(S.foe.setup)) S.foe.at = mine(); else { if (!offers(S.foe.setup)) S.foe.setup = rivalSetup(S.foe.elo); S.foe.at = mine() } } // you got his board some other way: he brings another
     if (!S.foe.legend && !S.foe.unrated) S.foe.color = near('#d93a40', S.color) ? S.foe.color && !near(S.foe.color, S.color) ? S.foe.color : freeColor([S.color]) : '#d93a40' // the enemy is red, unless you are
     keep()
     const you = me(), seats = [0, 1].map(s => s === you ? { name: nick, color: (S.foe.legend && S.color === RAINBOW || S.foe.unrated && near(S.color, S.foe.color)) && !S.game?.over ? '#2f6ae8' : S.color, on: true, taken: true, host: true, ...setup() } : { name: S.foe.name, color: S.foe.color, on: true, taken: true, yields: true, ...S.foe.setup })
@@ -66,6 +68,6 @@ export function climb(name, on, stage = null) { // stage: { foe, game } a match 
     if (m.t === 'resign' && S.game && !S.game.over) { if (stage || S.game.n > me()) set(resign(S.game, me())); else { S.game = null; show() } } // you have not moved yet: that was no game, nothing is rated, and the same opponent waits
     if (stage && m.t === 'win' && S.game && !S.game.over) return set(resign(S.game, 1 - me()))
     if (stage && m.t === 'lobby') return on.leave()
-    if (m.t === 'lobby' && S.game?.over) { S.foe = rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met, S); S.game = null; S.gain = 0; show() }
+    if (m.t === 'lobby' && S.game?.over) { S.foe = { ...rival(S.rating, S.scores.length, S.foe.name, S.foe.boss, S.met, S), at: mine() }; S.game = null; S.gain = 0; show() }
   } }
 }

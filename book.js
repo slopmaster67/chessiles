@@ -76,10 +76,16 @@ export function read(g, text) { // 'Nbd7' -> our move, or undefined if it is not
   return fit.length === 1 ? wish && fit[0].promo ? { ...fit[0], promo: wish } : fit[0] : undefined
 }
 const key = g => g.turn % 2 + g.at.map(p => p ? (p.s ? p.k : p.k.toUpperCase()) : '.').join('')
-let known = null, after = null
-function learn() { // position -> [{ from, to, name }]; and the position after each move -> the names of the lines that pass through it
-  known = new Map(); after = new Map()
-  for (const l of LINES) { let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known.has(key(g))) known.set(key(g), []); known.get(key(g)).push({ from: m.from, to: m.to, name: l.name, who: l.who }); g = play(g, m); if (!after.has(key(g))) after.set(key(g), new Set()); after.get(key(g)).add(l.name) }) }
+let known = null, after = null, lesson = null
+function* reading() { // position -> [{ from, to, name }]; and the position after each move -> the names of the lines that pass through it
+  const known1 = new Map(), after1 = new Map()
+  for (const l of LINES) { yield; let g = newGame('solo'); l.moves.forEach(t => { const m = read(g, t); if (!known1.has(key(g))) known1.set(key(g), []); known1.get(key(g)).push({ from: m.from, to: m.to, name: l.name, who: l.who }); g = play(g, m); if (!after1.has(key(g))) after1.set(key(g), new Set()); after1.get(key(g)).add(l.name) }) }
+  known = known1; after = after1
+}
+const learn = () => { lesson ||= reading(); while (!known) lesson.next() }
+export function study() { // reads the book while nothing else is going on, a line at a time. Needed sooner, learn() reads the rest at once
+  const wait = window.requestIdleCallback || (f => setTimeout(() => f({ timeRemaining: () => 0 }), 50)); lesson ||= reading()
+  const go = free => { do { if (known) return; lesson.next() } while (free.timeRemaining() > 5); wait(go) }; wait(go)
 }
 export function opening(g, style, rnd = Math.random) { // a known move for this position, mostly one this style of player likes, or null
   if (g.twist || !MODES[g.mode].plain || g.n > 18) return null

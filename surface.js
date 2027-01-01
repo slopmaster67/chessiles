@@ -6,6 +6,7 @@ import ember from './skins/ember.js'
 import cpu from './skins/cpu.js'
 import jungle from './skins/jungle.js'
 import swamp from './skins/swamp.js'
+import redrock, { CANYON } from './skins/redrock.js'
 import quartz from './skins/quartz.js'
 import nondescript from './skins/nondescript.js'
 import jade from './skins/jade.js'
@@ -94,7 +95,7 @@ vec3 rainbow(float h) {
 export const DANCE = 'for (int i = 0; i < 3; i++) if (beats[i].z >= 0.0 && distance(tile, beats[i].xy) < 0.5) { float t = beats[i].z, w1 = smoothstep(0.0, 0.06, t) * smoothstep(2.4, 0.4, t) * (0.72 + 0.28 * cos(t * 15.7)); if (w1 > hit) { hit = w1; wave = landed[i]; } }' // the square a piece lands on, and only that one, flashes to the beat in the colour of the piece
 
 // every skin is one block of the program, in ./skins; the order is the order they are tried in
-const SKINS = [photo, ember, cpu, jungle, swamp, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
+const SKINS = [photo, ember, cpu, jungle, swamp, redrock, quartz, nondescript, jade, pool, zen, neon, glass, lawn, disco(DANCE), town, sakura, helmets, rio, frost, satellite].map((s, i) => i ? s.replace(/^if \(skin/m, 'else if (skin') : s).join('\n')
 // mirrored: gives a material the soft reflection of the pieces. shared: values every board reads and scene.js keeps up to date
 export const surfaces = (mirrored, shared) => function dressed(m, deep) {
   mirrored(m)
@@ -333,7 +334,7 @@ vec4 current(vec2 q, float small) {
   }
   return vec4(clamp(run, -1.4, 1.4), foam, near);
 }
-// how much light arrives, 1 = as without water. Worked out live in water.js
+${CANYON}// how much light arrives, 1 = as without water. Worked out live in water.js
 vec3 caustic(vec2 uv) {
   return texture2D(web, uv).rgb;
 }

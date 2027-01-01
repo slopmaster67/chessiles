@@ -1,6 +1,7 @@
 // What stands around some boards: grass, lanterns and rain, palms, the temple wall and its cherry trees. Shapes are built here, colours are painted in code.
 import * as T from './lib/three.module.min.js'
 import { BEND, TURF } from './surface.js'
+import { SCRUB, SCRUB2 } from './skins/redrock.js'
 export const pause = () => new Promise(k => setTimeout(k, 12))
 
 // clockwork: seconds. feetMap: where pieces stand. opening: how far the board has unfolded. soft: a round soft spot. grain: fine unevenness
@@ -15,26 +16,51 @@ function coarse(g, size) {
   const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); if (U) o.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); o.setIndex(idx); g.dispose(); return o
 }
 
+// Red Rock: the rim of the board is the edge of a canyon. Four layers of stone, each set back under the next, every edge worn round. Level on top and the same width all around; only the edges wander a little
+// span: which layer a point belongs to
+export function canyonRim(half, low, step, S = 4) { // S: half the width of the field
+  const c = S - BEND, plants = S < 4 ? SCRUB2 : SCRUB, way = half ? 1 : -1, rows = 24, top = 0.044, sand = -0.003
+  // one cut through the rim: the sand of the board, level with it where the two meet so no line shows, then from `inner` on a worn slope, a flat top, a worn shoulder and a rough wall. [across, height, how much of it is sand]
+  const cut = (inner, heap) => [[-0.12, sand - 0.01, 1], [0, sand, 1], [inner * 0.5, sand + 0.001 + heap * 0.6, 1], [inner * 0.8, sand + 0.003 + heap * 0.8, 0.9], [inner, sand + 0.006 + heap * 0.6, 0.6],
+    ...[0.2, 0.4, 0.6, 0.8, 1].map(t => { const foot = sand + 0.006 + heap * 0.6; return [inner + 0.13 * t, foot + (top - foot) * t * t * (3 - 2 * t), Math.max(0, 0.6 - 1.2 * t)] }),
+    ...Array.from({ length: rows }, (_, i) => { const t = Math.PI / 2 * (i + 1) / rows, from = inner + 0.13; return [from + (0.46 - from) * Math.sin(t) ** 0.4, low + (top - low) * Math.max(0, Math.cos(t)) ** 0.4, 0] })]
+  const h = n => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x) }, wave = (x, s) => { const i = Math.floor(x), f = x - i; return h(i + s * 57) * (1 - f * f * (3 - 2 * f)) + h(i + 1 + s * 57) * f * f * (3 - 2 * f) - 0.5 }
+  const way1 = []; { const parts = Math.round(2 * c / step), sides = [[[1, 0], [0, 1]], [[0, 1], [-1, 0]], [[-1, 0], [0, -1]]]; let long = half ? 0 : 100 // along the half board: straight, corner, straight, corner, straight
+    sides.forEach(([n, u], s) => { const a = s === 0 ? 0 : -c, b = s === 2 ? 0 : c, N = Math.round(parts * (b - a) / (2 * c)); for (let i = s ? 1 : 0; i <= N; i++) { const t = a + (b - a) * i / N; way1.push([d => [n[0] * (S + d) + u[0] * t, n[1] * (S + d) + u[1] * t], long + t - a]) } long += b - a
+      if (s < 2) { const [n2] = sides[s + 1], M = Math.max(6, Math.round(0.9 / step)); for (let i = 1; i <= M; i++) { const t = i / M, l = 1 - t; way1.push([d => [0, 1].map(k => l * l * (n[k] * (S + d) + u[k] * c) + 2 * t * l * (n[k] + u[k]) * (S + d) + t * t * (u[k] * (S + d) + n[k] * c)), long + t * 0.6]) } long += 0.6 } }) }
+  const pos = [], span = [], idx = [], last = way1.length - 1, EVEN = 0.055, cap = cut(EVEN, 0), n = cap.length, ease = x => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k) }
+  way1.forEach(([at, along], i) => { const free = Math.min(1, i / 4, (last - i) / 4), push = 0.05 * wave(along * 0.9, 1) + 0.035 * wave(along * 2.7, 9) + 0.014 * wave(along * 9, 21), bed = [[-0.06 + 0.05 * wave(along * 0.8, 31), 0.05 * wave(along * 1.1, 33)], [-0.17 + 0.07 * wave(along * 0.6, 41), 0.06 * wave(along * 0.9, 43)]] // both halves meet on the same line
+    const [x0, z0] = at(0), near = Math.max(...plants.map(([x, z, , s]) => Math.max(Math.abs(x), z) > S + 0.05 ? Math.min(1, 0.6 * s) * Math.exp(-((x - x0) ** 2 + (z - z0) ** 2 - 0.018) / (0.045 * s * s)) : 0))
+    const inner = Math.max(0.034, EVEN + free * (0.07 * wave(along * 1.3, 61) + 0.06 * wave(along * 3.7, 71) + 0.035 * wave(along * 8.3, 81))), pocket = Math.min(1, free * near)
+    cut(inner + (Math.max(inner, 0.2) - inner) * pocket, 0.045 * pocket).forEach(([d, y, soft1]) => { const k = ease((d - 0.1) / 0.3) * (1 - soft1); let more = push * k; for (const [level, out] of bed) more += k * (out * ease((level - y) / 0.05 + 0.5) - 0.014 * Math.exp(-(((y - level) / 0.018) ** 2))) // where one layer of the rock ends the next lies a little further in or out, never all along
+      const [x, z] = at(d + free * more); pos.push(x * way, y + free * (1 - soft1) * ease(d / 0.1) * 0.03 * wave(along * 1.9, 51) * ease((y + 0.1) / 0.1), z * way); span.push(soft1) }) })
+  for (let i = 0; i < last; i++) for (let j = 0; j < n - 1; j++) { const a = i * n + j, b = a + n; idx.push(a, b, a + 1, b, b + 1, a + 1) }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3)); g.setIndex(idx); g.computeVertexNormals()
+  const P = [...g.attributes.position.array], N = [...g.attributes.normal.array], flat = T.ShapeUtils.triangulateShape(cap.map(p => new T.Vector2(p[0], p[1])), []) // the sawn ends, where the other player's half begins
+  for (const end of [1, -1]) { const from = P.length / 3; for (const [d, y, id] of cap) { P.push(end * way * (S + d), y, 0.0003 * way); N.push(0, 0, -way); span.push(id) } for (const [a, b, e] of flat) end > 0 === true ? idx.push(from + b, from + a, from + e) : idx.push(from + a, from + b, from + e) }
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(P), 3)); g.setAttribute('normal', new T.BufferAttribute(new Float32Array(N), 3)); g.setAttribute('span', new T.BufferAttribute(new Float32Array(span), 1)); g.setAttribute('slab', new T.BufferAttribute(new Float32Array(span.length * 4), 4)); g.setIndex(idx); return g
+}
 export function createScenery({ phone, clockwork, feetMap, opening, soft, grain }) {
   // The lawn's blades: one small tuft, drawn thousands of times in one go. The graphics card places, bends and colours them; nothing is computed here while playing
   const turfUse = { pal: { value: [new T.Color(), new T.Color()] }, paint1: { value: null }, night1: { value: 0 }, even1: { value: 0 }, thick: { value: 1 }, ground: { value: null }, grain1: { value: 0.3 } }, painted = new Uint8Array(256), paintMap = new T.DataTexture(painted, 8, 8); turfUse.paint1.value = paintMap; paintMap.needsUpdate = true
-  const turf = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.92 })
-  turf.onBeforeCompile = p => {
-    Object.assign(p.uniforms, turfUse, { opening, tick: clockwork, feet: { value: feetMap } })
+  const sod = (FREE1, trodden, paint = paintMap) => { const m = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: 0.92 }); m.defines.FREE1 = FREE1; m.onBeforeCompile = p => growing(p, trodden, paint); m.customProgramCacheKey = () => 'sod'; return m } // FREE1: 1.0 for a small board seen from low down, where the blades stand up over the frame. trodden: where pieces stand. paint: the colour of marked squares
+  const turf = sod('0.0', feetMap)
+  function growing(p, trodden, paint) {
+    Object.assign(p.uniforms, turfUse, { opening, tick: clockwork, feet: { value: trodden }, paint1: { value: paint } })
     p.vertexShader = p.vertexShader.replace('#include <common>', `#include <common>
 attribute vec4 plot, blade, leaf; attribute vec2 turn; uniform float night1, even1, thick; uniform sampler2D feet, paint1; uniform vec3 pal[2]; uniform vec4 opening; uniform float tick, grain1; uniform sampler2D ground; varying vec3 vBlade, vFace, vSide, vEye, vLeaf; varying vec2 vAt; varying vec3 vAt3, vFrom;
 ${TURF}float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5453); }`)
       .replace('#include <beginnormal_vertex>', `vec2 cell = clamp(floor(plot.xy), -4.0, 3.0), off = plot.xy - cell - 0.5; float pale = 1.0 - mod(cell.x + cell.y, 2.0), c1 = cos(plot.z), s1 = sin(plot.z); mat2 turn1 = mat2(c1, s1, -s1, c1);
-  ivec2 at1 = ivec2(clamp(cell + 4.0, 0.0, 7.0)); float foot = texelFetch(feet, at1, 0).r, away = length(off), trod = foot * smoothstep(0.43, 0.3, away), grown = opening.z > 40.0 ? 1.0 : clamp((opening.z - distance(cell + 0.5, opening.xy)) * 0.8 - 0.6, 0.0, 1.0);
+  ivec2 at1 = ivec2(clamp(cell + 4.0, 0.0, 7.0)); float foot = texelFetch(feet, at1, 0).r, away = length(off), trod = foot * smoothstep(mix(0.43, 0.58, FREE1), mix(0.3, 0.42, FREE1), away), grown = opening.z > 40.0 ? 1.0 : clamp((opening.z - distance(cell + 0.5, opening.xy)) * 0.8 - 0.6, 0.0, 1.0);
   vec2 from1; float ball = turfclump(plot.xy, from1);
   float gust = sin(tick * 1.1 + plot.x * 1.3 + plot.y * 0.7) * 0.5 + sin(tick * 2.3 + plot.x * 2.9 - plot.y * 2.1) * 0.22, r2 = r1(plot.xy);
   // one blade: a flat leaf along a curve. It leaves the root upwards, leans out, and the long ones bend over. u runs from the root to the point
-  float u = leaf.x, droop = leaf.w, tall = plot.w * (0.56 + 0.84 * mix(ball, 0.5, even1)) * mix(r2 > 0.86 ? 1.28 : 0.88 + 0.24 * fract(r2 * 13.0), 1.0, even1) * (1.0 - 0.72 * trod) * grown, high = leaf.z * tall * mix(0.9 + 0.2 * fract(r2 * 7.0 + turn.y), 1.0, even1);
+  float u = leaf.x, droop = leaf.w, tall = plot.w * (0.56 + 0.84 * mix(ball, 0.5, even1)) * mix(r2 > 0.86 ? 1.28 : 0.88 + 0.24 * fract(r2 * 13.0), 1.0, even1) * (1.0 - mix(0.72, 0.8, FREE1) * trod) * grown, high = leaf.z * tall * mix(0.9 + 0.2 * fract(r2 * 7.0 + turn.y), 1.0, even1);
   vec2 dir = turn1 * vec2(cos(blade.z), sin(blade.z)), perp = vec2(-dir.y, dir.x), root = clamp(plot.xy - from1 * 0.06 * (1.0 - even1) + turn1 * blade.xy * thick * grown, -3.965, 3.965);
   // blades lean over into the next square as they like; only the frame holds them back
   vec2 push = -sign(root) * (1.0 - smoothstep(0.0, 0.11, 4.0 - abs(root))), bent = max(abs(root) - ${(4 - BEND).toFixed(5)}, 0.0); float edge1 = ${BEND.toFixed(5)} - length(bent);
   if (edge1 < 0.12 && min(bent.x, bent.y) > 0.0) push -= sign(root) * normalize(bent) * (1.0 - smoothstep(0.0, 0.12, edge1)); // the round corners of the field
-  high *= mix(0.5, 1.0, smoothstep(0.0, 0.22, edge1)); high *= mix(1.0, 1.0 - 0.65 * smoothstep(0.5, 0.72, max(abs(plot.x - 0.5), abs(plot.y + 0.5))), even1); // the single square: no clumps, and the blades shorten over its rim
+  high *= mix(mix(0.5, 1.0, smoothstep(0.0, 0.22, edge1)), 1.0, FREE1); push *= 1.0 - 0.8 * FREE1; high *= mix(1.0, 1.0 - 0.65 * smoothstep(0.5, 0.72, max(abs(plot.x - 0.5), abs(plot.y + 0.5))), even1); // the single square: no clumps, and the blades shorten over its rim
   vec2 lie = (from1 * 0.5 + vec2(0.2 + 0.14 * gust, mix(0.17, -0.12, turfpale(root)))) * tall * mix(1.0, 0.4, even1) + off / max(away, 0.05) * trod * 0.22, reach = dir * leaf.y * grown * mix(1.0, 0.35, even1);
   vec2 flat1 = reach * u * sqrt(u) + lie * u * u + push * 0.055 * u * u; vec2 run = reach * 1.5 * sqrt(u) + lie * 2.0 * u; float up1 = high * (u * (1.0 + droop) - 1.6 * droop * u * u * u), climb = high * (1.0 + droop - 4.8 * droop * u * u);
   run += push * 0.14 * u; float twist = turn.x * u; vec3 side = normalize(vec3(perp.x * cos(twist) + dir.x * sin(twist), 0.55 * sin(twist), perp.y * cos(twist) + dir.y * sin(twist))), face = normalize(cross(side, vec3(run.x, climb, run.y) + vec3(0.0, 0.0001, 0.0))); if (face.y < 0.0) face = -face;
@@ -47,7 +73,7 @@ ${TURF}float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5
   top *= 1.0 - 0.4 * foot * smoothstep(0.54, 0.24, length(transformed.xz - cell - 0.5 - vec2(0.07, -0.06))); // the piece's soft shadow
   vBlade = mix(earth, top, smoothstep(0.0, 0.82, u)) * night2; vBlade = mix(vBlade, sign1.rgb * mix(0.4, 1.25, u), sign1.a); // dark at the foot, the colour of the ground, bright at the point
   vec4 world1 = modelMatrix * vec4(transformed, 1.0); vEye = cameraPosition - world1.xyz; vFace = face; vSide = side; vLeaf = vec3(u, sign(blade.w), (1.0 - sign1.a) * (1.0 - 0.6 * trod));`)
-    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night1; varying vec3 vBlade, vFace, vSide, vEye, vLeaf; varying vec2 vAt; varying vec3 vAt3, vFrom;').replace('#include <color_fragment>', `vec2 seen2 = vFrom.xz + (vAt3.xz - vFrom.xz) * (vFrom.y - 0.045) / max(vFrom.y - vAt3.y, 0.1), past = abs(vAt) - ${(4 - BEND).toFixed(5)}, past2 = abs(seen2) - ${(4 - BEND).toFixed(5)}; if (max(length(max(past, 0.0)) + min(max(past.x, past.y), 0.0), length(max(past2, 0.0)) + min(max(past2.x, past2.y), 0.0)) > ${(BEND - 0.002).toFixed(5)}) discard; // no blade crosses the frame, nor covers it as seen
+    p.fragmentShader = p.fragmentShader.replace('#include <common>', '#include <common>\nuniform float night1; varying vec3 vBlade, vFace, vSide, vEye, vLeaf; varying vec2 vAt; varying vec3 vAt3, vFrom;').replace('#include <color_fragment>', `vec2 seen2 = vFrom.xz + (vAt3.xz - vFrom.xz) * (vFrom.y - 0.045) / max(vFrom.y - vAt3.y, 0.1), past = abs(vAt) - ${(4 - BEND).toFixed(5)}, past2 = abs(seen2) - ${(4 - BEND).toFixed(5)}; if (max(length(max(past, 0.0)) + min(max(past.x, past.y), 0.0), length(max(past2, 0.0)) + min(max(past2.x, past2.y), 0.0) - 9.0 * FREE1) > ${(BEND - 0.002).toFixed(5)} + 0.07 * FREE1) discard; // no blade crosses the frame, nor covers it as seen
   diffuseColor.rgb = vBlade * (1.0 + 0.14 * vLeaf.y * smoothstep(0.0, 0.5, vLeaf.x)) * (1.0 - 0.18 * smoothstep(0.3, 0.0, abs(vLeaf.y)) * (1.0 - vLeaf.x) * smoothstep(0.05, 0.35, vLeaf.x));`).replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;') // both sides of a blade are lit alike
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   { // the waxy skin: a soft light along the leaf, folded a little down its middle. It slides as you look around; the foot is matte
@@ -56,9 +82,32 @@ ${TURF}float r1(vec2 p) { return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.5
     totalEmissiveRadiance += vLeaf.z * (gloss * mix(day1, cool * 0.36, night1) + night1 * cool * u * u * u * (0.035 + 0.3 * pow(1.0 - abs(dot(N, E)), 2.0))); }`)
   }
   // what stands around some boards. Made once, only for a board that is really used, and kept: in the menu a little at a time, so nothing ever waits for it
-  const PROPS = { 15: h => [grass(h)], 17: h => [lamps(h), rainfall(h)], 18: h => [palmTrees(h)], 19: h => [temple(h), petalfall(h)], 25: h => [reeds(h)] }, sets = new Map(), making = {}
+  const PROPS = { 15: h => [grass(h)], 17: h => [lamps(h), rainfall(h)], 18: h => [palmTrees(h)], 19: h => [temple(h), petalfall(h)], 25: h => [reeds(h)], 26: h => [shrubs(h)] }, sets = new Map(), making = {}
   function props(skin, half) { if (!PROPS[skin]) return []; const k = skin * 2 + half; if (!sets.has(k)) sets.set(k, PROPS[skin](half)); return sets.get(k) }
   function shape(k) { return (making[k] ||= k === 'wall' ? buildWall() : buildTree()).next().done } // one more step of it. True: finished
+  // what stands on a board of two by two squares, from the corners of the real one. trodden: the map of where pawns stand
+  const PATCH = { 15: turfs, 19: walls, 26: () => [0, 1].map(h => { const o = shrubs(h, SCRUB2); o.visible = true; return o }) }, CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]], patch = (skin, trodden) => PATCH[skin]?.(trodden) || []
+  let sods = null, blocks = null
+  function turfs(trodden) { // the corner squares of the real lawn
+    sods ||= [0, 1].map(h => grass(h)); const wild = sod('1.0', trodden, trodden.userData.paint = new T.DataTexture(new Uint8Array(256), 8, 8)); trodden.userData.paint.needsUpdate = true
+    return CORNERS.map(([x, z]) => { const from = sods[z > 0 ? 1 : 0], all = from.geometry.attributes.plot.array, keep = [], g = new T.InstancedBufferGeometry(), o = new T.Mesh(g, wild)
+      for (let i = 0; i < all.length; i += 4) { if (all[i] * x < 3 || all[i + 1] * z < 3) continue; keep.push(all[i], all[i + 1], all[i + 2], all[i + 3] * 0.85) }
+      g.setIndex(from.geometry.index); for (const k of ['position', 'blade', 'leaf', 'turn']) g.setAttribute(k, from.geometry.attributes[k]); g.setAttribute('plot', new T.InstancedBufferAttribute(new Float32Array(keep), 4)); g.userData.all = g.instanceCount = keep.length / 4
+      o.frustumCulled = false; o.raycast = () => {}; o.userData = { extra: 'lawn' }; o.position.set(-3 * x, 0, -3 * z); return o })
+  }
+  function walls() { // the same wall, built smaller and lower: nobody disappears behind it
+    while (!wall && !shape('wall')); const K = 2.33, size = 0.6; blocks ||= [1, -1].map(x => wall.map(([g]) => corner(g, x, 1, K)))
+    return CORNERS.flatMap(([x, z]) => wall.flatMap(([, m], i) => { const g = blocks[x * z > 0 ? 0 : 1][i], o = new T.Mesh(g, m), front = new T.Mesh(g, unseen); o.castShadow = true; o.receiveShadow = m !== paperlamp; if (m.transparent) o.renderOrder = 4; front.renderOrder = 3
+      return [front, o].map(p => { if (z < 0) p.rotation.y = Math.PI; p.scale.setScalar(size); p.position.set(-K * size * x, -0.114, -K * size * z); p.raycast = () => {}; return p }) }))
+  }
+  function corner(g, x, z, K) { // the part of a shape that lies more than K from the middle on both sides, cut clean
+    const names = Object.keys(g.attributes), from = names.map(k => g.attributes[k]), to = names.map(() => []), I = g.index, n = I ? I.count : from[0].count, P = g.attributes.position, at = names.indexOf('position'), one = v => from.map(a => { const r = []; for (let k = 0; k < a.itemSize; k++) r.push(a.getComponent(v, k)); return r }), put = p => p.forEach((v, m) => to[m].push(...v))
+    for (let i = 0; i < n; i += 3) { const v = [0, 1, 2].map(j => I ? I.getX(i + j) : i + j), a = v.map(k => P.getX(k) * x - K), b = v.map(k => P.getZ(k) * z - K); if (a.every(d => d < 0) || b.every(d => d < 0)) continue
+      let poly = v.map(one); if (a.every(d => d >= 0) && b.every(d => d >= 0)) { poly.forEach(put); continue }
+      for (const [k, way] of [[0, x], [2, z]]) { const far = p => p[at][k] * way - K, next = []; poly.forEach((p, j) => { const q = poly[(j + 1) % poly.length], a = far(p), b = far(q); if (a >= 0) next.push(p); if (a * b < 0) next.push(p.map((v, m) => v.map((e, l) => e + (q[m][l] - e) * a / (a - b)))) }); poly = next; if (poly.length < 3) break }
+      for (let j = 2; j < poly.length; j++) [poly[0], poly[j - 1], poly[j]].forEach(put) }
+    const o = new T.BufferGeometry(); names.forEach((k, m) => o.setAttribute(k, new T.Float32BufferAttribute(to[m], from[m].itemSize))); return o
+  }
   function stash() { for (const list of sets.values()) for (const o of list) o.removeFromParent() }
   const TUFTS = 12 // per side of a square
   function grass(half, only) { // only: [x, z] makes a single square of it, the same grass as the board has there
@@ -162,6 +211,32 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
     for (const [x, z, v, s] of SEDGES) { const o = new T.Mesh(tufts[v] ||= growTuft(v), sedge); o.position.set(x * way, 0, z * way); o.rotation.set(Math.abs(z) > 3.9 ? 0.22 * way : 0, x * 3 + half, Math.abs(x) > 3.9 ? -0.22 * Math.sign(x * way) : 0, 'ZXY'); o.scale.setScalar(s); o.castShadow = false; o.receiveShadow = true; o.raycast = () => {}; all.add(o) }
     all.userData = { extra: 'swamp', half }; all.visible = false; return all
   }
+  // Red Rock: small desert shrubs, rooted in the sand between the slabs. uv.x: whole part = which leaf (under 1000 green, above sage), rest = across it; uv.y: along the leaf, under 0 on a stem
+  const scrub = toy('scrub', { roughness: 0.62, clearcoat: 0.12, clearcoatRoughness: 0.4, side: T.DoubleSide }, `float id = floor(vU.x), kind9 = floor(id / 1000.0), own = h1(mod(id, 1000.0) * 1.7 + kind9), a = max(vU.y, 0.0), s9 = fract(vU.x) * 2.0 - 1.0, out9 = smoothstep(0.2, 0.95, length(vP / vec3(0.2, 0.27, 0.2)));
+    vec3 c9 = kind9 < 0.5 ? mix(mix(${lin('#4f6a1c')}, ${lin('#a3bf3a')}, 0.25 + 0.5 * own + 0.3 * a), ${lin('#dfe06a')}, smoothstep(0.72, 1.0, own) * smoothstep(0.5, 1.0, out9) * 0.8) : mix(${lin('#3f5f55')}, ${lin('#a9bfa4')}, 0.15 + 0.5 * own + 0.35 * a);
+    if (vU.y < 0.0) c9 = mix(${lin('#4a3328')}, ${lin('#8d7350')}, -vU.y);
+    c9 *= mix(0.3, 1.0, out9) * (1.0 - 0.18 * smoothstep(0.35, 0.0, abs(s9)) * step(0.0, vU.y)); diffuseColor.rgb = c9 * mix(vec3(1.0), vec3(0.34, 0.48, 0.7), dusk1); glow1 = c9 * 0.1 * out9 * (1.0 - dusk1);`,
+    'float u9 = max(position.y, 0.0), k9 = dot(modelMatrix[3].xz, vec2(1.3, 0.9)); transformed.xz += u9 * u9 * 0.5 * vec2(sin(tick * 1.3 + k9), cos(tick * 1.0 + k9 * 1.6)) + step(0.0, uv.y) * u9 * 0.02 * sin(tick * 3.1 + floor(uv.x) * 1.9);')
+  { const base = scrub.onBeforeCompile; scrub.onBeforeCompile = p => { base(p); p.fragmentShader = p.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal); // both sides of a leaf take the light of the whole round shrub') } }
+  const grown = []
+  function growShrub(v) {
+    const rnd = i => { const x = Math.sin((i + v * 41.3) * 12.9898) * 43758.5453; return x - Math.floor(x) }, V = (...a) => new T.Vector3(...a), list = [], up = V(0, 1, 0)
+    const round = (g, k) => { const p = g.attributes.position, n = g.attributes.normal, a = V(), b = V(); for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(n, i); b.set(p.getX(i), p.getY(i) * 0.8 - 0.04, p.getZ(i)).normalize(); if (a.dot(b) < 0) a.negate(); a.lerp(b, k).normalize(); n.setXYZ(i, a.x, a.y, a.z) } return g }
+    const stem = (pts, r, id) => { const c = new T.CatmullRomCurve3(pts), g = weave(4, 5, (u, t) => { const o = c.getPoint(t), w = r * (1 - 0.75 * t), q = u * 6.283; return [o.x + Math.cos(q) * w, o.y, o.z + Math.sin(q) * w] }, (u, t) => [id + 0.02 + 0.96 * u, -0.05 - 0.9 * t]); list.push(g); return c }
+    const sage = v === 1, N = sage ? 26 : 20, M = sage ? 13 : 12; let id = v * 1000 // a round cushion: stems fan out from one root, leaves sit all along them
+    for (let i = 0; i < N; i++) {
+      const a = i * 2.39996 + v, out = Math.sqrt((i + 0.5) / N), lean = (sage ? 1.28 : 1.02) * out, L = (sage ? 0.2 : 0.27) * (1 - 0.14 * out) * (0.86 + 0.28 * rnd(i)), dir = V(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)), mid = dir.clone().multiplyScalar(L * 0.5); mid.y += 0.02 * out
+      const line = stem([V(Math.cos(a) * 0.01, -0.03, Math.sin(a) * 0.01), mid, dir.clone().multiplyScalar(L).add(V(0, 0.016 * out, 0))], 0.0055, id++)
+      for (let k = 0; k < M; k++) { const t = 0.3 + 0.7 * (k + 0.6 * rnd(id)) / (M - 0.4), base = line.getPoint(Math.min(t, 1)), turn = k * 2.39996 + i, along = line.getTangent(Math.min(t, 1)), side = V(Math.cos(turn), 0.3, Math.sin(turn)), way = along.clone().multiplyScalar(0.45 + 0.9 * t ** 3).addScaledVector(side, 0.75).normalize(), across = way.clone().cross(up).normalize(), flat = across.clone().cross(way), l = (sage ? 0.046 : 0.068) * (0.8 + 0.45 * rnd(id + 5)), w = (sage ? 0.0125 : 0.0098) * (0.85 + 0.3 * rnd(id + 9)), n = id++
+        list.push(round(weave(2, 3, (s, t2) => { const x = s * 2 - 1, b = w * (sage ? Math.sin(Math.PI * (0.1 + 0.88 * t2)) ** 0.6 : Math.min(1, 0.5 + 2 * t2) * (1 - t2) ** 0.55), p = base.clone().addScaledVector(way, l * t2).addScaledVector(across, x * b).addScaledVector(flat, 0.35 * b * x * x - 0.18 * l * t2 * t2); return [p.x, p.y, p.z] }, (s, t2) => [n + 0.02 + 0.96 * s, t2]), 0.62)) }
+    }
+    return fuse(list)
+  }
+  function shrubs(half, list = SCRUB) {
+    const all = new T.Group(), way = half ? 1 : -1
+    for (const [x, z, v, s] of list) { const o = new T.Mesh(grown[v] ||= growShrub(v), scrub); o.position.set(x * way, 0, z * way); o.rotation.set(0, x * 3 + z * 1.7 + half, Math.abs(x) > 3.9 ? -0.16 * Math.sign(x * way) : 0, 'ZXY'); o.scale.setScalar(s); o.castShadow = Math.abs(x) < 3.9; o.receiveShadow = true; o.raycast = () => {}; all.add(o) }
+    all.userData = { extra: 'canyon', half }; all.visible = false; return all
+  }
   // Sakura: a brick wall under a temple roof, a chunky lantern standing on each corner with the same roof for a hat, cherry trees behind it that fade out towards the ground
   const REDGLOW = 'vec3 to9 = vec3(4.24 * sign(vP.x), 0.84, 4.24) - vP; float d9 = dot(to9, to9); glow1 += dusk1 * vec3(1.0, 0.05, 0.02) * (0.05 + diffuseColor.rgb) * (0.06 + 0.94 * max(dot(normalize(vF), normalize(to9)), 0.0)) * 1.7 / (0.25 + d9 * 2.2);' // at night the lanterns paint the wall red
   const MOON = 'diffuseColor.rgb *= mix(vec3(1.0), vec3(0.3, 0.37, 0.66), dusk1);' // and everything else stands in moonlight
@@ -243,5 +318,5 @@ vec3 rub(float s) { vec3 w = pow(abs(vF), vec3(4.0)); w /= w.x + w.y + w.z + 1e-
     g.setIndex([0, 1, 2, 1, 3, 2]); g.setAttribute('position', new T.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0]), 3)); g.setAttribute('plot', new T.InstancedBufferAttribute(plot, 4)); g.instanceCount = N; const o = new T.Mesh(g, pouring); o.frustumCulled = false; o.renderOrder = 5; o.raycast = () => {}; o.userData = { extra: 'rain', half }; o.visible = false; return o }
   let single = null // one square of the lawn, for the title screen
   const lawnTile = () => single ||= Object.assign(grass(0, [0, -1]), { visible: true })
-  return { lawnTile, turfUse, painted, paintMap, props, shape, stash, halo, flame, wallmap, wallsize, breeze, hover }
+  return { lawnTile, turfUse, painted, paintMap, props, patch, shape, stash, halo, flame, wallmap, wallsize, breeze, hover }
 }

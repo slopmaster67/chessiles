@@ -1,5 +1,6 @@
 import { CATALOG, ROOMS } from './museum.js'
 import { RAINBOW, GLOOM, RIFT } from './colors.js'
+import * as guests from './guests.js'
 // The debug panel. The ` key opens it, its word unlocks it for as long as this tab is open. It only looks and plays things for show
 const WORD = 'rook'
 const el = (tag, text, more) => Object.assign(document.createElement(tag), text !== undefined && { textContent: text }, more)
@@ -26,6 +27,7 @@ export function createDebug(scene, P) {
 
   const looks = part('Look'); keys(looks, toggleOf('Wireframe', 'wire'), toggleOf('Piece normals', 'normals'), toggleOf('Free camera', 'loose')); looks.append(el('p', 'Free camera: drag beside the board or with the right button, and turn the wheel.', { className: 'soft', style: 'margin-top: 8px' }))
   const match = part('Match'), rule = choice(P.twists, 'Normal rules', 'Chaos rule'); keys(match, rule, button('Start of match', () => P.match(rule.value))); keys(match, button('Win', () => P.win()), button('Lose', () => P.lose()), button('Promotion', () => P.promote()), button('Great move', () => P.mark('!!')), button('Blunder', () => P.mark('??')))
+  const squad = part('Test players'); keys(squad, button('Add one', () => guests.add()), button('Remove one', () => guests.remove()), button('Lose connection', () => guests.dropOut())); squad.append(el('p', 'They join your squad like friends and play by themselves. Lose connection: the last one is back after 20 seconds.', { className: 'soft', style: 'margin-top: 8px' }))
   const sides = part('Boards and colors'), paints = { [RAINBOW]: 'Rainbow', [GLOOM]: 'Smoke', [RIFT]: 'Rift' }, own = 'Own color'
   for (const [who, name] of ['You', 'Opponent'].entries()) {
     const board = choice({ ...P.boards, gloom: P.boards.gloom, rift: P.boards.rift }, 'Own board', name + ': board'), paint = choice(paints, own, name + ': pieces'), pick = el('input', undefined, { type: 'color', value: who ? '#d93a40' : '#2f6ae8' }), dress = color => P.wear(who, { board: board.value, color })
@@ -34,6 +36,7 @@ export function createDebug(scene, P) {
   }
   const jerome = part('Jerome Winston'); keys(jerome, button('Find him', () => P.jerome()), button('Beat him', () => P.beatJerome()))
   const odd = part('Strangers'); keys(odd, button('Nondescript', () => P.nondescript()), button('Beat him', () => P.beatNondescript()), button('Advanced AI', () => P.machine()), button('Beat it', () => P.beatMachine()))
+  const purse = part('Coins'); keys(purse, button('100 more', () => P.coins(100)), button('Play as somebody new', () => P.newcomer()))
   const prizes = part('Prizes'), boards = choice(P.boards, '', 'Board'), effects = choice(P.effects, '', 'Effect'); keys(prizes, boards, button('New board', () => P.prize('board', boards.value))); keys(prizes, effects, button('New effect', () => P.prize('effect', effects.value)))
   const hits = part('Capture effects'); keys(hits, ...Object.entries(P.effects).map(([id, name]) => button(name, () => P.effect(id))))
   const show1 = part('Museum'), entry = el('select'), wind = el('input', undefined, { type: 'range', min: 0, max: 1, step: 0.001, value: 0 }), cutsAt = el('div', undefined, { className: 'keys' }); wind.setAttribute('aria-label', 'Time'); entry.classList.add('wide'); entry.setAttribute('aria-label', 'Exhibit'); let number = 0; for (const [room, all] of Object.entries(ROOMS)) { const o = entry.appendChild(el('optgroup', undefined, { label: room })); for (const [title] of all) o.append(el('option', number + 1 + '. ' + title, { value: number++ })) }

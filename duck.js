@@ -30,13 +30,13 @@ async function load(T) { // geometry and shadow map from duck.glb
   })()
 }
 
-// T: three. scene: where it stands. clock: { value } seconds. pieces: () => Map of the pieces on the board (each has a mesh). dirty(): asks for a new picture
-export function createDuck(T, scene, clock, pieces, dirty) {
+// build(mesh): makes its drawing program, and is done when that is ready. T: three. scene: where it stands. clock: { value } seconds. pieces: () => Map of the pieces on the board (each has a mesh). dirty(): asks for a new picture
+export function createDuck(T, scene, clock, pieces, dirty, build) {
   const SIZE = 0.46, R = 0.17, REACH = 3.7, FAST = 0.85, ROCK = 0.3, most = (v, top) => Math.max(-top, Math.min(top, v)), state = { leanX: 0, leanZ: 0, rockX: 0, rockZ: 0, mesh: null, on: [false, false], key: '', x: 0, z: 0, vx: 0, vz: 0, yaw: 0, spin: 0, t: 0, seen: new Map() }
   async function make() {
     if (state.mesh) return; const { g, ao } = await load(T)
     const m = new T.Mesh(g, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.07, aoMap: ao, side: T.DoubleSide }))
-    m.scale.setScalar(SIZE); m.castShadow = true; m.raycast = () => {}; m.rotation.order = 'YXZ'; m.visible = false; scene.add(m); state.mesh = m; place()
+    m.scale.setScalar(SIZE); m.castShadow = true; m.raycast = () => {}; m.rotation.order = 'YXZ'; await build(m); if (state.mesh) return; m.visible = false; scene.add(m); state.mesh = m; place()
   }
   const range = () => state.on[0] && state.on[1] ? [-REACH, REACH] : state.on[0] ? [-REACH, -0.3] : [0.3, REACH] // the water half it floats in
   function place() { // a new spot, anywhere in the middle of the water
@@ -56,7 +56,7 @@ export function createDuck(T, scene, clock, pieces, dirty) {
       state.vx += (w.sx * 0.5 + 0.05) * dt; state.vz += (w.sz * 0.5 + 0.035) * dt
       // pieces: one that stands in the way pushes it off, and one that is moving nudges it. However fast the piece comes, the duck only ever bobs away
       const wasX = state.vx, wasZ = state.vz
-      for (const p of pieces().values()) {
+      for (const p of pieces()) {
         const pm = p.mesh.position; if (pm.y > 0.3) continue
         const old = state.seen.get(p), raw = old ? Math.hypot(pm.x - old.x, pm.z - old.z) / dt : 0, k = raw > FAST ? FAST / raw : 1, pvx = old ? (pm.x - old.x) / dt * k : 0, pvz = old ? (pm.z - old.z) / dt * k : 0; state.seen.set(p, { x: pm.x, z: pm.z })
         const dx = state.x - pm.x, dz = state.z - pm.z, d = Math.hypot(dx, dz), need = R + 0.2; if (d >= need || d < 1e-4) continue

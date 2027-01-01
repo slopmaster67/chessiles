@@ -20,6 +20,7 @@ export const BOARDS = {
   town: { name: 'Old Town', light: '#a3adb8', dark: '#232831', frame: '#59606b', rail: '#59606b', metal: 0, bounce: '#ffb45e', feel: 0.3, skin: 17, real: [['setts', 1, 0.5, 0.3, 0], ['setts', 1, 0.5, 0.3, 0], ['flags', 1, 0.27, 0.3, 0], ['flags', 1, 0.27, 0.3, 0]] },
   rio: { name: 'Copacabana', light: '#f0dfb8', dark: '#b3926a', frame: '#d9d5cb', rail: '#d9d5cb', metal: 0, bounce: '#ffe2a8', feel: 0.3, skin: 18, real: [['sand', 1, 0.4, 0.9, 0], ['sand', 1, 0.4, 0.5, 0], ['beach', 1, 0.4, 0.4, 0], ['beach', 1, 0.4, 0.4, 0]] },
   jungle: { name: 'Jungle', light: '#c3bfa4', dark: '#3d5a24', frame: '#5d6540', metal: 0, bounce: '#c9e08a', feel: 0.25, skin: 21, real: [['flags', 1, 1, 0.1, 0], ['moss', 1, 1, 0.1, 0], ['jungle', 1, 1, 0.1, 0]] },
+  redrock: { name: 'Red Rock', light: '#d4a188', dark: '#7a3122', frame: '#a05a44', rail: '#a05a44', metal: 0, bounce: '#ffb07a', feel: 0.3, skin: 26, real: ['redrock', 'redrock', 'cliff', 'cliff'].map(r => [r, 1, 0.3, 0.6, 0]) },
   sakura: { name: 'Sakura', light: '#d9d3cc', dark: '#4c4f57', frame: '#565b65', metal: 0, bounce: '#ffc2d8', feel: 0.3, skin: 19, real: [['granite', 1, 1, 2, 0], ['granite', 1, 1, 2, 0], ['gravel', 1, 0.9, 0.05, 0]] },
   neon: { name: 'Neon', light: '#eef3f6', dark: '#b4c2cc', frame: '#dde7ec', metal: 0, bounce: '#e8ecff', feel: 0.3, skin: 12 },
   helmets: { name: 'Instant Check', light: '#e4dccb', dark: '#0b0b0e', frame: '#cfc3a8', metal: 0, bounce: '#f0ebe0', feel: 0.15, skin: 20, real: [['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0], ['steel', 1, 0.5, 0.34, 0]] },
@@ -31,10 +32,20 @@ export const BOARDS = {
   void: { name: 'Satellite', light: '#e8a63c', dark: '#123a8c', frame: '#a8a5a1', metal: 0, bounce: '#ffd28a', feel: 0.3, skin: 9, real: [['foil', 1, 1, 0.17, 0], ['solar', 1, 1, 0.1, 0], ['steel', 1, 1, 0.3, 0]] },
 }
 for (const [id, b] of Object.entries({
+  swamp: { name: 'Swamp', light: '#7d9c4a', dark: '#22332e', frame: '#3d3524', rail: '#3d3524', metal: 0, bounce: '#b9d86a', feel: 0.25, skin: 25, real: [['moss', 1, 1, 0.1, 0], ['moss', 1, 1, 0.1, 0], ['stone', 1, 1, 0.1, 0], ['stone', 1, 1, 0.1, 0]] }, // not finished: nobody can win, buy or pick it yet
   gloom: { name: 'Nondescript', light: '#8f8c93', dark: '#0d0c10', frame: '#121014', metal: 0, bounce: '#b9b4bd', feel: 0.1, skin: 22 },
   rift: { name: 'Rift', light: '#7a4be0', dark: '#0b0618', frame: '#0d0718', metal: 0, bounce: '#7d4dff', feel: 0.3, skin: 23 },
 })) Object.defineProperty(BOARDS, id, { value: b, enumerable: false })
 export const EFFECTS = { hole: 'Black hole', fire: 'Fire', ice: 'Ice', blast: 'Explosion', bolt: 'Thunder', beam: 'Beam' }
+// how rare a board is, and what it costs in Chessiles coins. Every board stands in exactly one row
+export const LEVELS = [
+  { name: 'Common', price: 55, boards: ['slate', 'green', 'checker', 'wood', 'concrete', 'loft', 'marble', 'onyx', 'glass'] },
+  { name: 'Rare', price: 144, boards: ['silver', 'jade', 'frost', 'amethyst', 'neon', 'zen', 'helmets'] },
+  { name: 'Epic', price: 233, boards: ['gold', 'water', 'town', 'rio', 'jungle', 'sakura', 'ember', 'redrock', 'lawn'] },
+  { name: 'Legendary', price: 610, boards: ['disco', 'cpu', 'void'] },
+]
+export const levelOf = id => LEVELS.find(l => l.boards.includes(id))
+export const PAY = { prize: 21, bare: 34, draw: 13, lose: 8 } // coins for a win that brings something, a win that does not, a draw, and a game you played and lost. So the first board you pick yourself comes after about 12 games
 const RANKS = [[0, 'Pawn'], [800, 'Knight'], [1000, 'Bishop'], [1200, 'Rook'], [1450, 'Queen'], [1700, 'King'], [2000, 'Legend']]
 export const rankOf = rating => RANKS.findLast(r => r[0] <= Math.max(0, rating))[1]
 export const tidy = s => ({ board: Object.hasOwn(BOARDS, s?.board) ? s.board : 'slate', effect: Object.hasOwn(EFFECTS, s?.effect) ? s.effect : '' }) // nothing unknown gets in from outside
@@ -43,7 +54,7 @@ const FREE = ['slate', 'green', 'checker', 'wood'] // everyone starts with these
 let mine = null
 const NEW = /[?&]player\b/.test(globalThis.location?.search || ''), KEY = NEW ? 'stuff-player' : 'stuff' // ?player: see the game as someone new does, kept apart from your own things
 const HERE = !NEW && ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname) // on your own computer everything is open
-const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} const all = HERE || !!s.all; return mine = { all: !!s.all, rainbow: all || !!s.rainbow, gloom: all || !!s.gloom, rift: all || !!s.rift, boards: [...new Set([...(all ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (all ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), streak: { n: Math.max(0, Math.floor(+s.streak?.n) || 0), day: Math.floor(+s.streak?.day) || 0 }, ...tidy(s) } }
+const read = () => { if (mine) return mine; let s = {}; try { s = JSON.parse(localStorage.getItem(KEY)) || {} } catch {} const all = HERE || !!s.all; return mine = { all: !!s.all, rainbow: all || !!s.rainbow, gloom: all || !!s.gloom, rift: all || !!s.rift, boards: [...new Set([...(all ? Object.keys(BOARDS) : FREE), ...(Array.isArray(s.boards) ? s.boards : [])])].filter(b => Object.hasOwn(BOARDS, b)), effects: (all ? Object.keys(EFFECTS) : Array.isArray(s.effects) ? s.effects : []).filter(e => Object.hasOwn(EFFECTS, e)), coins: Math.max(0, Math.floor(+s.coins) || 0), luck: [0, 1].map(i => Math.max(0, Math.floor(+s.luck?.[i]) || 0)), streak: { n: Math.max(0, Math.floor(+s.streak?.n) || 0), day: Math.floor(+s.streak?.day) || 0 }, ...tidy(s) } }
 const OWNER = '9c8bf00adb658f6440dfa99b49bccdeadbcc6f1876e79ab727d5ed0cc4a490bf' // the scrambled code of the maker's own link
 export async function openAll(code) { // everything, in this browser, for good, whatever is added later too
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)); if ([...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('') !== OWNER) return false
@@ -57,17 +68,24 @@ export function streak() { const k = read().streak, gap = today() - k.day; retur
 export function playedToday() { const k = streak(); if (k.lit) return false; read().streak = { n: k.n + 1, day: today() }; keep(); return true }
 export function winLook(k) { const s = read(); if (s[k] && !HERE) return false; s[k] = true; keep(); return true } // rainbow, gloom, rift: the pieces of a special opponent, for whoever beats them
 export function wear(kind, id) { read()[kind] = id; keep() }
-const NOTHING = 0.25 // any win brings something, three times out of four. Against a special opponent it always does, and from the rarer half
-export function unbox(solo, special = false, rnd = Math.random) { // { kind, id, name } or null. Only things you do not have yet. In Solo the simpler boards come first, and the effects once you have them all
-  if (!special && rnd() < NOTHING) return null
-  const s = read(), left = k => Object.keys(k === 'effect' ? EFFECTS : BOARDS).filter(id => !s[k + 's'].includes(id) && id !== 'lawn'), missing = left('board').length > 0
-  let kind = solo ? missing ? 'board' : 'effect' : rnd() < 1 / 3 ? 'effect' : 'board'; if (!left(kind).length) kind = kind === 'effect' ? 'board' : 'effect'
-  const pool = left(kind); if (!pool.length) return null
-  const from = special ? Math.floor(pool.length / 2) : 0, to = solo && kind === 'board' && !special ? Math.min(4, pool.length) : pool.length, id = pool[from + Math.floor(rnd() * (to - from))]
-  s[kind + 's'].push(id); s[kind] = id; keep(); const all = kind === 'effect' ? EFFECTS : BOARDS
-  return { kind, id, name: all[id].name || all[id] }
+export function earn(n) { read().coins += n; keep(); return n }
+export function buy(id) { const s = read(), l = levelOf(id); if (!l || s.boards.includes(id) || s.coins < l.price) return false; s.coins -= l.price; s.boards.push(id); s.board = id; keep(); return true }
+const lacks = k => Object.keys(k === 'effect' ? EFFECTS : BOARDS).filter(id => !read()[k + 's'].includes(id) && id !== 'lawn') // the lawn is never a prize: it grows for those who come back after three days
+export const offers = theirs => lacks('board').includes(theirs.board) ? ['board', theirs.board] : lacks('effect').includes(theirs.effect) ? ['effect', theirs.effect] : null // what there is to win from this opponent
+export const chance = () => { const [wins, missed] = read().luck; return Math.min(1, Math.max(0.5, 1 - wins * 0.1) + missed * 0.25) } // the first win is sure, after five it is 50%. Every miss adds 25%, until you win something
+const oneOf = (list, rnd) => list[Math.floor(rnd() * list.length)]
+function level(home, rnd) { const odds = LEVELS.map((_, i) => 0.382 ** Math.abs(i - home)); let r = rnd() * odds.reduce((a, b) => a + b); return LEVELS[odds.findIndex(o => (r -= o) < 0)] || LEVELS[home] } // each step away from home is 2.6 times as rare
+const NOTHING = 0.25 // against friends one win in four brings nothing
+export function unbox(theirs, special = false, rnd = Math.random) { // { kind, id, name } or null, never what you have already. theirs: what your opponent in Solo plays with, and so what you win. special: someone who always pays, with the rarest there is left
+  const s = read(), rarest = () => LEVELS.findLast(l => l.boards.some(b => lacks('board').includes(b))), from = l => l ? l.boards.filter(b => lacks('board').includes(b)) : []
+  let won = null
+  if (special) won = rarest() ? ['board', oneOf(from(rarest()), rnd)] : ['effect', oneOf(lacks('effect'), rnd)]
+  else if (theirs) { won = offers(theirs); if (won) { const lucky = rnd() < chance(); s.luck = [s.luck[0] + 1, lucky ? 0 : s.luck[1] + 1]; keep(); if (!lucky) return null } }
+  else if (rnd() >= NOTHING) won = rnd() < 1 / 3 ? ['effect', oneOf(lacks('effect'), rnd)] : ['board', oneOf(from(level(0, rnd)), rnd)]
+  if (!won?.[1]) return null
+  const [kind, id] = won; s[kind + 's'].push(id); s[kind] = id; keep(); return { kind, id, name: kind === 'board' ? BOARDS[id].name : EFFECTS[id] }
 }
-export function rivalSetup(elo, rnd = Math.random) { // stronger opponents own rarer things
-  const all = Object.keys(BOARDS), n = all.length, from = elo > 2400 ? n - 1 : elo > 1500 ? 6 : elo > 1100 ? 2 : 0, to = elo > 2400 ? n : elo > 1500 ? n - 1 : elo > 1100 ? n - 3 : 8, fx = Object.keys(EFFECTS)
-  return { board: all[from + Math.floor(rnd() * (to - from))], effect: elo > 2400 ? 'hole' : rnd() < (elo - 900) / 1200 ? fx[Math.floor(rnd() * fx.length)] : '' }
+export function rivalSetup(elo, rnd = Math.random) { // stronger opponents bring rarer boards, and one you do not have yet as long as that kind has any. After that an effect you do not have
+  const s = read(), all = level(elo > 2400 ? 3 : elo > 1300 ? 1 : 0, rnd).boards.filter(b => b !== 'lawn' || s.boards.includes(b)), fresh = all.filter(b => !s.boards.includes(b)), fx = Object.keys(EFFECTS), left = lacks('effect')
+  return { board: oneOf(fresh.length ? fresh : all, rnd), effect: !fresh.length && left.length ? oneOf(left, rnd) : elo > 2400 ? 'hole' : rnd() < (elo - 900) / 1200 ? oneOf(fx, rnd) : '' }
 }
